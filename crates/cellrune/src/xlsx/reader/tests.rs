@@ -1060,6 +1060,42 @@ fn template_and_add_in_workbooks_open_and_keep_their_content_type() {
 }
 
 #[test]
+fn part_names_match_regardless_of_ascii_case() {
+    // The content type override and the worksheet relationship spell their parts in another case
+    // than the archive entries.
+    let content_types = CONTENT_TYPES.replace("/xl/workbook.xml", "/XL/Workbook.xml");
+    let relationships =
+        WORKBOOK_RELATIONSHIPS.replace("worksheets/sheet2.xml", "Worksheets/Sheet2.XML");
+    let archive = archive_with_extra_entries(&content_types, &relationships, &[]);
+    let document = open_xlsx_document_bytes(&archive, OpenOptions::default())
+        .expect("parts matched regardless of case");
+    assert_eq!(document.workbook().sheets().len(), 2);
+    let mut draft = WorkbookDraft::from_document(&document);
+    draft
+        .set_cell_value(
+            SheetId::new(2).expect("second sheet"),
+            address("C3"),
+            CellValue::Number(crate::FiniteNumber::new(7.0).expect("finite")),
+        )
+        .expect("cell edit");
+    let edits = crate::write_xlsx_draft_edits_bytes(&draft, crate::WriteOptions::default())
+        .expect("minimal write");
+    // The edited worksheet keeps the archive's spelling.
+    assert!(archive_text(edits.bytes(), "xl/worksheets/sheet2.xml").contains("C3"));
+
+    let error = read_xlsx(
+        Cursor::new(archive_with_extra_entries(
+            CONTENT_TYPES,
+            WORKBOOK_RELATIONSHIPS,
+            &[("XL/Styles.xml", STYLES.as_bytes())],
+        )),
+        ReadOptions::default(),
+    )
+    .expect_err("two entries naming one part");
+    assert_eq!(error.code(), XlsxErrorCode::DuplicatePart);
+}
+
+#[test]
 fn duplicate_self_closing_sheet_data_is_rejected() {
     for worksheet in [
         r#"<?xml version="1.0" encoding="UTF-8"?>

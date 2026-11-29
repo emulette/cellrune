@@ -2,9 +2,46 @@ use super::super::error::detail;
 use super::super::{XlsxErrorCode, XlsxReadError};
 use crate::SourceId;
 
-/// A normalized package-root-relative part path.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+/// A normalized package-root-relative part path. Part names that differ only in ASCII case name
+/// the same part (ECMA-376 Part 2 part name equivalence), so paths compare, order, and hash by
+/// their ASCII-lowercased form while each keeps the spelling it was read with.
+#[derive(Debug, Clone)]
 pub(in crate::xlsx) struct PartPath(SourceId);
+
+impl PartPath {
+    fn folded(&self) -> impl Iterator<Item = u8> + '_ {
+        self.as_str().bytes().map(|byte| byte.to_ascii_lowercase())
+    }
+}
+
+impl PartialEq for PartPath {
+    fn eq(&self, other: &Self) -> bool {
+        self.as_str().eq_ignore_ascii_case(other.as_str())
+    }
+}
+
+impl Eq for PartPath {}
+
+impl PartialOrd for PartPath {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for PartPath {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.folded().cmp(other.folded())
+    }
+}
+
+impl std::hash::Hash for PartPath {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        for byte in self.folded() {
+            state.write_u8(byte);
+        }
+        state.write_u8(0xff);
+    }
+}
 
 impl PartPath {
     pub(in crate::xlsx) fn from_archive_name(value: &[u8]) -> Result<Self, XlsxReadError> {
