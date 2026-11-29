@@ -436,6 +436,19 @@ pub(super) fn edit_inverse(
 
     for sheet in before.workbook().sheets() {
         let target = recreated.sheet(sheet.id());
+        if restored.workbook().sheet_by_id(target).is_some() {
+            presentation_changes(
+                before,
+                &mut restored,
+                (sheet.id(), target),
+                &mut changes,
+                cancelled,
+            )?;
+        }
+    }
+
+    for sheet in before.workbook().sheets() {
+        let target = recreated.sheet(sheet.id());
         let Some(current) = restored.workbook().sheet_by_id(target) else {
             continue;
         };
@@ -938,6 +951,76 @@ fn format_changes(
             ));
         }
     }
+}
+
+/// Brings back a sheet's frozen pane and the phonetics of the cells whose phonetics a phonetic
+/// change expresses, applying each change to `restored` and appending it. A cell's phonetics come
+/// back only when an authored annotation equals them: one with an explicit visibility and
+/// properties a phonetic change can write. [`structure_differences`] reports what stays apart.
+fn presentation_changes(
+    before: &WorkbookDraft,
+    restored: &mut WorkbookDraft,
+    (original_id, target): (SheetId, SheetId),
+    changes: &mut Vec<WorkbookChange>,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<(), BatchExecutionError> {
+    let pane = before.presentation().frozen_pane(original_id);
+    if pane != restored.presentation().frozen_pane(target) {
+        let pane = match pane {
+            Some(pane) => pane,
+            None => crate::FrozenPane::new(0, 0).expect("no frozen pane is valid"),
+        };
+        let change = WorkbookChange::set_frozen_pane(target, pane);
+        if apply(restored, vec![change.clone()], cancelled)? {
+            changes.push(change);
+        }
+    }
+    let cells = |draft: &WorkbookDraft, sheet_id: SheetId| {
+        draft
+            .presentation()
+            .sheet(sheet_id)
+            .map(|sheet| sheet.cell_phonetics.clone())
+            .unwrap_or_default()
+    };
+    let wanted = cells(before, original_id);
+    let current = cells(restored, target);
+    let addresses = wanted
+        .keys()
+        .chain(current.keys())
+        .copied()
+        .collect::<BTreeSet<_>>();
+    for address in addresses {
+        let original = wanted.get(&address);
+        if original == current.get(&address) {
+            continue;
+        }
+        let change = match original {
+            None => Some(WorkbookChange::clear_phonetics(target, address)),
+            Some(crate::CellPresentation {
+                annotation: Some(annotation),
+                explicit_visibility: Some(visible),
+            }) => annotation.properties().map(|properties| {
+                WorkbookChange::set_phonetics(
+                    target,
+                    address,
+                    annotation.runs().to_vec(),
+                    crate::PhoneticWriteOptions::new(*visible).with_properties(properties.clone()),
+                )
+            }),
+            Some(_) => None,
+        };
+        let Some(change) = change else {
+            continue;
+        };
+        let mut trial = restored.clone();
+        if apply(&mut trial, vec![change.clone()], cancelled)?
+            && cells(&trial, target).get(&address) == original
+        {
+            *restored = trial;
+            changes.push(change);
+        }
+    }
+    Ok(())
 }
 
 /// Records the sheet structures no change expresses that differ between `sheet` and `current`.

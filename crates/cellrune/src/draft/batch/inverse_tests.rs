@@ -397,3 +397,83 @@ fn a_column_inserted_inside_a_table_is_undone_by_deleting_it() {
     ]);
     assert!(unrestored.is_empty(), "{unrestored:?}");
 }
+
+/// The probe with `S1!D1` holding `明日` annotated `あした` and shown, and one frozen row.
+fn annotated_probe() -> WorkbookDraft {
+    let mut draft = probe();
+    draft
+        .set_annotated_text(
+            id(1),
+            address("D1"),
+            "明日",
+            vec![
+                crate::PhoneticRun::new(
+                    crate::PhoneticTextRange::new(0, 2).expect("range"),
+                    "あした",
+                )
+                .expect("run"),
+            ],
+            crate::PhoneticWriteOptions::show(),
+        )
+        .expect("annotated text");
+    draft
+        .apply_changes(EditBatch::new([WorkbookChange::set_frozen_pane(
+            id(1),
+            crate::FrozenPane::new(1, 0).expect("pane"),
+        )]))
+        .expect("frozen row");
+    draft
+}
+
+#[test]
+fn frozen_panes_and_authored_phonetics_come_back() {
+    for changes in [
+        vec![
+            WorkbookChange::insert_rows(id(1), row(1), 2).expect("insertion"),
+            WorkbookChange::set_frozen_pane(id(1), crate::FrozenPane::new(4, 2).expect("pane")),
+        ],
+        vec![
+            WorkbookChange::clear_phonetics(id(1), address("D1")),
+            WorkbookChange::insert_rows(id(1), row(1), 2).expect("insertion"),
+        ],
+    ] {
+        let original = annotated_probe();
+        let mut draft = original.clone();
+        let receipt = draft
+            .apply_changes(EditBatch::new(changes.clone()))
+            .expect("edits");
+        let inverse = receipt.inverse().expect("inverse").clone();
+        draft
+            .apply_changes(EditBatch::new(inverse.changes().to_vec()))
+            .expect("inverse applies");
+        assert_eq!(
+            original.presentation().frozen_pane(id(1)),
+            draft.presentation().frozen_pane(id(1)),
+            "{changes:?}"
+        );
+        let phonetics = |draft: &WorkbookDraft| {
+            draft
+                .presentation()
+                .cell_phonetics(id(1), address("D1"))
+                .map(|phonetics| {
+                    (
+                        phonetics.explicit_cell_visibility(),
+                        phonetics
+                            .runs()
+                            .iter()
+                            .map(|run| run.text().to_owned())
+                            .collect::<Vec<_>>(),
+                    )
+                })
+        };
+        assert_eq!(phonetics(&original), phonetics(&draft), "{changes:?}");
+        assert!(
+            inverse.unrestored().iter().all(|content| !matches!(
+                content.kind(),
+                UnrestoredContentKind::FrozenPane | UnrestoredContentKind::Phonetics
+            )),
+            "{changes:?}: {:?}",
+            inverse.unrestored()
+        );
+    }
+}
