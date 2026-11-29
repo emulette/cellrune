@@ -127,7 +127,7 @@ const MESSAGE_COLUMN_WIDENING_RANGE_INVALID: &str =
     "a widened range must keep the current rows and contain the current range";
 const MESSAGE_COLUMN_WIDENING_OVERLAP: &str = "widened columns must not overlap a merged range, legacy array formula, or declared spill range";
 const MESSAGE_FORMULA_REWRITE_PARSE_FAILED: &str =
-    "a formula related to the rename could not be parsed for typed rewriting";
+    "a formula the edit must rewrite could not be parsed for typed rewriting";
 const MESSAGE_STRUCTURAL_EDIT_EMPTY: &str = "a row or column insertion must insert at least one";
 const MESSAGE_CONTENT_SHIFTED_OFF_SHEET: &str =
     "an insertion cannot shift nonblank cells off the sheet";
