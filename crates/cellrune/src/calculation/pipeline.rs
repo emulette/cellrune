@@ -21,8 +21,7 @@ use super::value::{ErrorKind, Value};
 use super::{
     CalculationCellId, CalculationCellResult, CalculationIssue, CalculationIssueCode,
     CalculationLimitKind, CalculationOptions, CalculationSnapshot, FormulaCapability,
-    FormulaCapabilityEntry, FormulaCapabilityReport, MaterializedCalculationCell,
-    MaterializedResultOrigin,
+    FormulaCapabilityEntry, FormulaCapabilityReport, MaterializationView, MaterializedResultOrigin,
 };
 use crate::{CellAddress, CellContent, DefinedNameScope, FormulaMetadata, WorkbookSnapshot};
 
@@ -394,17 +393,9 @@ fn snapshot_from_incremental_engine_cancellable(
         };
         cells.insert(*public_id, result);
     }
-    let materialized =
-        build_incremental_materialization_cancellable(workbook, engine, &cells, cancelled)?;
+    let view = build_incremental_materialization_cancellable(workbook, engine, cells, cancelled)?;
     previous.apply_incremental_patch_cancellable(
-        super::IncrementalCalculationPatch::new(
-            dirty,
-            removed_formulas,
-            cells,
-            materialized,
-            workbook,
-            options,
-        ),
+        super::IncrementalCalculationPatch::new(dirty, removed_formulas, view, workbook, options),
         cancelled,
     )
 }
@@ -412,87 +403,105 @@ fn snapshot_from_incremental_engine_cancellable(
 fn build_incremental_materialization_cancellable(
     workbook: &WorkbookSnapshot,
     engine: &Engine<'_>,
-    cells: &BTreeMap<CalculationCellId, CalculationCellResult>,
+    cells: BTreeMap<CalculationCellId, CalculationCellResult>,
     cancelled: &impl Fn() -> bool,
-) -> Result<BTreeMap<CalculationCellId, MaterializedCalculationCell>, ()> {
-    let mut materialized = BTreeMap::new();
-    for (anchor, anchor_result) in cells {
+) -> Result<MaterializationView, ()> {
+    let anchors = cells.keys().copied().collect::<Vec<_>>();
+    let mut view = MaterializationView::of_formulas(cells);
+    for anchor in anchors {
         if cancelled() {
             return Err(());
         }
-        materialized.insert(
-            *anchor,
-            MaterializedCalculationCell::new(
-                MaterializedResultOrigin::DirectFormula,
-                anchor_result.clone(),
-            ),
-        );
-        let Some(internal_anchor) = public_to_internal(workbook, *anchor) else {
+        let Some(internal_anchor) = public_to_internal(workbook, anchor) else {
             continue;
         };
         let Some(sheet) = workbook.sheets().get(internal_anchor.0) else {
             continue;
         };
-        let Some(cell) = sheet.cell(anchor.address()) else {
-            continue;
-        };
-        let CellContent::Formula(formula) = cell.content() else {
-            continue;
-        };
-        let (range, origin) = match formula.metadata() {
-            FormulaMetadata::Array { range, .. } if range.start() == anchor.address() => (
-                *range,
-                MaterializedResultOrigin::LegacyArray {
-                    anchor: *anchor,
-                    range: *range,
-                },
-            ),
-            FormulaMetadata::DynamicArray { .. } => {
-                let Some(resolved) = engine.dynamic_spill(internal_anchor) else {
-                    continue;
-                };
-                let range = crate::CellRange::new(
-                    CellAddress::from_indices(resolved.row_start, resolved.col_start)
-                        .expect("resolved dynamic start is valid"),
-                    CellAddress::from_indices(resolved.row_end, resolved.col_end)
-                        .expect("resolved dynamic end is valid"),
-                )
-                .expect("resolved dynamic range is ordered");
-                (
-                    range,
-                    MaterializedResultOrigin::DynamicSpill {
-                        anchor: *anchor,
-                        range,
-                    },
-                )
-            }
-            FormulaMetadata::Normal
-            | FormulaMetadata::Shared { .. }
-            | FormulaMetadata::Array { .. }
-            | FormulaMetadata::DataTable { .. } => continue,
-        };
-        visit_materialized_range(engine, sheet, range, origin, cancelled, |address| {
-            let id = CalculationCellId::new(sheet.id(), address);
-            let result = if id == *anchor {
-                anchor_result.clone()
-            } else {
-                match anchor_result {
-                    CalculationCellResult::Unavailable(issue) => {
-                        CalculationCellResult::Unavailable(issue.clone())
-                    }
-                    CalculationCellResult::Value(_) => {
-                        CalculationCellResult::Value(cell_from_value(engine.cell_value((
-                            internal_anchor.0,
-                            address.row().get(),
-                            address.column().get(),
-                        ))))
-                    }
-                }
-            };
-            materialized.insert(id, MaterializedCalculationCell::new(origin, result));
-        })?;
+        write_array_result(
+            engine,
+            sheet,
+            internal_anchor.0,
+            anchor,
+            &mut view,
+            cancelled,
+        )?;
     }
-    Ok(materialized)
+    Ok(view)
+}
+
+/// Writes the array or spill result of the formula at `anchor` into `view`, if it has one.
+fn write_array_result(
+    engine: &Engine<'_>,
+    sheet: &crate::Sheet,
+    sheet_index: usize,
+    anchor: CalculationCellId,
+    view: &mut MaterializationView,
+    cancelled: &impl Fn() -> bool,
+) -> Result<(), ()> {
+    let Some(cell) = sheet.cell(anchor.address()) else {
+        return Ok(());
+    };
+    let CellContent::Formula(formula) = cell.content() else {
+        return Ok(());
+    };
+    let Some(anchor_result) = view.formula_result(anchor).cloned() else {
+        return Ok(());
+    };
+    let (range, origin) = match formula.metadata() {
+        FormulaMetadata::Array { range, .. } if range.start() == anchor.address() => (
+            *range,
+            MaterializedResultOrigin::LegacyArray {
+                anchor,
+                range: *range,
+            },
+        ),
+        FormulaMetadata::DynamicArray { .. } => {
+            let Some(resolved) = engine.dynamic_spill((
+                sheet_index,
+                anchor.address().row().get(),
+                anchor.address().column().get(),
+            )) else {
+                return Ok(());
+            };
+            let range = crate::CellRange::new(
+                CellAddress::from_indices(resolved.row_start, resolved.col_start)
+                    .expect("resolved dynamic start is valid"),
+                CellAddress::from_indices(resolved.row_end, resolved.col_end)
+                    .expect("resolved dynamic end is valid"),
+            )
+            .expect("resolved dynamic range is ordered");
+            (
+                range,
+                MaterializedResultOrigin::DynamicSpill { anchor, range },
+            )
+        }
+        FormulaMetadata::Normal
+        | FormulaMetadata::Shared { .. }
+        | FormulaMetadata::Array { .. }
+        | FormulaMetadata::DataTable { .. } => return Ok(()),
+    };
+    let mut wrote_anchor = false;
+    visit_materialized_range(engine, sheet, range, origin, cancelled, |address| {
+        let id = CalculationCellId::new(sheet.id(), address);
+        if id == anchor {
+            wrote_anchor = true;
+            return;
+        }
+        let result = match &anchor_result {
+            CalculationCellResult::Unavailable(issue) => {
+                CalculationCellResult::Unavailable(issue.clone())
+            }
+            CalculationCellResult::Value(_) => CalculationCellResult::Value(cell_from_value(
+                engine.cell_value((sheet_index, address.row().get(), address.column().get())),
+            )),
+        };
+        view.write_array_cell(id, origin, result);
+    })?;
+    if wrote_anchor {
+        view.write_anchor(anchor, origin);
+    }
+    Ok(())
 }
 
 /// Visits, in row-major order, the cells of `range` that the array of `origin` materializes:
@@ -628,98 +637,30 @@ fn snapshot_from_engine_cancellable(
             cells.insert(public_id, result);
         }
     }
-    let materialized_cells =
-        build_materialization_view_cancellable(workbook, engine, &cells, cancelled)?;
-    CalculationSnapshot::new_cancellable(cells, materialized_cells, workbook, options, cancelled)
+    let view = build_materialization_view_cancellable(workbook, engine, cells, cancelled)?;
+    CalculationSnapshot::new_cancellable(view, workbook, options, cancelled)
 }
 
 fn build_materialization_view_cancellable(
     workbook: &WorkbookSnapshot,
     engine: &Engine<'_>,
-    cells: &BTreeMap<CalculationCellId, CalculationCellResult>,
+    cells: BTreeMap<CalculationCellId, CalculationCellResult>,
     cancelled: &impl Fn() -> bool,
-) -> Result<BTreeMap<CalculationCellId, MaterializedCalculationCell>, ()> {
-    let mut materialized = BTreeMap::new();
-    for (cell, result) in cells {
-        if cancelled() {
-            return Err(());
-        }
-        materialized.insert(
-            *cell,
-            MaterializedCalculationCell::new(
-                MaterializedResultOrigin::DirectFormula,
-                result.clone(),
-            ),
-        );
-    }
+) -> Result<MaterializationView, ()> {
+    let mut view = MaterializationView::of_formulas(cells);
     for (sheet_index, sheet) in workbook.sheets().iter().enumerate() {
         for cell in sheet.cells() {
             if cancelled() {
                 return Err(());
             }
-            let CellContent::Formula(formula) = cell.content() else {
+            if !matches!(cell.content(), CellContent::Formula(_)) {
                 continue;
-            };
+            }
             let anchor = CalculationCellId::new(sheet.id(), cell.address());
-            let Some(anchor_result) = cells.get(&anchor) else {
-                continue;
-            };
-            let (range, origin) = match formula.metadata() {
-                FormulaMetadata::Array { range, .. } if range.start() == cell.address() => (
-                    *range,
-                    MaterializedResultOrigin::LegacyArray {
-                        anchor,
-                        range: *range,
-                    },
-                ),
-                FormulaMetadata::DynamicArray { .. } => {
-                    let Some(resolved) = engine.dynamic_spill((
-                        sheet_index,
-                        cell.address().row().get(),
-                        cell.address().column().get(),
-                    )) else {
-                        continue;
-                    };
-                    let range = crate::CellRange::new(
-                        CellAddress::from_indices(resolved.row_start, resolved.col_start)
-                            .expect("resolved dynamic start is valid"),
-                        CellAddress::from_indices(resolved.row_end, resolved.col_end)
-                            .expect("resolved dynamic end is valid"),
-                    )
-                    .expect("resolved dynamic range is ordered");
-                    (
-                        range,
-                        MaterializedResultOrigin::DynamicSpill { anchor, range },
-                    )
-                }
-                FormulaMetadata::Normal
-                | FormulaMetadata::Shared { .. }
-                | FormulaMetadata::Array { .. }
-                | FormulaMetadata::DataTable { .. } => continue,
-            };
-            visit_materialized_range(engine, sheet, range, origin, cancelled, |address| {
-                let id = CalculationCellId::new(sheet.id(), address);
-                let result = if id == anchor {
-                    anchor_result.clone()
-                } else {
-                    match anchor_result {
-                        CalculationCellResult::Unavailable(issue) => {
-                            CalculationCellResult::Unavailable(issue.clone())
-                        }
-                        CalculationCellResult::Value(_) => CalculationCellResult::Value(
-                            super::convert::cell_from_value(engine.cell_value((
-                                sheet_index,
-                                address.row().get(),
-                                address.column().get(),
-                            ))),
-                        ),
-                    }
-                };
-                materialized.insert(id, MaterializedCalculationCell::new(origin, result));
-            })?;
+            write_array_result(engine, sheet, sheet_index, anchor, &mut view, cancelled)?;
         }
     }
-    Ok(materialized)
+    Ok(view)
 }
 
 /// The volatile calculation inputs a formula reads, and whether it reads number formats, which

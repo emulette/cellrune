@@ -888,9 +888,14 @@ mod calculation_store_tests {
 /// Immutable formula results, separate from source literals and saved XLSX values.
 #[derive(Debug, Clone)]
 pub struct CalculationSnapshot {
-    cells: Arc<CalculationStore<CalculationCellResult>>,
-    materialized_cells: Arc<CalculationStore<MaterializedCalculationCell>>,
-    materialized_cells_by_owner: Arc<CalculationStore<Vec<CalculationCellId>>>,
+    /// Each formula cell's result, with the origin the materialization view gives it.
+    formulas: Arc<CalculationStore<MaterializedCalculationCell>>,
+    /// The other cells of array and spill results. One at a formula cell's address takes that
+    /// formula's place in the materialization view.
+    array_cells: Arc<CalculationStore<MaterializedCalculationCell>>,
+    array_cells_by_owner: Arc<CalculationStore<Vec<CalculationCellId>>>,
+    /// The formula cells an array cell takes the place of.
+    overridden_formulas: Arc<BTreeSet<CalculationCellId>>,
     options: CalculationOptions,
     provenance: Provenance,
     source_revision: u64,
@@ -901,8 +906,7 @@ pub(crate) struct IncrementalCalculationPatch<'a> {
     dirty: &'a BTreeSet<CalculationCellId>,
     /// Dirty cells that no longer hold a formula, whose results the patch drops.
     removed_formulas: BTreeSet<CalculationCellId>,
-    cell_results: BTreeMap<CalculationCellId, CalculationCellResult>,
-    materialized_results: BTreeMap<CalculationCellId, MaterializedCalculationCell>,
+    view: MaterializationView,
     source: &'a WorkbookSnapshot,
     options: CalculationOptions,
 }
@@ -911,23 +915,81 @@ impl<'a> IncrementalCalculationPatch<'a> {
     pub(crate) const fn new(
         dirty: &'a BTreeSet<CalculationCellId>,
         removed_formulas: BTreeSet<CalculationCellId>,
-        cell_results: BTreeMap<CalculationCellId, CalculationCellResult>,
-        materialized_results: BTreeMap<CalculationCellId, MaterializedCalculationCell>,
+        view: MaterializationView,
         source: &'a WorkbookSnapshot,
         options: CalculationOptions,
     ) -> Self {
         Self {
             dirty,
             removed_formulas,
-            cell_results,
-            materialized_results,
+            view,
             source,
             options,
         }
     }
 }
 
+/// The materialization view of some formula cells: each formula's own entry, and the cells of
+/// array and spill results written after it, a later write to an address replacing an earlier one.
+#[derive(Debug, Default)]
+pub(crate) struct MaterializationView {
+    formulas: BTreeMap<CalculationCellId, MaterializedCalculationCell>,
+    arrays: BTreeMap<CalculationCellId, MaterializedCalculationCell>,
+}
+
+impl MaterializationView {
+    /// The view of `results`, each formula cell's own entry before any array is written.
+    pub(crate) fn of_formulas(results: BTreeMap<CalculationCellId, CalculationCellResult>) -> Self {
+        Self {
+            formulas: results
+                .into_iter()
+                .map(|(cell, result)| {
+                    (
+                        cell,
+                        MaterializedCalculationCell::new(
+                            MaterializedResultOrigin::DirectFormula,
+                            result,
+                        ),
+                    )
+                })
+                .collect(),
+            arrays: BTreeMap::new(),
+        }
+    }
+
+    pub(crate) fn formula_result(&self, cell: CalculationCellId) -> Option<&CalculationCellResult> {
+        self.formulas
+            .get(&cell)
+            .map(MaterializedCalculationCell::result)
+    }
+
+    /// Writes the anchor of an array or spill result, whose entry is its formula's result.
+    pub(crate) fn write_anchor(
+        &mut self,
+        anchor: CalculationCellId,
+        origin: MaterializedResultOrigin,
+    ) {
+        if let Some(formula) = self.formulas.get_mut(&anchor) {
+            formula.origin = origin;
+            self.arrays.remove(&anchor);
+        }
+    }
+
+    /// Writes another cell of an array or spill result.
+    pub(crate) fn write_array_cell(
+        &mut self,
+        cell: CalculationCellId,
+        origin: MaterializedResultOrigin,
+        result: CalculationCellResult,
+    ) {
+        self.arrays
+            .insert(cell, MaterializedCalculationCell::new(origin, result));
+    }
+}
+
 impl CalculationSnapshot {
+    /// A snapshot of formula results `cells` and the complete materialization view
+    /// `materialized_cells`.
     #[cfg(test)]
     pub(crate) fn new(
         cells: BTreeMap<CalculationCellId, CalculationCellResult>,
@@ -935,13 +997,23 @@ impl CalculationSnapshot {
         source: &WorkbookSnapshot,
         options: CalculationOptions,
     ) -> Self {
-        Self::new_cancellable(cells, materialized_cells, source, options, &|| false)
+        let mut view = MaterializationView::of_formulas(cells);
+        for (cell, materialized) in materialized_cells {
+            match view.formulas.get_mut(&cell) {
+                Some(formula) if formula.result == materialized.result => {
+                    formula.origin = materialized.origin;
+                }
+                _ => {
+                    view.arrays.insert(cell, materialized);
+                }
+            }
+        }
+        Self::new_cancellable(view, source, options, &|| false)
             .expect("non-cancellable snapshot construction cannot be cancelled")
     }
 
     pub(crate) fn new_cancellable(
-        cells: BTreeMap<CalculationCellId, CalculationCellResult>,
-        materialized_cells: BTreeMap<CalculationCellId, MaterializedCalculationCell>,
+        view: MaterializationView,
         source: &WorkbookSnapshot,
         options: CalculationOptions,
         cancelled: &impl Fn() -> bool,
@@ -950,18 +1022,21 @@ impl CalculationSnapshot {
             ProviderIdentity::calculator(),
             source.provenance().input_hash(),
         );
-        let materialized_cells_by_owner =
-            build_materialized_owner_index(&materialized_cells, cancelled)?;
+        let MaterializationView { formulas, arrays } = view;
+        let array_cells_by_owner = build_materialized_owner_index(&arrays, cancelled)?;
+        let overridden_formulas = arrays
+            .keys()
+            .filter(|cell| formulas.contains_key(cell))
+            .copied()
+            .collect();
         Ok(Self {
-            cells: Arc::new(CalculationStore::from_map_cancellable(cells, cancelled)?),
-            materialized_cells: Arc::new(CalculationStore::from_map_cancellable(
-                materialized_cells,
+            formulas: Arc::new(CalculationStore::from_map_cancellable(formulas, cancelled)?),
+            array_cells: Arc::new(CalculationStore::from_map_cancellable(arrays, cancelled)?),
+            array_cells_by_owner: Arc::new(CalculationStore::from_map_cancellable(
+                array_cells_by_owner,
                 cancelled,
             )?),
-            materialized_cells_by_owner: Arc::new(CalculationStore::from_map_cancellable(
-                materialized_cells_by_owner,
-                cancelled,
-            )?),
+            overridden_formulas: Arc::new(overridden_formulas),
             options,
             provenance,
             source_revision: source.semantic_revision(),
@@ -981,9 +1056,10 @@ impl CalculationSnapshot {
             return Err(());
         }
         Ok(Self {
-            cells: Arc::clone(&self.cells),
-            materialized_cells: Arc::clone(&self.materialized_cells),
-            materialized_cells_by_owner: Arc::clone(&self.materialized_cells_by_owner),
+            formulas: Arc::clone(&self.formulas),
+            array_cells: Arc::clone(&self.array_cells),
+            array_cells_by_owner: Arc::clone(&self.array_cells_by_owner),
+            overridden_formulas: Arc::clone(&self.overridden_formulas),
             options,
             provenance: Provenance::new(
                 ProviderIdentity::calculator(),
@@ -1004,30 +1080,29 @@ impl CalculationSnapshot {
         let IncrementalCalculationPatch {
             dirty,
             removed_formulas,
-            cell_results,
-            materialized_results,
+            view:
+                MaterializationView {
+                    formulas: formula_results,
+                    arrays: array_results,
+                },
             source,
             options,
         } = patch;
         if cancelled() {
             return Err(());
         }
-        let mut cells = Arc::clone(&self.cells);
-        let mut materialized_cells = Arc::clone(&self.materialized_cells);
-        let mut materialized_cells_by_owner = Arc::clone(&self.materialized_cells_by_owner);
+        let mut formulas = Arc::clone(&self.formulas);
+        let mut array_cells = Arc::clone(&self.array_cells);
+        let mut array_cells_by_owner = Arc::clone(&self.array_cells_by_owner);
 
-        calculation_store_mut_cancellable(&mut cells, cancelled)?.apply_patch_cancellable(
-            &removed_formulas,
-            cell_results,
-            cancelled,
-        )?;
-
-        let mut removed = BTreeSet::new();
+        // The array cells of every dirty owner are replaced, and a dirty formula's own entry, now
+        // written, replaces an array cell kept at its address.
+        let mut removed = formula_results.keys().copied().collect::<BTreeSet<_>>();
         for owner in dirty {
             if cancelled() {
                 return Err(());
             }
-            if let Some(cells) = self.materialized_cells_by_owner.get(owner) {
+            if let Some(cells) = self.array_cells_by_owner.get(owner) {
                 for cell in cells {
                     if cancelled() {
                         return Err(());
@@ -1037,23 +1112,47 @@ impl CalculationSnapshot {
             }
         }
         let mut added_by_owner = BTreeMap::<CalculationCellId, Vec<CalculationCellId>>::new();
-        for (cell, result) in &materialized_results {
+        for (cell, result) in &array_results {
             if cancelled() {
                 return Err(());
             }
             let owner = materialized_owner(*cell, result);
-            // The source map already visits each owner's cells in address order.
+            // The view already visits each owner's cells in address order.
             added_by_owner.entry(owner).or_default().push(*cell);
         }
-        calculation_store_mut_cancellable(&mut materialized_cells_by_owner, cancelled)?
+        let mut touched = removed.clone();
+        touched.extend(removed_formulas.iter().copied());
+        touched.extend(array_results.keys().copied());
+        calculation_store_mut_cancellable(&mut formulas, cancelled)?.apply_patch_cancellable(
+            &removed_formulas,
+            formula_results,
+            cancelled,
+        )?;
+        calculation_store_mut_cancellable(&mut array_cells_by_owner, cancelled)?
             .apply_patch_cancellable(dirty, added_by_owner, cancelled)?;
-        calculation_store_mut_cancellable(&mut materialized_cells, cancelled)?
-            .apply_patch_cancellable(&removed, materialized_results, cancelled)?;
+        calculation_store_mut_cancellable(&mut array_cells, cancelled)?.apply_patch_cancellable(
+            &removed,
+            array_results,
+            cancelled,
+        )?;
+        let mut overridden_formulas = Arc::clone(&self.overridden_formulas);
+        let overridden = Arc::make_mut(&mut overridden_formulas);
+        for cell in touched {
+            if cancelled() {
+                return Err(());
+            }
+            if formulas.get(&cell).is_some() && array_cells.get(&cell).is_some() {
+                overridden.insert(cell);
+            } else {
+                overridden.remove(&cell);
+            }
+        }
 
         Ok(Self {
-            cells,
-            materialized_cells,
-            materialized_cells_by_owner,
+            formulas,
+            array_cells,
+            array_cells_by_owner,
+            overridden_formulas,
             options,
             provenance: Provenance::new(
                 ProviderIdentity::calculator(),
@@ -1068,14 +1167,18 @@ impl CalculationSnapshot {
 
     /// Returns one calculated formula result.
     pub fn cell(&self, cell: CalculationCellId) -> Option<&CalculationCellResult> {
-        self.cells.get(&cell)
+        self.formulas
+            .get(&cell)
+            .map(MaterializedCalculationCell::result)
     }
 
     /// Iterates formula results in sheet-ID and row-major address order.
     pub fn cells(
         &self,
     ) -> impl ExactSizeIterator<Item = (CalculationCellId, &CalculationCellResult)> {
-        self.cells.iter()
+        self.formulas
+            .iter()
+            .map(|(cell, formula)| (cell, formula.result()))
     }
 
     /// Returns one result from the complete formula and array materialization view.
@@ -1083,33 +1186,46 @@ impl CalculationSnapshot {
         &self,
         cell: CalculationCellId,
     ) -> Option<&MaterializedCalculationCell> {
-        self.materialized_cells.get(&cell)
+        self.array_cells
+            .get(&cell)
+            .or_else(|| self.formulas.get(&cell))
     }
 
+    /// The cells of the materialization view `owner` may have written: its own and those of its
+    /// array or spill result.
     pub(in crate::calculation) fn materialized_cells_owned_by(
         &self,
         owner: CalculationCellId,
-    ) -> &[CalculationCellId] {
-        self.materialized_cells_by_owner
-            .get(&owner)
-            .map_or(&[], Vec::as_slice)
+    ) -> impl Iterator<Item = CalculationCellId> + '_ {
+        std::iter::once(owner).chain(
+            self.array_cells_by_owner
+                .get(&owner)
+                .into_iter()
+                .flatten()
+                .copied(),
+        )
     }
 
     /// Iterates the complete materialization view in sheet-ID and row-major address order.
     pub fn materialized_cells(
         &self,
     ) -> impl ExactSizeIterator<Item = (CalculationCellId, &MaterializedCalculationCell)> {
-        self.materialized_cells.iter()
+        MaterializedCells {
+            formulas: self.formulas.iter().peekable(),
+            arrays: self.array_cells.iter().peekable(),
+            remaining: self.formulas.len() + self.array_cells.len()
+                - self.overridden_formulas.len(),
+        }
     }
 
     /// Returns the number of formula results.
     pub fn len(&self) -> usize {
-        self.cells.len()
+        self.formulas.len()
     }
 
     /// Returns whether no formula results are present.
     pub fn is_empty(&self) -> bool {
-        self.cells.is_empty()
+        self.formulas.is_empty()
     }
 
     /// Returns the deterministic policy inputs used for this calculation.
@@ -1138,6 +1254,43 @@ impl CalculationSnapshot {
             && self.provenance.input_hash() == workbook.provenance().input_hash()
     }
 }
+
+/// The formula cells and array cells of a snapshot merged in address order, an array cell taking the
+/// place of a formula cell at its address.
+struct MaterializedCells<'a> {
+    formulas: std::iter::Peekable<CalculationStoreIter<'a, MaterializedCalculationCell>>,
+    arrays: std::iter::Peekable<CalculationStoreIter<'a, MaterializedCalculationCell>>,
+    remaining: usize,
+}
+
+impl<'a> Iterator for MaterializedCells<'a> {
+    type Item = (CalculationCellId, &'a MaterializedCalculationCell);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let key =
+            |cell: &CalculationCellId| CalculationStore::<MaterializedCalculationCell>::key(*cell);
+        let next = match (self.formulas.peek(), self.arrays.peek()) {
+            (Some((formula, _)), Some((array, _))) if key(formula) < key(array) => {
+                self.formulas.next()
+            }
+            (Some((formula, _)), Some((array, _))) if key(formula) == key(array) => {
+                self.formulas.next();
+                self.arrays.next()
+            }
+            (_, Some(_)) => self.arrays.next(),
+            (Some(_), None) => self.formulas.next(),
+            (None, None) => None,
+        }?;
+        self.remaining -= 1;
+        Some(next)
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        (self.remaining, Some(self.remaining))
+    }
+}
+
+impl ExactSizeIterator for MaterializedCells<'_> {}
 
 fn materialized_owner(
     cell: CalculationCellId,
