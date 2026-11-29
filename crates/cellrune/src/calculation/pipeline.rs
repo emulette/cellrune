@@ -471,31 +471,70 @@ fn build_incremental_materialization_cancellable(
             | FormulaMetadata::Array { .. }
             | FormulaMetadata::DataTable { .. } => continue,
         };
-        for row in range.start().row().get()..=range.end().row().get() {
-            for column in range.start().column().get()..=range.end().column().get() {
-                if cancelled() {
-                    return Err(());
-                }
-                let address = CellAddress::from_indices(row, column)
-                    .expect("validated array range produces valid addresses");
-                let id = CalculationCellId::new(sheet.id(), address);
-                let result = if id == *anchor {
-                    anchor_result.clone()
-                } else {
-                    match anchor_result {
-                        CalculationCellResult::Unavailable(issue) => {
-                            CalculationCellResult::Unavailable(issue.clone())
-                        }
-                        CalculationCellResult::Value(_) => CalculationCellResult::Value(
-                            cell_from_value(engine.cell_value((internal_anchor.0, row, column))),
-                        ),
+        visit_materialized_range(engine, sheet, range, origin, cancelled, |address| {
+            let id = CalculationCellId::new(sheet.id(), address);
+            let result = if id == *anchor {
+                anchor_result.clone()
+            } else {
+                match anchor_result {
+                    CalculationCellResult::Unavailable(issue) => {
+                        CalculationCellResult::Unavailable(issue.clone())
                     }
-                };
-                materialized.insert(id, MaterializedCalculationCell::new(origin, result));
-            }
-        }
+                    CalculationCellResult::Value(_) => {
+                        CalculationCellResult::Value(cell_from_value(engine.cell_value((
+                            internal_anchor.0,
+                            address.row().get(),
+                            address.column().get(),
+                        ))))
+                    }
+                }
+            };
+            materialized.insert(id, MaterializedCalculationCell::new(origin, result));
+        })?;
     }
     Ok(materialized)
+}
+
+/// Visits, in row-major order, the cells of `range` that the array of `origin` materializes:
+/// every cell, except that a legacy array declared over more cells than `max_array_cells`, whose
+/// anchor the engine left with that limit, materializes only the cells `sheet` stores. Its
+/// declared range alone would otherwise make the view, and every write reading it, as large as
+/// the range.
+fn visit_materialized_range(
+    engine: &Engine<'_>,
+    sheet: &crate::Sheet,
+    range: crate::CellRange,
+    origin: MaterializedResultOrigin,
+    cancelled: &impl Fn() -> bool,
+    mut visit: impl FnMut(CellAddress),
+) -> Result<(), ()> {
+    let rows = range.start().row().get()..=range.end().row().get();
+    let columns = range.start().column().get()..=range.end().column().get();
+    let declared = u64::from(range.end().row().get() - range.start().row().get() + 1)
+        * u64::from(range.end().column().get() - range.start().column().get() + 1);
+    if matches!(origin, MaterializedResultOrigin::LegacyArray { .. })
+        && engine.ensure_array_cells(declared).is_err()
+    {
+        for cell in sheet.cells_in(rows, columns) {
+            if cancelled() {
+                return Err(());
+            }
+            visit(cell.address());
+        }
+        return Ok(());
+    }
+    for row in rows {
+        for column in columns.clone() {
+            if cancelled() {
+                return Err(());
+            }
+            visit(
+                CellAddress::from_indices(row, column)
+                    .expect("validated array range produces valid addresses"),
+            );
+        }
+    }
+    Ok(())
 }
 
 fn snapshot_from_engine(
@@ -658,31 +697,26 @@ fn build_materialization_view_cancellable(
                 | FormulaMetadata::Array { .. }
                 | FormulaMetadata::DataTable { .. } => continue,
             };
-            for row in range.start().row().get()..=range.end().row().get() {
-                for column in range.start().column().get()..=range.end().column().get() {
-                    if cancelled() {
-                        return Err(());
-                    }
-                    let address = CellAddress::from_indices(row, column)
-                        .expect("validated array range produces valid addresses");
-                    let id = CalculationCellId::new(sheet.id(), address);
-                    let result = if id == anchor {
-                        anchor_result.clone()
-                    } else {
-                        match anchor_result {
-                            CalculationCellResult::Unavailable(issue) => {
-                                CalculationCellResult::Unavailable(issue.clone())
-                            }
-                            CalculationCellResult::Value(_) => {
-                                CalculationCellResult::Value(super::convert::cell_from_value(
-                                    engine.cell_value((sheet_index, row, column)),
-                                ))
-                            }
+            visit_materialized_range(engine, sheet, range, origin, cancelled, |address| {
+                let id = CalculationCellId::new(sheet.id(), address);
+                let result = if id == anchor {
+                    anchor_result.clone()
+                } else {
+                    match anchor_result {
+                        CalculationCellResult::Unavailable(issue) => {
+                            CalculationCellResult::Unavailable(issue.clone())
                         }
-                    };
-                    materialized.insert(id, MaterializedCalculationCell::new(origin, result));
-                }
-            }
+                        CalculationCellResult::Value(_) => CalculationCellResult::Value(
+                            super::convert::cell_from_value(engine.cell_value((
+                                sheet_index,
+                                address.row().get(),
+                                address.column().get(),
+                            ))),
+                        ),
+                    }
+                };
+                materialized.insert(id, MaterializedCalculationCell::new(origin, result));
+            })?;
         }
     }
     Ok(materialized)

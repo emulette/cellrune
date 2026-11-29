@@ -6444,6 +6444,69 @@ fn literals_under_an_array_formula_do_not_supply_the_near_zero_decision() {
     assert_number_at(&calculation, 2, 1, 5.0, 0.0);
 }
 
+/// A workbook whose `Sheet1!A1` holds a legacy array formula declared over `A1:{end}` with the
+/// follower `B1` stored as a literal.
+fn declared_legacy_array_workbook(end: &str) -> WorkbookSnapshot {
+    let mut sheet = Sheet::new(
+        SheetId::new(1).expect("valid sheet ID"),
+        SheetName::new("Sheet1").expect("valid sheet name"),
+        SheetVisibility::Visible,
+    );
+    let anchor = CellAddress::from_a1("A1").expect("array anchor");
+    let array_formula = FormulaCell::new(
+        FormulaDialect::ExcelA1,
+        FormulaText::from_xlsx("1").expect("valid formula text"),
+        SavedResult::Missing,
+        FormulaMetadata::Array {
+            range: CellRange::new(anchor, CellAddress::from_a1(end).expect("array end"))
+                .expect("valid array range"),
+            always_calculate: false,
+        },
+    );
+    sheet
+        .insert_cell(anchor, CellContent::Formula(array_formula))
+        .expect("unique array anchor");
+    insert_number(&mut sheet, "B1", 7.0);
+    workbook_with_sheets_and_names(vec![sheet], &[])
+}
+
+#[test]
+fn legacy_arrays_declared_past_the_array_limit_materialize_only_stored_cells() {
+    let limited = CalculationOptions::default().with_limits(
+        CalculationLimits::default()
+            .with_max_array_cells(10)
+            .expect("positive array limit"),
+    );
+    for (end, options) in [
+        ("J10", limited),
+        ("XFD1048576", CalculationOptions::default()),
+    ] {
+        let workbook = declared_legacy_array_workbook(end);
+        let calculation = calculate_workbook(&workbook, options);
+        let materialized = calculation
+            .materialized_cells()
+            .map(|(id, cell)| (id.address().to_string(), cell.result().clone()))
+            .collect::<Vec<_>>();
+        let Some(CalculationCellResult::Unavailable(issue)) = calculation.cell(cell_id(1)) else {
+            panic!("expected the array anchor to be unavailable for {end}");
+        };
+        assert_eq!(
+            issue.limit(),
+            Some(CalculationLimitKind::ArrayCells),
+            "{end}"
+        );
+        let unavailable = CalculationCellResult::Unavailable(issue.clone());
+        assert_eq!(
+            materialized,
+            [
+                ("A1".to_owned(), unavailable.clone()),
+                ("B1".to_owned(), unavailable)
+            ],
+            "{end}",
+        );
+    }
+}
+
 #[test]
 fn multi_cell_legacy_array_results_feed_dependent_formulas() {
     let sheet_id = SheetId::new(1).expect("valid sheet ID");
