@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use super::ast::Expr;
-use super::convert::value_from_cell;
+use super::convert::{error_from_cell, value_from_cell};
 use super::functions::descriptor::Volatility;
 use super::functions::{LookupIndexCache, RegexCache};
 use super::graph::{DependencyGraph, DependencyNode, Schedule};
@@ -15,7 +15,7 @@ use super::random::{RandomDraws, RandomPath};
 use super::runtime::{CellId, Rect};
 use super::scope::{ScopeEntry, ScopeValue, scope_value};
 use super::syntax::ParsedFormula;
-use super::value::{ErrorKind, Value, text_length};
+use super::value::{ErrorKind, Value, ValueRef, text_length};
 use super::{
     CalculationCellId, CalculationCellResult, CalculationIssueCode, CalculationLimits,
     CalculationOptions, CalculationSnapshot,
@@ -1384,6 +1384,34 @@ impl<'workbook> Engine<'workbook> {
     /// [`Self::cell_value`] given the cell's `stored` cell.
     pub(super) fn stored_cell_value(&self, cell: CellId, stored: StoredCell<'workbook>) -> Value {
         Self::source_value(self.stored_value_source(cell, stored))
+    }
+
+    /// The value of `cell`, given its `stored` cell, borrowed where the engine keeps it.
+    pub(super) fn stored_cell_ref(
+        &self,
+        cell: CellId,
+        stored: StoredCell<'workbook>,
+    ) -> ValueRef<'_> {
+        fn literal(value: &CellValue) -> ValueRef<'_> {
+            match value {
+                CellValue::Blank => ValueRef::Blank,
+                CellValue::Number(number) => ValueRef::Number(number.get()),
+                CellValue::Text(text) => ValueRef::Text(text),
+                CellValue::Logical(logical) => ValueRef::Logical(*logical),
+                CellValue::Error(error) => ValueRef::Error(error_from_cell(*error)),
+            }
+        }
+        match self.stored_value_source(cell, stored) {
+            ValueSource::Calculated(value) => ValueRef::from(value),
+            ValueSource::Previous(CalculationCellResult::Value(value))
+            | ValueSource::Literal(value) => literal(value),
+            ValueSource::Previous(result) => match value_from_calculation_result(result) {
+                Value::Error(kind) => ValueRef::Error(kind),
+                _ => unreachable!("an unavailable result reads as an error"),
+            },
+            ValueSource::Blank => ValueRef::Blank,
+            ValueSource::Error(kind) => ValueRef::Error(kind),
+        }
     }
 
     fn source_value(source: ValueSource<'_>) -> Value {

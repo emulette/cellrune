@@ -5,7 +5,7 @@ use super::super::numeric_text::NumericText;
 use super::super::runtime::Rect;
 use super::super::scope::ScopeValue;
 use super::super::sheet_span::SheetSpanPolicy;
-use super::super::value::{ErrorKind, Value};
+use super::super::value::{ErrorKind, Value, ValueRef};
 use super::criteria_index::{IndexedMatches, group_sum, indexed_matches};
 use super::criteria_runtime::{ConditionalScanBound, CriteriaRuntime};
 use super::kernel::AggregateFunction;
@@ -13,9 +13,9 @@ use super::moments::VarianceKind;
 use super::normalize_name;
 use super::statistical::variance_value;
 use super::util::{
-    ArgumentValue, ExcelSum, collect_argument_values_including,
+    ArgumentSink, ArgumentValue, ExcelSum, collect_argument_values_including,
     collect_argument_values_with_policy, collect_callable_argument_values, excel_numbers,
-    required_number,
+    required_number, visit_argument_values_with_policy,
 };
 
 pub(super) fn call(
@@ -101,16 +101,17 @@ fn aggregate_numbers(
     if args.is_empty() {
         return Value::Error(ErrorKind::Value);
     }
-    let values = match collect_argument_values_with_policy(
+    let mut folded = NumberFold::new(engine, aggregate);
+    match visit_argument_values_with_policy(
         engine,
         context,
         args,
         SheetSpanPolicy::CollectAcrossSheets,
+        &mut folded,
     ) {
-        Ok(values) => values,
-        Err(kind) => return Value::Error(kind),
-    };
-    aggregate_collected(engine, values, aggregate)
+        Ok(()) => folded.finish(),
+        Err(kind) => Value::Error(kind),
+    }
 }
 
 fn aggregate_collected(
@@ -118,96 +119,193 @@ fn aggregate_collected(
     values: Vec<ArgumentValue>,
     aggregate: Aggregate,
 ) -> Value {
-    let mut sum = ExcelSum::correcting_final_cancellation(engine);
-    let mut result = 0.0_f64;
-    let mut count = 0_u64;
-    for ArgumentValue {
-        value,
-        from_collection,
-        ..
-    } in values
-    {
+    let mut folded = NumberFold::new(engine, aggregate);
+    for value in values {
+        folded.value(
+            value.value,
+            value.from_collection,
+            value.from_single_cell_reference,
+        );
+    }
+    folded.finish()
+}
+
+/// SUM, AVERAGE, MIN, MAX, or PRODUCT of the argument values in order, up to the first that makes
+/// it an error.
+struct NumberFold<'engine, 'workbook> {
+    engine: &'engine Engine<'workbook>,
+    aggregate: Aggregate,
+    sum: ExcelSum,
+    result: f64,
+    count: u64,
+    error: Option<ErrorKind>,
+}
+
+impl<'engine, 'workbook> NumberFold<'engine, 'workbook> {
+    fn new(engine: &'engine Engine<'workbook>, aggregate: Aggregate) -> Self {
+        Self {
+            engine,
+            aggregate,
+            sum: ExcelSum::correcting_final_cancellation(engine),
+            result: 0.0,
+            count: 0,
+            error: None,
+        }
+    }
+
+    fn add(&mut self, value: ValueRef<'_>, from_collection: bool) {
+        if self.error.is_some() {
+            return;
+        }
         let number = match value {
-            Value::Number(number) => number,
-            Value::Logical(logical) if !from_collection => {
+            ValueRef::Number(number) => number,
+            ValueRef::Logical(logical) if !from_collection => {
                 if logical {
                     1.0
                 } else {
                     0.0
                 }
             }
-            Value::Text(text) if !from_collection => match engine.numeric_text().number(&text) {
-                Some(number) => number,
-                None => return Value::Error(ErrorKind::Value),
-            },
-            Value::Error(kind) => return Value::Error(kind),
-            Value::Blank | Value::Text(_) | Value::Logical(_) => continue,
+            ValueRef::Text(text) if !from_collection => {
+                match self.engine.numeric_text().number(text) {
+                    Some(number) => number,
+                    None => {
+                        self.error = Some(ErrorKind::Value);
+                        return;
+                    }
+                }
+            }
+            ValueRef::Error(kind) => {
+                self.error = Some(kind);
+                return;
+            }
+            ValueRef::Blank | ValueRef::Text(_) | ValueRef::Logical(_) => return,
         };
-        match aggregate {
-            Aggregate::Sum | Aggregate::Average => sum.add(number),
+        match self.aggregate {
+            Aggregate::Sum | Aggregate::Average => self.sum.add(number),
             Aggregate::Min => {
-                result = if count == 0 {
+                self.result = if self.count == 0 {
                     number
                 } else {
-                    result.min(number)
+                    self.result.min(number)
                 }
             }
             Aggregate::Max => {
-                result = if count == 0 {
+                self.result = if self.count == 0 {
                     number
                 } else {
-                    result.max(number)
+                    self.result.max(number)
                 }
             }
-            Aggregate::Product => result = if count == 0 { 1.0 } else { result } * number,
+            Aggregate::Product => {
+                self.result = if self.count == 0 { 1.0 } else { self.result } * number;
+            }
         }
-        count += 1;
+        self.count += 1;
     }
-    let result = match aggregate {
-        Aggregate::Sum => sum.total(),
-        Aggregate::Average if count == 0 => return Value::Error(ErrorKind::Div0),
-        Aggregate::Average => sum.total() / count as f64,
-        Aggregate::Min | Aggregate::Max | Aggregate::Product => result,
-    };
-    finite_number(result)
+
+    fn finish(self) -> Value {
+        if let Some(kind) = self.error {
+            return Value::Error(kind);
+        }
+        let result = match self.aggregate {
+            Aggregate::Sum => self.sum.total(),
+            Aggregate::Average if self.count == 0 => return Value::Error(ErrorKind::Div0),
+            Aggregate::Average => self.sum.total() / self.count as f64,
+            Aggregate::Min | Aggregate::Max | Aggregate::Product => self.result,
+        };
+        finite_number(result)
+    }
+}
+
+impl ArgumentSink for NumberFold<'_, '_> {
+    fn value(&mut self, value: Value, from_collection: bool, _: bool) {
+        self.add(ValueRef::from(&value), from_collection);
+    }
+
+    fn cell(&mut self, value: ValueRef<'_>, _: bool) {
+        self.add(value, true);
+    }
 }
 
 fn count_numbers(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr]) -> Value {
     if args.is_empty() {
         return Value::Error(ErrorKind::Value);
     }
-    let values = match collect_argument_values_with_policy(
+    let mut counted = NumberCount::new(engine.numeric_text());
+    match visit_argument_values_with_policy(
         engine,
         context,
         args,
         SheetSpanPolicy::CollectAcrossSheets,
+        &mut counted,
     ) {
-        Ok(values) => values,
-        Err(kind) => return Value::Error(kind),
-    };
-    count_collected(values, engine.numeric_text())
+        Ok(()) => counted.finish(),
+        Err(kind) => Value::Error(kind),
+    }
 }
 
 fn count_collected(values: Vec<ArgumentValue>, numeric_text: NumericText) -> Value {
-    let mut count = 0_u64;
-    for ArgumentValue {
-        value,
-        from_collection,
-        ..
-    } in values
-    {
-        match value {
-            Value::Number(_) => count += 1,
-            Value::Logical(_) if !from_collection => count += 1,
-            Value::Text(text) if !from_collection && numeric_text.number(&text).is_some() => {
-                count += 1;
-            }
-            Value::Error(kind) if kind.is_engine_issue() => return Value::Error(kind),
-            Value::Error(_) => {}
-            Value::Blank | Value::Text(_) | Value::Logical(_) => {}
+    let mut counted = NumberCount::new(numeric_text);
+    for value in values {
+        counted.value(
+            value.value,
+            value.from_collection,
+            value.from_single_cell_reference,
+        );
+    }
+    counted.finish()
+}
+
+/// COUNT of the argument values in order, up to the first engine issue.
+struct NumberCount {
+    numeric_text: NumericText,
+    count: u64,
+    issue: Option<ErrorKind>,
+}
+
+impl NumberCount {
+    const fn new(numeric_text: NumericText) -> Self {
+        Self {
+            numeric_text,
+            count: 0,
+            issue: None,
         }
     }
-    Value::Number(count as f64)
+
+    fn add(&mut self, value: ValueRef<'_>, from_collection: bool) {
+        if self.issue.is_some() {
+            return;
+        }
+        match value {
+            ValueRef::Number(_) => self.count += 1,
+            ValueRef::Logical(_) if !from_collection => self.count += 1,
+            ValueRef::Text(text)
+                if !from_collection && self.numeric_text.number(text).is_some() =>
+            {
+                self.count += 1;
+            }
+            ValueRef::Error(kind) if kind.is_engine_issue() => self.issue = Some(kind),
+            ValueRef::Error(_) | ValueRef::Blank | ValueRef::Text(_) | ValueRef::Logical(_) => {}
+        }
+    }
+
+    fn finish(self) -> Value {
+        match self.issue {
+            Some(kind) => Value::Error(kind),
+            None => Value::Number(self.count as f64),
+        }
+    }
+}
+
+impl ArgumentSink for NumberCount {
+    fn value(&mut self, value: Value, from_collection: bool, _: bool) {
+        self.add(ValueRef::from(&value), from_collection);
+    }
+
+    fn cell(&mut self, value: ValueRef<'_>, _: bool) {
+        self.add(value, true);
+    }
 }
 
 fn count_nonblank(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr]) -> Value {

@@ -11,7 +11,7 @@ pub(super) fn value_from_cell(value: &CellValue) -> Value {
     }
 }
 
-fn error_from_cell(error: ExcelError) -> ErrorKind {
+pub(super) fn error_from_cell(error: ExcelError) -> ErrorKind {
     match error {
         ExcelError::Null => ErrorKind::Null,
         ExcelError::DivisionByZero => ErrorKind::Div0,

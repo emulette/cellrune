@@ -7,7 +7,8 @@ use super::super::numeric_text::NumericText;
 use super::super::runtime::{CellId, Rect};
 use super::super::scope::ScopeValue;
 use super::super::sheet_span::SheetSpanPolicy;
-use super::super::value::{ErrorKind, Value};
+use super::super::value::{ErrorKind, Value, ValueRef};
+use super::array_common::poll_cancellation_at;
 use super::{DynamicFunction, Evaluator, function_evaluator, let_scope_value, selection_elements};
 
 #[derive(Debug, Clone)]
@@ -15,6 +16,48 @@ pub(super) struct ArgumentValue {
     pub(super) value: Value,
     pub(super) from_collection: bool,
     pub(super) from_single_cell_reference: bool,
+}
+
+/// Where an argument collection puts the values it reads, in argument order.
+pub(super) trait ArgumentSink {
+    fn value(&mut self, value: Value, from_collection: bool, from_single_cell_reference: bool);
+
+    /// A referenced cell's value, borrowed where it is stored.
+    fn cell(&mut self, value: ValueRef<'_>, from_single_cell_reference: bool) {
+        self.value(value.to_value(), true, from_single_cell_reference);
+    }
+}
+
+impl ArgumentSink for Vec<ArgumentValue> {
+    fn value(&mut self, value: Value, from_collection: bool, from_single_cell_reference: bool) {
+        self.push(ArgumentValue {
+            value,
+            from_collection,
+            from_single_cell_reference,
+        });
+    }
+}
+
+/// Visits argument values like [`collect_argument_values_with_policy`] collects them, giving each
+/// to `sink` as it is read.
+pub(super) fn visit_argument_values_with_policy(
+    engine: &Engine<'_>,
+    context: EvalContext<'_>,
+    args: &[Expr],
+    sheet_span_policy: SheetSpanPolicy,
+    sink: &mut impl ArgumentSink,
+) -> Result<(), ErrorKind> {
+    visit_filtered_argument_values(
+        engine,
+        context,
+        args,
+        &mut 0,
+        sheet_span_policy,
+        &CellSelection {
+            include: &include_every_cell,
+        },
+        sink,
+    )
 }
 
 /// Which referenced cells become argument values.
@@ -113,6 +156,27 @@ fn collect_filtered_argument_values(
     cells: &CellSelection<'_, impl Fn(CellId) -> bool>,
 ) -> Result<Vec<ArgumentValue>, ErrorKind> {
     let mut values = Vec::new();
+    visit_filtered_argument_values(
+        engine,
+        context,
+        args,
+        visited_cells,
+        sheet_span_policy,
+        cells,
+        &mut values,
+    )?;
+    Ok(values)
+}
+
+fn visit_filtered_argument_values(
+    engine: &Engine<'_>,
+    context: EvalContext<'_>,
+    args: &[Expr],
+    visited_cells: &mut u64,
+    sheet_span_policy: SheetSpanPolicy,
+    cells: &CellSelection<'_, impl Fn(CellId) -> bool>,
+    sink: &mut impl ArgumentSink,
+) -> Result<(), ErrorKind> {
     'arguments: for arg in args {
         // `IF` and `CHOOSE` that may return a reference evaluate their condition or index once:
         // the argument is the branch it selects, or the values an array of them selects.
@@ -127,11 +191,9 @@ fn collect_filtered_argument_values(
                         .ok_or(ErrorKind::ResourceLimit(CalculationLimitKind::ArrayCells))?;
                     engine.ensure_array_cells(*visited_cells)?;
                     let from_collection = !array.is_scalar();
-                    values.extend(array.data.into_iter().map(|value| ArgumentValue {
-                        value,
-                        from_collection,
-                        from_single_cell_reference: false,
-                    }));
+                    for value in array.data {
+                        sink.value(value, from_collection, false);
+                    }
                     continue 'arguments;
                 }
                 Err(_) => break,
@@ -145,7 +207,7 @@ fn collect_filtered_argument_values(
                 visited_cells,
                 sheet_span_policy,
                 cells,
-                &mut values,
+                sink,
             )?;
             continue;
         }
@@ -166,7 +228,7 @@ fn collect_filtered_argument_values(
                 }
             }
             for rect in reference.rects() {
-                collect_rect_values(engine, context, rect, visited_cells, cells, &mut values)?;
+                collect_rect_values(engine, context, rect, visited_cells, cells, sink)?;
             }
         } else {
             let evaluated = engine.eval_array_evaluation(context, arg)?;
@@ -175,14 +237,12 @@ fn collect_filtered_argument_values(
                 .checked_add(evaluated.array.data.len() as u64)
                 .ok_or(ErrorKind::ResourceLimit(CalculationLimitKind::ArrayCells))?;
             engine.ensure_array_cells(*visited_cells)?;
-            values.extend(evaluated.array.data.into_iter().map(|value| ArgumentValue {
-                value,
-                from_collection,
-                from_single_cell_reference: false,
-            }));
+            for value in evaluated.array.data {
+                sink.value(value, from_collection, false);
+            }
         }
     }
-    Ok(values)
+    Ok(())
 }
 
 fn collection_preserving_scope_value(
@@ -239,39 +299,22 @@ fn collect_scope_values(
     visited_cells: &mut u64,
     sheet_span_policy: SheetSpanPolicy,
     cells: &CellSelection<'_, impl Fn(CellId) -> bool>,
-    values: &mut Vec<ArgumentValue>,
+    sink: &mut impl ArgumentSink,
 ) -> Result<(), ErrorKind> {
     match scoped {
         ScopeValue::Missing => {
             charge_array_cells(engine, visited_cells, 1)?;
-            values.push(ArgumentValue {
-                value: Value::Blank,
-                from_collection: false,
-                from_single_cell_reference: false,
-            });
+            sink.value(Value::Blank, false, false);
         }
         ScopeValue::Scalar(evaluated) => {
             charge_array_cells(engine, visited_cells, 1)?;
-            values.push(ArgumentValue {
-                value: evaluated.value,
-                from_collection: false,
-                from_single_cell_reference: false,
-            });
+            sink.value(evaluated.value, false, false);
         }
         ScopeValue::Array(evaluated) => {
             charge_array_cells(engine, visited_cells, evaluated.array.data.len() as u64)?;
-            values.extend(
-                evaluated
-                    .array
-                    .data
-                    .iter()
-                    .cloned()
-                    .map(|value| ArgumentValue {
-                        value,
-                        from_collection: true,
-                        from_single_cell_reference: false,
-                    }),
-            );
+            for value in evaluated.array.data.iter() {
+                sink.cell(ValueRef::from(value), false);
+            }
         }
         ScopeValue::Reference(reference) => {
             if matches!(&reference, super::super::runtime::ReferenceValue::Empty) {
@@ -285,7 +328,7 @@ fn collect_scope_values(
                 }
             }
             for rect in reference.rects() {
-                collect_rect_values(engine, context, rect, visited_cells, cells, values)?;
+                collect_rect_values(engine, context, rect, visited_cells, cells, sink)?;
             }
         }
         ScopeValue::Callable(_) => return Err(ErrorKind::Value),
@@ -310,7 +353,7 @@ fn collect_rect_values(
     rect: Rect,
     visited_cells: &mut u64,
     selection: &CellSelection<'_, impl Fn(CellId) -> bool>,
-    values: &mut Vec<ArgumentValue>,
+    sink: &mut impl ArgumentSink,
 ) -> Result<(), ErrorKind> {
     let rows = engine.operation_row_count([&rect]);
     if rows == 0 {
@@ -328,6 +371,29 @@ fn collect_rect_values(
         &rect,
         populated_row_end.min(rect.row_start + (rows - 1) as u32),
     );
+    let single_cell = rect.is_single_cell();
+    // When the remaining budget holds every cell, the reads are charged together and the values
+    // borrowed where they are stored; otherwise each read is charged as it happens, so the read
+    // that reaches the limit fails as it always has.
+    if engine.remaining_reference_cells(context) < cells {
+        for row_offset in 0..rows as u32 {
+            let row = rect.row_start + row_offset;
+            for column in rect.col_start..=rect.col_end {
+                let cell = (rect.sheet, row, column);
+                if !(selection.include)(cell) {
+                    continue;
+                }
+                let value = if row > populated_row_end {
+                    engine.read_blank_reference_cell(context)?
+                } else {
+                    engine.read_stored_reference_cell(context, cell, stored.at(row, column))?
+                };
+                sink.value(value, true, single_cell);
+            }
+        }
+        return Ok(());
+    }
+    let mut reads = 0_u64;
     for row_offset in 0..rows as u32 {
         let row = rect.row_start + row_offset;
         for column in rect.col_start..=rect.col_end {
@@ -335,19 +401,17 @@ fn collect_rect_values(
             if !(selection.include)(cell) {
                 continue;
             }
+            poll_cancellation_at(context, reads)?;
+            reads += 1;
             let value = if row > populated_row_end {
-                engine.read_blank_reference_cell(context)?
+                ValueRef::Blank
             } else {
-                engine.read_stored_reference_cell(context, cell, stored.at(row, column))?
+                engine.stored_cell_ref(cell, stored.at(row, column))
             };
-            values.push(ArgumentValue {
-                value,
-                from_collection: true,
-                from_single_cell_reference: rect.is_single_cell(),
-            });
+            sink.cell(value, single_cell);
         }
     }
-    Ok(())
+    engine.charge_reference_cells(context, reads)
 }
 
 pub(super) fn required_number(

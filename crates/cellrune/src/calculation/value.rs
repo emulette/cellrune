@@ -72,6 +72,40 @@ pub enum Value {
     Error(ErrorKind),
 }
 
+/// A value read where it is stored, its text borrowed rather than copied.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(in crate::calculation) enum ValueRef<'value> {
+    Blank,
+    Number(f64),
+    Text(&'value str),
+    Logical(bool),
+    Error(ErrorKind),
+}
+
+impl ValueRef<'_> {
+    pub(in crate::calculation) fn to_value(self) -> Value {
+        match self {
+            Self::Blank => Value::Blank,
+            Self::Number(number) => Value::Number(number),
+            Self::Text(text) => Value::Text(text.to_owned()),
+            Self::Logical(logical) => Value::Logical(logical),
+            Self::Error(kind) => Value::Error(kind),
+        }
+    }
+}
+
+impl<'value> From<&'value Value> for ValueRef<'value> {
+    fn from(value: &'value Value) -> Self {
+        match value {
+            Value::Blank => Self::Blank,
+            Value::Number(number) => Self::Number(*number),
+            Value::Text(text) => Self::Text(text),
+            Value::Logical(logical) => Self::Logical(*logical),
+            Value::Error(kind) => Self::Error(*kind),
+        }
+    }
+}
+
 impl Value {
     pub fn is_blank_like(&self) -> bool {
         match self {

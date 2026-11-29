@@ -73,6 +73,9 @@ fn formula_for(workload: &str, rows: u32) -> impl Fn(u32) -> String {
         "averageifs" => "AVERAGEIFS({values},{range},A{row})",
         "countif" => "COUNTIF({range},A{row})",
         "countif-at-least" => "COUNTIF({range},\">=\"&A{row})",
+        "sum-running" => "SUM($A$1:A{row})",
+        "average-running" => "AVERAGE($A$1:A{row})",
+        "count-running" => "COUNT($A$1:A{row})",
         _ => panic!("unknown workload {workload}"),
     }
     .replace("{range}", &range)
