@@ -839,6 +839,12 @@ def assert_formats() -> None:
     assert page["cells"][1]["format"]["font"]["name"] == "Calibri"
     assert page["column_widths"] == [{"first": 1, "last": 2, "width": 18.5}]
     assert page["row_heights"] == [{"row": 1, "height": 24.0}]
+    # The page holds what its JSON holds, in its order: a double is a float, a count an int.
+    assert page == json.loads(json.dumps(page))
+    assert list(styled) == ["font", "fill", "border", "alignment"]
+    assert type(page["row_heights"][0]["height"]) is float
+    assert type(styled["font"]["color"]["tint"]) is float
+    assert type(page["column_widths"][0]["first"]) is int
 
     created = Workbook.create()
     revision = created.summary()["semantic_revision"]
@@ -1024,6 +1030,22 @@ def assert_range_values() -> None:
         unavailable = calculated[1][0]
         assert unavailable["kind"] == "unavailable"
         assert unavailable["code"] == "calculation.unsupported_function"
+        # A tuple is a list and an integer a number, as JSON reads them.
+        workbook.write_values(
+            "Sheet1", "F1", (({"kind": "number", "value": 2}, {"kind": "text", "value": "x"}),)
+        )
+        written = workbook.read_values("Sheet1", "F1", "G1")
+        assert written == [[{"kind": "number", "value": 2.0}, {"kind": "text", "value": "x"}]]
+        assert type(written[0][0]["value"]) is float
+        for cell in (
+            {"kind": "number", "value": float("nan")},
+            {"kind": "number", "value": 1, "extra": 0},
+            {"kind": "logical", "value": 1},
+        ):
+            assert_error(
+                "interop.change.payload_invalid",
+                lambda cell=cell: workbook.write_values("Sheet1", "A1", [[cell]]),
+            )
         for rows in ([], [[]], [[{"kind": "blank"}], []]):
             try:
                 workbook.write_values("Sheet1", "A1", rows)
@@ -1041,7 +1063,7 @@ def assert_range_values() -> None:
             "interop.page.limit_exceeded",
             lambda: workbook.read_values("Sheet1", "A1", "B1048576"),
         )
-        assert workbook.summary()["semantic_revision"] == 3
+        assert workbook.summary()["semantic_revision"] == 4
 
 
 def assert_range_read_forms() -> None:

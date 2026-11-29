@@ -206,7 +206,7 @@ impl Workbook {
             })
         });
         let page = result.map_err(|error| into_py_error(py, error))?;
-        conversion::json_dict(py, &page)
+        conversion::cell_format_page(py, &page)
     }
 
     #[pyo3(signature = (sheet, *, offset=None, limit=None))]
@@ -275,18 +275,27 @@ impl Workbook {
         start: &str,
         rows: &Bound<'_, PyAny>,
     ) -> PyResult<Bound<'py, PyDict>> {
-        let payload = PyDict::new(py);
-        payload.set_item("sheet", sheet)?;
-        payload.set_item("start", start)?;
-        payload.set_item("rows", rows)?;
-        let serialized = py
-            .import("json")?
-            .call_method1("dumps", (payload,))?
-            .extract::<String>()?;
-        let request =
-            serde_json::from_str::<RangeWriteRequestDto>(&serialized).map_err(|error| {
-                into_py_error(py, InteropError::invalid_change_payload(error.to_string()))
-            })?;
+        let request = match conversion::writable_rows(rows) {
+            Some(rows) => RangeWriteRequestDto {
+                sheet: sheet.to_owned(),
+                start: start.to_owned(),
+                rows,
+            },
+            // Rows read through text fail as the text of their payload reads.
+            None => {
+                let payload = PyDict::new(py);
+                payload.set_item("sheet", sheet)?;
+                payload.set_item("start", start)?;
+                payload.set_item("rows", rows)?;
+                let serialized = py
+                    .import("json")?
+                    .call_method1("dumps", (payload,))?
+                    .extract::<String>()?;
+                serde_json::from_str::<RangeWriteRequestDto>(&serialized).map_err(|error| {
+                    into_py_error(py, InteropError::invalid_change_payload(error.to_string()))
+                })?
+            }
+        };
         let receipt = py
             .detach(move || self.lock_interop_wait()?.write_values(request))
             .map_err(|error| into_py_error(py, error))?;

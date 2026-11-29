@@ -1,14 +1,15 @@
 use cellrune_interop::{
-    CalculationDeltaDto, CalculationDeltaPageDto, CalculationReportDto, CalculationResultDto,
-    CapabilityPageDto, CellDto, CellReferenceDto, CellValueDto, DefinedNameInspectionDto,
+    AlignmentDto, BorderDto, BorderEdgeDto, CalculationDeltaDto, CalculationDeltaPageDto,
+    CalculationReportDto, CalculationResultDto, CapabilityPageDto, CellDto, CellFormatDto,
+    CellFormatPageDto, CellReferenceDto, CellValueDto, ColorDto, DefinedNameInspectionDto,
     DefinedNameInspectionResultDto, DefinedNameReferenceAreaDto, DefinedNameSheetSpanDto,
-    EditReceiptDto, EditReceiptV2Dto, EditWriteReportDto, FunctionCatalogReportDto,
-    FunctionUsageReportDto, PreviewChangesDto, RangePageDto, RangeValueDto,
-    TransactionImpactPageDto, UnavailableValueDto, WorkbookFingerprintDto, WorkbookSummaryDto,
-    WorkbookTransactionReceiptDto, WriteReportDto,
+    EditReceiptDto, EditReceiptV2Dto, EditWriteReportDto, FillDto, FontDto,
+    FunctionCatalogReportDto, FunctionUsageReportDto, PreviewChangesDto, RangePageDto,
+    RangeValueDto, TransactionImpactPageDto, UnavailableValueDto, WorkbookFingerprintDto,
+    WorkbookSummaryDto, WorkbookTransactionReceiptDto, WritableCellValueDto, WriteReportDto,
 };
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyList};
+use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple};
 
 pub(crate) fn preview_changes<'py>(
     py: Python<'py>,
@@ -42,6 +43,227 @@ pub(crate) fn json_dict<'py, T: serde::Serialize>(
         .import("json")?
         .call_method1("loads", (json,))?
         .cast_into::<PyDict>()?)
+}
+
+/// The rows of a range write read directly when every cell is a dictionary holding exactly what
+/// its kind needs, as `json.dumps` and the request's reading would take it: a `kind` and, except
+/// for a blank, a `value` that is a number for a number, text for text or an error, and a logical
+/// value for a logical one. `None` for anything else, which the caller reads through text so that
+/// it fails as it always has.
+pub(crate) fn writable_rows(rows: &Bound<'_, PyAny>) -> Option<Vec<Vec<WritableCellValueDto>>> {
+    sequence(rows)?
+        .into_iter()
+        .map(|row| {
+            sequence(&row)?
+                .into_iter()
+                .map(|cell| writable_cell(&cell))
+                .collect()
+        })
+        .collect()
+}
+
+/// The items of a list or tuple, which `json.dumps` writes as arrays.
+fn sequence<'py>(value: &Bound<'py, PyAny>) -> Option<Vec<Bound<'py, PyAny>>> {
+    if let Ok(list) = value.cast::<PyList>() {
+        Some(list.iter().collect())
+    } else {
+        value
+            .cast::<PyTuple>()
+            .ok()
+            .map(|tuple| tuple.iter().collect())
+    }
+}
+
+fn writable_cell(cell: &Bound<'_, PyAny>) -> Option<WritableCellValueDto> {
+    let cell = cell.cast::<PyDict>().ok()?;
+    let kind = cell.get_item("kind").ok()??;
+    let kind = kind.cast::<PyString>().ok()?.to_cow().ok()?;
+    if kind == "blank" {
+        return (cell.len() == 1).then_some(WritableCellValueDto::Blank);
+    }
+    if cell.len() != 2 {
+        return None;
+    }
+    let value = cell.get_item("value").ok()??;
+    let text = || {
+        value
+            .cast::<PyString>()
+            .ok()
+            .and_then(|text| text.to_cow().ok().map(std::borrow::Cow::into_owned))
+    };
+    match kind.as_ref() {
+        "number" => {
+            // A logical value is an integer to Python but `true` or `false` to JSON.
+            let number = if value.is_instance_of::<PyBool>() {
+                return None;
+            } else if let Ok(number) = value.cast::<PyFloat>() {
+                number.value()
+            } else if value.is_instance_of::<PyInt>() {
+                // JSON reads an integer of 64 bits as the double nearest to it.
+                match value.extract::<i64>() {
+                    Ok(number) => number as f64,
+                    Err(_) => value.extract::<u64>().ok()? as f64,
+                }
+            } else {
+                return None;
+            };
+            number
+                .is_finite()
+                .then_some(WritableCellValueDto::Number { value: number })
+        }
+        "text" => text().map(|value| WritableCellValueDto::Text { value }),
+        "error" => text().map(|value| WritableCellValueDto::Error { value }),
+        "logical" => value
+            .cast::<PyBool>()
+            .ok()
+            .map(|logical| WritableCellValueDto::Logical {
+                value: logical.is_true(),
+            }),
+        _ => None,
+    }
+}
+
+pub(crate) fn cell_format_page<'py>(
+    py: Python<'py>,
+    value: &CellFormatPageDto,
+) -> PyResult<Bound<'py, PyDict>> {
+    let result = PyDict::new(py);
+    result.set_item("schema_version", value.schema_version)?;
+    result.set_item("sheet", &value.sheet)?;
+    result.set_item("start", &value.start)?;
+    result.set_item("end", &value.end)?;
+    result.set_item("total_cells", value.total_cells)?;
+    result.set_item("offset", value.offset)?;
+    result.set_item("next_offset", value.next_offset)?;
+    let cells = PyList::empty(py);
+    for cell in &value.cells {
+        let item = PyDict::new(py);
+        item.set_item("address", &cell.address)?;
+        item.set_item("format", cell_format(py, &cell.format)?)?;
+        cells.append(item)?;
+    }
+    result.set_item("cells", cells)?;
+    let widths = PyList::empty(py);
+    for width in &value.column_widths {
+        let item = PyDict::new(py);
+        item.set_item("first", width.first)?;
+        item.set_item("last", width.last)?;
+        item.set_item("width", width.width)?;
+        widths.append(item)?;
+    }
+    result.set_item("column_widths", widths)?;
+    let heights = PyList::empty(py);
+    for height in &value.row_heights {
+        let item = PyDict::new(py);
+        item.set_item("row", height.row)?;
+        item.set_item("height", height.height)?;
+        heights.append(item)?;
+    }
+    result.set_item("row_heights", heights)?;
+    Ok(result)
+}
+
+fn cell_format<'py>(py: Python<'py>, value: &CellFormatDto) -> PyResult<Bound<'py, PyDict>> {
+    let result = PyDict::new(py);
+    result.set_item("font", font(py, &value.font)?)?;
+    result.set_item("fill", fill(py, &value.fill)?)?;
+    result.set_item("border", border(py, &value.border)?)?;
+    result.set_item("alignment", alignment(py, &value.alignment)?)?;
+    Ok(result)
+}
+
+fn font<'py>(py: Python<'py>, value: &FontDto) -> PyResult<Bound<'py, PyDict>> {
+    let result = PyDict::new(py);
+    result.set_item("name", &value.name)?;
+    result.set_item("size", value.size)?;
+    result.set_item("bold", value.bold)?;
+    result.set_item("italic", value.italic)?;
+    result.set_item("underline", &value.underline)?;
+    result.set_item("strike", value.strike)?;
+    result.set_item("color", optional_color(py, value.color.as_ref())?)?;
+    Ok(result)
+}
+
+fn fill<'py>(py: Python<'py>, value: &FillDto) -> PyResult<Bound<'py, PyDict>> {
+    let result = PyDict::new(py);
+    match value {
+        FillDto::Pattern {
+            pattern,
+            foreground,
+            background,
+        } => {
+            result.set_item("kind", "pattern")?;
+            result.set_item("pattern", pattern)?;
+            result.set_item("foreground", optional_color(py, foreground.as_ref())?)?;
+            result.set_item("background", optional_color(py, background.as_ref())?)?;
+        }
+        FillDto::Gradient => result.set_item("kind", "gradient")?,
+    }
+    Ok(result)
+}
+
+fn border<'py>(py: Python<'py>, value: &BorderDto) -> PyResult<Bound<'py, PyDict>> {
+    let result = PyDict::new(py);
+    result.set_item("left", border_edge(py, &value.left)?)?;
+    result.set_item("right", border_edge(py, &value.right)?)?;
+    result.set_item("top", border_edge(py, &value.top)?)?;
+    result.set_item("bottom", border_edge(py, &value.bottom)?)?;
+    result.set_item("diagonal", border_edge(py, &value.diagonal)?)?;
+    result.set_item("diagonal_up", value.diagonal_up)?;
+    result.set_item("diagonal_down", value.diagonal_down)?;
+    Ok(result)
+}
+
+fn border_edge<'py>(py: Python<'py>, value: &BorderEdgeDto) -> PyResult<Bound<'py, PyDict>> {
+    let result = PyDict::new(py);
+    result.set_item("style", &value.style)?;
+    result.set_item("color", optional_color(py, value.color.as_ref())?)?;
+    Ok(result)
+}
+
+fn alignment<'py>(py: Python<'py>, value: &AlignmentDto) -> PyResult<Bound<'py, PyDict>> {
+    let result = PyDict::new(py);
+    result.set_item("horizontal", &value.horizontal)?;
+    result.set_item("vertical", &value.vertical)?;
+    result.set_item("wrap_text", value.wrap_text)?;
+    result.set_item("shrink_to_fit", value.shrink_to_fit)?;
+    result.set_item("indent", value.indent)?;
+    result.set_item("text_rotation", value.text_rotation)?;
+    Ok(result)
+}
+
+fn optional_color<'py>(
+    py: Python<'py>,
+    value: Option<&ColorDto>,
+) -> PyResult<Option<Bound<'py, PyDict>>> {
+    value.map(|color| self::color(py, color)).transpose()
+}
+
+fn color<'py>(py: Python<'py>, value: &ColorDto) -> PyResult<Bound<'py, PyDict>> {
+    let result = PyDict::new(py);
+    let tint = match value {
+        ColorDto::Argb { argb, tint } => {
+            result.set_item("kind", "argb")?;
+            result.set_item("argb", argb)?;
+            tint
+        }
+        ColorDto::Theme { index, tint } => {
+            result.set_item("kind", "theme")?;
+            result.set_item("index", index)?;
+            tint
+        }
+        ColorDto::Indexed { index, tint } => {
+            result.set_item("kind", "indexed")?;
+            result.set_item("index", index)?;
+            tint
+        }
+        ColorDto::Automatic { tint } => {
+            result.set_item("kind", "automatic")?;
+            tint
+        }
+    };
+    result.set_item("tint", *tint)?;
+    Ok(result)
 }
 
 pub(crate) fn workbook_summary<'py>(
