@@ -415,6 +415,18 @@ than guessing a name from a different XLSX crate (`calamine`,
   cached text result a cell materializes and fails with `TotalCellTextTooLarge`
   (`xlsx.total_cell_text_too_large`). Cell text decodes OOXML `_xHHHH_` escapes,
   and writers escape XML-forbidden characters the same way.
+- Packages: a workbook part of the sheet, macro-enabled sheet, template,
+  macro-enabled template, or macro-enabled add-in content type opens, as
+  `XlsxDocumentKind::Xlsx` for the template and `Xlsm` for the macro-enabled
+  kinds, and a minimal write keeps the content type. Part names match
+  regardless of ASCII case, so two entries differing only in case fail with
+  `DuplicatePart`. An entry whose name is no part name, a content type
+  override naming one, and a relationship of a type the reader does not read
+  whose target it cannot resolve are skipped; a minimal write copies such an
+  entry as it is.
+- A literal cell whose value element is empty (`<v/>`), of any type but `str`
+  and `inlineStr`, reads as a cell without a value; an empty `str` value is
+  empty text.
 - A cell typed `t="d"` holds an ISO 8601 date (`YYYY-MM-DD`), date-time
   (`YYYY-MM-DDThh:mm[:ss[.fff]]`), or time (`hh:mm[:ss[.fff]]`), optionally
   followed by `Z`, and reads as a serial number in the workbook's date system.
@@ -655,7 +667,9 @@ than guessing a name from a different XLSX crate (`calamine`,
   text starting with `=`, `+`, `-`, or `@` opens as a formula in Excel and
   other spreadsheets; neutralize untrusted text first. A sheet without formulas needs
   no calculation (`None`); with `None`, a formula fails with
-  `csv.write.unavailable_result` naming it.
+  `csv.write.unavailable_result` naming it. `CsvWriteOptions::with_max_cells(u64)`
+  limits the cells of that rectangle, refused before anything is written with
+  `csv.write.too_many_cells` naming the count; the default is unlimited.
 - `CsvError::code() -> CsvErrorCode`: `csv.invalid_delimiter`,
   `csv.read.invalid_utf8`, `csv.read.unterminated_quote`,
   `csv.read.invalid_quote`, `csv.read.too_many_rows`,
@@ -663,8 +677,8 @@ than guessing a name from a different XLSX crate (`calamine`,
   `csv.read.field_too_long` (a field over the 32,767 UTF-16 code units a
   cell holds),
   `csv.read.invalid_value`, `csv.write.unknown_sheet`,
-  `csv.write.stale_calculation`, `csv.write.unavailable_result`; `.detail()`
-  names the line or cell.
+  `csv.write.stale_calculation`, `csv.write.unavailable_result`,
+  `csv.write.too_many_cells`; `.detail()` names the line, cell, or count.
 - Interop `WorkbookSession::open_csv_bytes(&[u8], &CsvReadOptionsDto)` and
   `save_csv_bytes(&CsvWriteRequestDto)` (a sheet with a formula requires a
   current calculation, else `interop.calculation.required`);
@@ -812,7 +826,10 @@ than guessing a name from a different XLSX crate (`calamine`,
   before them. A deleted first tab hands its role to the tab now at its
   place; a deleted active tab hands activity to the nearest visible tab
   after it, else the nearest visible tab before it, as Excel does, and an
-  `activeTab` of 0 is omitted; `tabSelected` is left as it was.
+  `activeTab` of 0 is omitted; `tabSelected` is left as it was. Hiding the
+  active tab hands activity on the same way, adding a `workbookView` where the
+  workbook has none, and a new workbook whose first sheet is hidden activates
+  its first visible sheet.
   Conditional formats, data validations, x14 formulas, and chart series that
   name a deleted sheet become `#REF!`; a sparkline whose data names one loses
   its data source and keeps its location, and an internal hyperlink keeps its
@@ -1048,6 +1065,13 @@ than guessing a name from a different XLSX crate (`calamine`,
   `DuplicateDefinedName`, and a new name the other scope already uses,
   which would take over uses, with `validation.defined_name_rename_shadowed`.
   The receipt reports a topology change.
+- `set_defined_name` adding a name and `rename_defined_name` changing one
+  refuse with `validation.defined_name_syntax_invalid` a name that does not
+  start with a letter, underscore, or backslash, holds a space, is a cell
+  reference in A1 or R1C1 form, `R`, `C`, or a logical value, or that a
+  formula reads as another expression (`a-b`). Built-in `_xlnm.` names and a
+  name the workbook already holds are accepted; reading a file checks only
+  that a name is not empty, too long, or holding a control character.
 - `set_sheet_auto_filter(SheetId, Option<CellRange>)` creates, changes, or,
   with `None`, removes a sheet-level autoFilter with the hidden sheet-scoped
   `_xlnm._FilterDatabase` name Excel keeps equal to its range: a new filter
@@ -1119,10 +1143,13 @@ than guessing a name from a different XLSX crate (`calamine`,
   `UnrestoredContent` (`.kind()`, `.sheet_id()`, `.table_id()`) whose
   `UnrestoredContentKind` (`#[non_exhaustive]`; `.as_str()` is the snake-case
   binding spelling) names what the changes cannot bring back: merged ranges,
-  data validations, hyperlinks, comments, hidden rows, an auto-filter, a
-  frozen pane, phonetics, cell formats no change expresses, legacy array and
+  data validations, hyperlinks, comments, hidden rows, an auto-filter,
+  phonetics no phonetic change writes (row, column, and implicit visibility,
+  and annotations without an explicit visibility or with properties an edit
+  cannot write), cell formats no change expresses, legacy array and
   data-table formulas, table structure, preserved package content, or a
-  deleted sheet. The engine keeps no undo stack.
+  deleted sheet. The changes bring back a frozen pane and the other cell
+  phonetics. The engine keeps no undo stack.
 - To validate and size an edit before committing it, call
   `session.prepare_changes(expected_revision, batch)`. The returned
   `PreparedEditBatch` exposes the prospective `.workbook()` and `.receipt()`;

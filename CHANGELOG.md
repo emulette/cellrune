@@ -10,6 +10,44 @@ inventories, and measurements belong in the linked documentation rather than in 
 
 ## [Unreleased]
 
+### Added
+
+- `CsvWriteOptions::with_max_cells` limits the cells a CSV write holds, refused before anything
+  is written with the new code `csv.write.too_many_cells`. The default stays unlimited.
+- A defined-name edit refuses a name a formula would read as something else, such as `A1`,
+  `R1C1`, `TRUE`, `my name`, or `a-b`, with the new code `validation.defined_name_syntax_invalid`.
+  Renaming `Foo` to `B2` rewrote `=Foo+1` into `=B2+1`, which read cell B2. Built-in `_xlnm.`
+  names, names the workbook already holds, and reading files are unchanged.
+- An edit inverse brings back a frozen pane and the cell phonetics a phonetic change can write,
+  which it only reported as unrestored.
+
+### Fixed
+
+- In an incremental session, creating, renaming, resizing, or converting a table recalculates the
+  formulas whose `INDIRECT` text can name it, which kept their earlier result.
+- `LET(x,x,x)`, `LET(a,1,LET(a,a*2,a))`, and similar formulas whose binding uses its own name no
+  longer hang calculation and capability scans, and a chain of bindings each using the one before
+  is checked in time linear in its length.
+- A defined name reaching itself through `OFFSET`, `INDIRECT`, or an `INDEX` range ends with
+  `max_formula_nesting_depth` or its name cycle instead of taking all memory.
+- A legacy array declared over more cells than `max_array_cells` materializes only the cells the
+  sheet stores, so an array over the whole sheet no longer takes all memory.
+- Cancellation stops `MATCH`, `LOOKUP`, `VLOOKUP`, and `HLOOKUP` scans of computed arrays, which
+  ran to their end.
+- A new workbook whose output fits raised write limits passes output verification, which applied
+  the default read limits.
+- A literal cell with an empty value element (`<v/>`) reads as a cell without a value instead of
+  failing the open.
+- Archive entries whose names are no part names, content type overrides naming them, and
+  relationships of types the reader does not read whose targets it cannot resolve no longer fail
+  the open; a minimal write keeps such entries.
+- Template and add-in workbooks open, as XLSX or XLSM by whether they enable macros.
+- Part names match regardless of ASCII case, as OPC defines, so a content type override or
+  relationship spelled in another case than its entry is found.
+- Hiding the active sheet activates the nearest visible sheet, as deleting it does, and a new
+  workbook whose first sheet is hidden activates its first visible sheet.
+- A structural edit refused for a formula it cannot parse no longer calls itself a rename.
+
 ## [0.2.1] - 2026-11-27
 
 ### Added
