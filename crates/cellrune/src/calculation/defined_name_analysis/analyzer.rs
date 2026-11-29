@@ -449,20 +449,20 @@ impl Analyzer<'_, '_> {
 
     fn validate_expr_task(
         &mut self,
-        expr: Expr,
+        mut expr: Expr,
         context_sheet: Option<usize>,
         lookup_scope: DefinedNameScope,
         local_names: Vec<ValidationLocalName>,
         chain_depth: u64,
         tasks: &mut Vec<ValidationTask>,
     ) -> Result<Option<DefinedNameAnalysis>, DefinedNameAnalysisError> {
-        match expr {
-            Expr::Name(name) if validation_local_name(&name, &local_names).is_none() => {
-                let Some((index, _)) = self.lookup_name(context_sheet, Some(lookup_scope), &name)
+        match &mut expr {
+            Expr::Name(name) if validation_local_name(name, &local_names).is_none() => {
+                let Some((index, _)) = self.lookup_name(context_sheet, Some(lookup_scope), name)
                 else {
                     return Ok(Some(DefinedNameAnalysis::Invalid {
                         reason: DefinedNameInvalidReason::UnresolvedName,
-                        detail: Some(name.into_boxed_str()),
+                        detail: Some(std::mem::take(name).into_boxed_str()),
                     }));
                 };
                 self.push_named_validation_task(index, context_sheet, chain_depth, tasks)
@@ -492,7 +492,7 @@ impl Analyzer<'_, '_> {
                 let Some((index, _)) = self.lookup_name(
                     Some(sheet_index),
                     Some(DefinedNameScope::Sheet(sheet_id)),
-                    &name,
+                    name,
                 ) else {
                     return Ok(Some(DefinedNameAnalysis::Invalid {
                         reason: DefinedNameInvalidReason::UnresolvedName,
@@ -522,22 +522,22 @@ impl Analyzer<'_, '_> {
                 Ok(None)
             }
             Expr::Call { name, args } => {
-                let evaluator = function_evaluator(&name);
-                if validation_local_name(&name, &local_names).is_none()
+                let evaluator = function_evaluator(name);
+                if validation_local_name(name, &local_names).is_none()
                     && let Some(index) = self
-                        .lookup_name(context_sheet, Some(lookup_scope), &name)
+                        .lookup_name(context_sheet, Some(lookup_scope), name)
                         .map(|(index, _)| index)
                 {
                     let shadow = self.callable_shadow_for_name(
                         context_sheet,
                         lookup_scope,
-                        &name,
+                        name,
                         &mut BTreeSet::new(),
                     )?;
                     if callable_shadow_arguments_are_reachable(shadow, None, args.len()) {
                         Self::push_validation_exprs(
                             tasks,
-                            args,
+                            std::mem::take(args),
                             context_sheet,
                             lookup_scope,
                             &local_names,
@@ -554,7 +554,7 @@ impl Analyzer<'_, '_> {
                         tasks,
                     );
                 }
-                if let Some(local) = validation_local_name(&name, &local_names) {
+                if let Some(local) = validation_local_name(name, &local_names) {
                     if callable_shadow_arguments_are_reachable(
                         local.callable_shadow,
                         None,
@@ -562,7 +562,7 @@ impl Analyzer<'_, '_> {
                     ) {
                         Self::push_validation_exprs(
                             tasks,
-                            args,
+                            std::mem::take(args),
                             context_sheet,
                             lookup_scope,
                             &local_names,
@@ -573,15 +573,15 @@ impl Analyzer<'_, '_> {
                 }
                 if evaluator.is_some()
                     && !function_arguments_are_reachable(
-                        &name,
-                        &args,
+                        name,
+                        args,
                         self.options.calculation().limits().max_let_bindings(),
                     )
                 {
                     return Ok(None);
                 }
                 if evaluator == Some(Evaluator::Dynamic(DynamicFunction::Lambda)) {
-                    if let Some(lambda) = definition_from_args(&args) {
+                    if let Some(lambda) = definition_from_args(args) {
                         let mut lambda_locals = local_names;
                         lambda_locals.extend(lambda.parameters().iter().cloned().map(|name| {
                             ValidationLocalName {
@@ -602,7 +602,7 @@ impl Analyzer<'_, '_> {
                     } else {
                         Self::push_validation_exprs(
                             tasks,
-                            args,
+                            std::mem::take(args),
                             context_sheet,
                             lookup_scope,
                             &local_names,
@@ -614,7 +614,7 @@ impl Analyzer<'_, '_> {
                 if evaluator == Some(Evaluator::Dynamic(DynamicFunction::Let)) {
                     self.push_let_validation(
                         tasks,
-                        args,
+                        std::mem::take(args),
                         context_sheet,
                         lookup_scope,
                         local_names,
@@ -624,7 +624,7 @@ impl Analyzer<'_, '_> {
                 }
                 Self::push_validation_exprs(
                     tasks,
-                    args,
+                    std::mem::take(args),
                     context_sheet,
                     lookup_scope,
                     &local_names,
@@ -633,7 +633,7 @@ impl Analyzer<'_, '_> {
                 Ok(None)
             }
             Expr::Invoke { callee, args } => {
-                let shadow = if let Some(callable) = direct_builtin_callable(&callee) {
+                let shadow = if let Some(callable) = direct_builtin_callable(callee) {
                     let name = callable.canonical_name();
                     if let Some(local) = validation_local_name(name, &local_names) {
                         local.callable_shadow
@@ -649,11 +649,11 @@ impl Analyzer<'_, '_> {
                     CallableShadow::Unshadowed
                 };
                 let arguments_are_reachable =
-                    builtin_invocation_arguments_are_reachable(&callee, &args, |_| shadow);
+                    builtin_invocation_arguments_are_reachable(callee, args, |_| shadow);
                 if arguments_are_reachable {
                     Self::push_validation_exprs(
                         tasks,
-                        args,
+                        std::mem::take(args),
                         context_sheet,
                         lookup_scope,
                         &local_names,
@@ -662,7 +662,7 @@ impl Analyzer<'_, '_> {
                 }
                 if shadow != CallableShadow::CyclicNonCallable {
                     tasks.push(ValidationTask::Expr {
-                        expr: *callee,
+                        expr: callee.take(),
                         context_sheet,
                         lookup_scope,
                         local_names,
@@ -679,14 +679,14 @@ impl Analyzer<'_, '_> {
             }
             | Expr::Binary { left, right, .. } => {
                 tasks.push(ValidationTask::Expr {
-                    expr: *right,
+                    expr: right.take(),
                     context_sheet,
                     lookup_scope,
                     local_names: local_names.clone(),
                     chain_depth,
                 });
                 tasks.push(ValidationTask::Expr {
-                    expr: *left,
+                    expr: left.take(),
                     context_sheet,
                     lookup_scope,
                     local_names,
@@ -699,7 +699,7 @@ impl Analyzer<'_, '_> {
             | Expr::Unary { operand: inner, .. }
             | Expr::Paren(inner) => {
                 tasks.push(ValidationTask::Expr {
-                    expr: *inner,
+                    expr: inner.take(),
                     context_sheet,
                     lookup_scope,
                     local_names,
@@ -710,7 +710,7 @@ impl Analyzer<'_, '_> {
             Expr::Array(rows) => {
                 Self::push_validation_exprs(
                     tasks,
-                    rows.into_iter().flatten().collect(),
+                    std::mem::take(rows).into_iter().flatten().collect(),
                     context_sheet,
                     lookup_scope,
                     &local_names,
@@ -729,7 +729,7 @@ impl Analyzer<'_, '_> {
                     None => context_sheet,
                 };
                 if let Some(sheet) = sheet
-                    && resolve_reference_span(self.workbook, sheet, &reference).is_err()
+                    && resolve_reference_span(self.workbook, sheet, reference).is_err()
                 {
                     return Ok(Some(invalid_reference_analysis(
                         reference.sheet.as_ref().map(|prefix| prefix.name.as_str()),
@@ -740,7 +740,7 @@ impl Analyzer<'_, '_> {
             Expr::StructuredRef(reference) => {
                 if reference.table.is_some()
                     && let Err(error) =
-                        validate_explicit_structured_reference_target(self.workbook, &reference)
+                        validate_explicit_structured_reference_target(self.workbook, reference)
                 {
                     return Ok(Some(invalid_reference_analysis(Some(error.as_str()))));
                 }
@@ -752,7 +752,7 @@ impl Analyzer<'_, '_> {
                         return Ok(Some(invalid_reference_analysis(None)));
                     };
                     if let Err(error) =
-                        resolve_structured_reference(self.workbook, (sheet, 1, 1), &reference)
+                        resolve_structured_reference(self.workbook, (sheet, 1, 1), reference)
                     {
                         return Ok(Some(invalid_reference_analysis(Some(error.as_str()))));
                     }
@@ -1039,7 +1039,7 @@ impl Analyzer<'_, '_> {
     #[allow(clippy::too_many_arguments)]
     fn classify_expr_task(
         &mut self,
-        expr: Expr,
+        mut expr: Expr,
         formula: FormulaText,
         context_sheet: Option<usize>,
         lookup_scope: DefinedNameScope,
@@ -1048,9 +1048,9 @@ impl Analyzer<'_, '_> {
         outcomes: &mut Vec<Outcome>,
     ) -> Result<(), DefinedNameAnalysisError> {
         self.charge_scan_node()?;
-        match expr {
+        match &mut expr {
             Expr::Paren(inner) => tasks.push(ClassificationTask::Expr {
-                expr: *inner,
+                expr: inner.take(),
                 formula,
                 context_sheet,
                 lookup_scope,
@@ -1074,7 +1074,7 @@ impl Analyzer<'_, '_> {
                     }
                 };
                 outcomes.push(
-                    resolve_reference_span(self.workbook, sheet, &reference)
+                    resolve_reference_span(self.workbook, sheet, reference)
                         .map(ReferenceValue::from_span)
                         .map(Outcome::Static)
                         .unwrap_or_else(|_| {
@@ -1091,7 +1091,7 @@ impl Analyzer<'_, '_> {
                 }
                 let context = (context_sheet.unwrap_or(0), 1, 1);
                 outcomes.push(
-                    match resolve_structured_reference(self.workbook, context, &reference) {
+                    match resolve_structured_reference(self.workbook, context, reference) {
                         Ok(reference) => Outcome::Static(reference),
                         Err(error) => invalid_reference(Some(error.as_str())),
                     },
@@ -1102,14 +1102,14 @@ impl Analyzer<'_, '_> {
                     formula: formula.clone(),
                 });
                 tasks.push(ClassificationTask::Expr {
-                    expr: *right,
+                    expr: right.take(),
                     formula: formula.clone(),
                     context_sheet,
                     lookup_scope,
                     chain_depth,
                 });
                 tasks.push(ClassificationTask::Expr {
-                    expr: *left,
+                    expr: left.take(),
                     formula,
                     context_sheet,
                     lookup_scope,
@@ -1121,14 +1121,14 @@ impl Analyzer<'_, '_> {
                     formula: formula.clone(),
                 });
                 tasks.push(ClassificationTask::Expr {
-                    expr: *right,
+                    expr: right.take(),
                     formula: formula.clone(),
                     context_sheet,
                     lookup_scope,
                     chain_depth,
                 });
                 tasks.push(ClassificationTask::Expr {
-                    expr: *left,
+                    expr: left.take(),
                     formula,
                     context_sheet,
                     lookup_scope,
@@ -1140,14 +1140,14 @@ impl Analyzer<'_, '_> {
                     formula: formula.clone(),
                 });
                 tasks.push(ClassificationTask::Expr {
-                    expr: *end,
+                    expr: end.take(),
                     formula: formula.clone(),
                     context_sheet,
                     lookup_scope,
                     chain_depth,
                 });
                 tasks.push(ClassificationTask::Expr {
-                    expr: *start,
+                    expr: start.take(),
                     formula,
                     context_sheet,
                     lookup_scope,
@@ -1159,7 +1159,7 @@ impl Analyzer<'_, '_> {
                 formula,
             }),
             Expr::ExternalReference(reference) => {
-                outcomes.push(Outcome::External(external_reference(&reference)));
+                outcomes.push(Outcome::External(external_reference(reference)));
             }
             Expr::QualifiedName { sheet, name } => {
                 if sheet.end_name.is_some() {
@@ -1179,7 +1179,7 @@ impl Analyzer<'_, '_> {
                     return Ok(());
                 };
                 let scope = DefinedNameScope::Sheet(self.workbook.sheets()[sheet_index].id());
-                let Some((index, _)) = self.lookup_name(Some(sheet_index), Some(scope), &name)
+                let Some((index, _)) = self.lookup_name(Some(sheet_index), Some(scope), name)
                 else {
                     outcomes.push(Outcome::Invalid {
                         reason: DefinedNameInvalidReason::UnresolvedName,
@@ -1194,11 +1194,11 @@ impl Analyzer<'_, '_> {
                 });
             }
             Expr::Name(name) => {
-                let Some((index, _)) = self.lookup_name(context_sheet, Some(lookup_scope), &name)
+                let Some((index, _)) = self.lookup_name(context_sheet, Some(lookup_scope), name)
                 else {
                     outcomes.push(Outcome::Invalid {
                         reason: DefinedNameInvalidReason::UnresolvedName,
-                        detail: Some(name.into_boxed_str()),
+                        detail: Some(std::mem::take(name).into_boxed_str()),
                     });
                     return Ok(());
                 };
@@ -1223,13 +1223,13 @@ impl Analyzer<'_, '_> {
             }
             Expr::Call { name, .. } => {
                 if self
-                    .lookup_name(context_sheet, Some(lookup_scope), &name)
+                    .lookup_name(context_sheet, Some(lookup_scope), name)
                     .is_some()
                 {
                     outcomes.push(non_reference(&formula));
                     return Ok(());
                 }
-                match function_dependency_kind(&name) {
+                match function_dependency_kind(name) {
                     Some(DependencyKind::DynamicReference(DynamicReferenceKind::Offset)) => {
                         outcomes.push(Outcome::Dynamic {
                             kind: DefinedNameDynamicKind::Offset,
@@ -1243,7 +1243,7 @@ impl Analyzer<'_, '_> {
                         })
                     }
                     _ if matches!(
-                        function_evaluator(&name),
+                        function_evaluator(name),
                         Some(Evaluator::Legacy(LegacyFunction::Index))
                             | Some(Evaluator::Dynamic(DynamicFunction::Let))
                     ) =>
@@ -1263,7 +1263,7 @@ impl Analyzer<'_, '_> {
             | Expr::Unary { .. }
             | Expr::Binary { .. }
             | Expr::Array(_)) => {
-                if self.constant_syntax_bounded(&expr)? {
+                if self.constant_syntax_bounded(expr)? {
                     outcomes.push(Outcome::Constant { formula });
                 } else {
                     outcomes.push(non_reference(&formula));

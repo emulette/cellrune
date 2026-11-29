@@ -234,6 +234,46 @@ pub enum Expr {
     Missing,
 }
 
+// Dropping recurses once per nesting level as well: each node moves its children out and drops
+// them under the host-stack guard instead of leaving them to the compiler's recursive drop glue.
+impl Drop for Expr {
+    fn drop(&mut self) {
+        super::stack::grow(|| match self {
+            Self::ReferenceUnion { left, right }
+            | Self::ReferenceIntersection { left, right }
+            | Self::Binary { left, right, .. } => {
+                drop(left.take());
+                drop(right.take());
+            }
+            Self::Range { start, end } => {
+                drop(start.take());
+                drop(end.take());
+            }
+            Self::SpillRef(child)
+            | Self::ImplicitIntersection(child)
+            | Self::Unary { operand: child, .. }
+            | Self::Paren(child) => drop(child.take()),
+            Self::Call { args, .. } => drop(std::mem::take(args)),
+            Self::Invoke { callee, args } => {
+                drop(callee.take());
+                drop(std::mem::take(args));
+            }
+            Self::Array(rows) => drop(std::mem::take(rows)),
+            Self::Number(_)
+            | Self::Text(_)
+            | Self::Logical(_)
+            | Self::ErrorLit(_)
+            | Self::Ref(_)
+            | Self::StructuredRef(_)
+            | Self::ExternalReference(_)
+            | Self::QualifiedName { .. }
+            | Self::Name(_)
+            | Self::BuiltinCallable(_)
+            | Self::Missing => {}
+        });
+    }
+}
+
 // Cloning recurses once per nesting level, so each level runs through the host-stack guard like
 // the other recursive walks over formula syntax.
 impl Clone for Expr {
@@ -293,6 +333,12 @@ impl Clone for Expr {
 impl Expr {
     pub(super) fn number(value: f64) -> Self {
         Self::Number(NumberLiteral::new(value))
+    }
+
+    /// Moves this node out and leaves [`Expr::Missing`] in its place, since a type with a drop
+    /// implementation cannot be destructured by value.
+    pub(super) fn take(&mut self) -> Self {
+        std::mem::replace(self, Self::Missing)
     }
 
     #[allow(dead_code)]

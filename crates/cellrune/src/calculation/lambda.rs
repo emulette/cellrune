@@ -278,15 +278,16 @@ mod tests {
 
     #[test]
     fn local_scope_walks_map_arguments_before_the_scoped_body() {
-        let Expr::Call { name, args } = map_expression() else {
+        let expression = map_expression();
+        let Expr::Call { name, args } = &expression else {
             unreachable!("fixture is a call");
         };
         let mut scope = vec!["outer".to_owned()];
         let mut observations = Vec::new();
 
         assert!(walk_local_scope(
-            &name,
-            &args,
+            name,
+            args,
             &mut scope,
             u64::MAX,
             |expr, active_scope| {

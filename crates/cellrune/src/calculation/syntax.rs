@@ -42,6 +42,17 @@ pub struct NodeSpanTree {
     children: Arc<[NodeSpanTree]>,
 }
 
+// Like the syntax tree it mirrors, the span tree is dropped one level at a time under the host-stack
+// guard rather than by the compiler's recursive drop glue.
+impl Drop for NodeSpanTree {
+    fn drop(&mut self) {
+        if !self.children.is_empty() {
+            let children = std::mem::take(&mut self.children);
+            crate::calculation::stack::grow(|| drop(children));
+        }
+    }
+}
+
 impl NodeSpanTree {
     pub fn span(&self) -> SourceSpan {
         self.span

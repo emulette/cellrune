@@ -106,6 +106,31 @@ pub(super) fn parse_formula_with_limits(
     ))
 }
 
+/// Whether `expr` continues a chain of left-associative operators of one precedence, as the second
+/// `+` of `1+2+3` does: the chain nests to the left as it grows, and is evaluated as written, so
+/// its left operand adds no nesting depth.
+fn continues_operator_chain(expr: &Expr) -> bool {
+    matches!(
+        expr,
+        Expr::Binary { op, left, .. }
+            if matches!(left.as_ref(), Expr::Binary { op: left_op, .. }
+                if precedence(*left_op) == precedence(*op))
+    )
+}
+
+/// The binding power of a binary operator, as the parser reads it.
+const fn precedence(op: BinaryOp) -> u8 {
+    match op {
+        BinaryOp::Eq | BinaryOp::Ne | BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge => {
+            10
+        }
+        BinaryOp::Concat => 20,
+        BinaryOp::Add | BinaryOp::Subtract => 30,
+        BinaryOp::Multiply | BinaryOp::Divide => 40,
+        BinaryOp::Power => 50,
+    }
+}
+
 fn validate_ast_limits(
     expr: &Expr,
     span: SourceSpan,
@@ -133,9 +158,16 @@ fn validate_ast_limits(
             | Expr::SpillRef(operand)
             | Expr::Unary { operand, .. }
             | Expr::Paren(operand) => pending.push((operand, depth + 1)),
-            Expr::Binary { left, right, .. }
-            | Expr::ReferenceUnion { left, right }
-            | Expr::ReferenceIntersection { left, right } => {
+            Expr::Binary { left, right, .. } => {
+                let left_depth = if continues_operator_chain(current) {
+                    depth
+                } else {
+                    depth + 1
+                };
+                pending.push((left, left_depth));
+                pending.push((right, depth + 1));
+            }
+            Expr::ReferenceUnion { left, right } | Expr::ReferenceIntersection { left, right } => {
                 pending.push((left, depth + 1));
                 pending.push((right, depth + 1));
             }
@@ -293,7 +325,10 @@ impl Parser<'_> {
         let mut remaining = self.node_sources.len();
         let mut child_nodes = 0_usize;
         let mut max_child_depth = 0_u64;
-        for _ in 0..child_count {
+        // The children are popped last first, so a binary operator's left operand comes second.
+        let chain = continues_operator_chain(&expr);
+        let mut chain_depth = 0_u64;
+        for child_index in 0..child_count {
             let Some(root_index) = remaining.checked_sub(1) else {
                 return Err(ParseError {
                     code: ParseErrorCode::UnexpectedToken,
@@ -302,7 +337,11 @@ impl Parser<'_> {
                 });
             };
             let child = &self.node_sources[root_index];
-            max_child_depth = max_child_depth.max(child.depth);
+            if chain && child_index == 1 {
+                chain_depth = child.depth;
+            } else {
+                max_child_depth = max_child_depth.max(child.depth);
+            }
             let Some(next_remaining) = remaining.checked_sub(child.subtree_nodes) else {
                 return Err(ParseError {
                     code: ParseErrorCode::UnexpectedToken,
@@ -313,7 +352,7 @@ impl Parser<'_> {
             remaining = next_remaining;
             child_nodes = child_nodes.saturating_add(child.subtree_nodes);
         }
-        let depth = max_child_depth.saturating_add(1);
+        let depth = max_child_depth.saturating_add(1).max(chain_depth);
         if depth > self.max_ast_depth {
             return Err(limit_error(span, CalculationLimitKind::FormulaNestingDepth));
         }
@@ -353,10 +392,10 @@ impl Parser<'_> {
     }
 
     fn strip_parens(&mut self, mut expr: Expr) -> Expr {
-        while let Expr::Paren(inner) = expr {
+        while let Expr::Paren(inner) = &mut expr {
             let removed = self.node_sources.pop();
             debug_assert!(removed.is_some());
-            expr = *inner;
+            expr = inner.take();
         }
         expr
     }
@@ -563,21 +602,22 @@ impl Parser<'_> {
                 )?;
                 continue;
             }
-            let (op, bp) = match self.token(0) {
-                Some(Token::Eq) => (BinaryOp::Eq, 10),
-                Some(Token::Ne) => (BinaryOp::Ne, 10),
-                Some(Token::Lt) => (BinaryOp::Lt, 10),
-                Some(Token::Le) => (BinaryOp::Le, 10),
-                Some(Token::Gt) => (BinaryOp::Gt, 10),
-                Some(Token::Ge) => (BinaryOp::Ge, 10),
-                Some(Token::Amp) => (BinaryOp::Concat, 20),
-                Some(Token::Plus) => (BinaryOp::Add, 30),
-                Some(Token::Minus) => (BinaryOp::Subtract, 30),
-                Some(Token::Star) => (BinaryOp::Multiply, 40),
-                Some(Token::Slash) => (BinaryOp::Divide, 40),
-                Some(Token::Caret) => (BinaryOp::Power, 50),
+            let op = match self.token(0) {
+                Some(Token::Eq) => BinaryOp::Eq,
+                Some(Token::Ne) => BinaryOp::Ne,
+                Some(Token::Lt) => BinaryOp::Lt,
+                Some(Token::Le) => BinaryOp::Le,
+                Some(Token::Gt) => BinaryOp::Gt,
+                Some(Token::Ge) => BinaryOp::Ge,
+                Some(Token::Amp) => BinaryOp::Concat,
+                Some(Token::Plus) => BinaryOp::Add,
+                Some(Token::Minus) => BinaryOp::Subtract,
+                Some(Token::Star) => BinaryOp::Multiply,
+                Some(Token::Slash) => BinaryOp::Divide,
+                Some(Token::Caret) => BinaryOp::Power,
                 _ => break,
             };
+            let bp = precedence(op);
             if bp < min_bp {
                 break;
             }
@@ -1889,20 +1929,25 @@ mod tests {
             Some(crate::calculation::CalculationLimitKind::FormulaAstNodes)
         );
 
-        let deep_chain = std::iter::repeat_n("1", 300).collect::<Vec<_>>().join("+");
         let deep_limits = CalculationLimits::default()
-            .with_max_formula_tokens(1_000)
+            .with_max_formula_tokens(20_000)
             .expect("token limit")
-            .with_max_formula_ast_nodes(1_000)
+            .with_max_formula_ast_nodes(20_000)
             .expect("AST limit")
             .with_max_formula_nesting_depth(1_000)
             .expect("compatible caller configuration");
-        let depth_error = parse_formula_with_limits(&deep_chain, deep_limits)
+        let deep_parens = format!("{}1{}", "(".repeat(300), ")".repeat(300));
+        let depth_error = parse_formula_with_limits(&deep_parens, deep_limits)
             .expect_err("internal safe AST depth is charged during construction");
         assert_eq!(
             depth_error.limit,
             Some(crate::calculation::CalculationLimitKind::FormulaNestingDepth)
         );
+        // A chain of one precedence adds no nesting depth, so only the node limit bounds it.
+        let chain = std::iter::repeat_n("1", 4_096)
+            .collect::<Vec<_>>()
+            .join("+");
+        assert!(parse_formula_with_limits(&chain, deep_limits).is_ok());
     }
 
     #[test]

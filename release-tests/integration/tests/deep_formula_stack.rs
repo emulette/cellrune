@@ -178,3 +178,15 @@ fn long_defined_name_chains_complete_or_report_limits_on_a_small_stack() {
         }
     }
 }
+
+#[test]
+fn the_longest_operator_chain_the_default_limits_hold_completes_on_a_small_stack() {
+    // A chain of operators adds no nesting depth: 4,096 operands, the most an Excel formula of
+    // 8,192 characters holds, fit the default token and node limits.
+    let chain = vec!["1"; 4_096].join("+");
+    let result = run_on_small_stack(workbook_with(&chain, &[]), Vec::new());
+    assert_eq!(result, number(4_096.0));
+    let mixed = vec!["2*3"; 1_000].join("+");
+    let result = run_on_small_stack(workbook_with(&mixed, &[]), Vec::new());
+    assert_eq!(result, number(6_000.0));
+}
