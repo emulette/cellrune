@@ -302,21 +302,50 @@ fn set_and_rename_refuse_names_a_formula_would_read_as_something_else() {
         |text: &str| EditBatch::new([WorkbookChange::set_defined_name(name(text, None, "1"))]);
     let mut draft = workbook();
     let revision = draft.semantic_revision();
+    // Names Mac Excel 16.115.2 refuses.
     for text in [
         "B2",
         "b2",
+        "abc1",
         "XFD1048576",
         "R1C1",
         "r2c3",
+        "RC",
+        "R1",
+        "RC1",
+        "R1C",
         "R",
         "c",
         "TRUE",
         "false",
         "my name",
+        "a\u{a0}b",
         "a-b",
         "a+b",
+        "a!b",
+        "a@b",
+        "a$b",
+        "a#b",
+        "a%b",
+        "a&b",
+        "a,b",
+        "a;b",
+        "a:b",
+        "a~b",
+        "a'b",
+        "a(b",
+        "a[b",
+        "a{b",
+        "a^b",
+        "a=b",
+        "a<b",
+        "a/b",
+        "a*b",
+        "a|b",
+        "a\"b",
         "1abc",
         ".x",
+        "?x",
     ] {
         assert_eq!(
             draft.apply_changes(set(text)),
@@ -332,21 +361,47 @@ fn set_and_rename_refuse_names_a_formula_would_read_as_something_else() {
     assert_eq!(draft.semantic_revision(), revision);
     assert_eq!(formula(&draft, 1, "B5"), "Twice");
 
-    // Names Excel's rule allows, a built-in name, and characters whose Excel boundary is not
-    // measured.
+    // Names Mac Excel 16.115.2 accepts, and a built-in name.
     for text in [
         "Rate2",
         "_x",
         "\\back",
+        "\\",
+        "_",
         "a.b",
-        "Été",
-        "_xlnm.Print_Area",
+        "x.",
         "a?b",
+        "x?",
+        "a\\b",
+        "Ab_1.2?\\c",
+        "Été",
+        "가나",
+        "a€b",
+        "a·b",
+        "a½b",
+        "a²b",
+        "a٣b",
+        "ⅷ",
+        "ºx",
+        "XFE1",
+        "x1y",
+        "A1B",
+        "R99999999",
+        "C99999999",
+        "R1048577C1",
+        "SUM",
+        "LOG",
+        "_xlnm.Print_Area",
     ] {
         draft
             .apply_changes(set(text))
             .unwrap_or_else(|error| panic!("set {text}: {error:?}"));
     }
+    // Excel accepts an ideographic space, which the formula parser reads as a space.
+    assert_eq!(
+        draft.apply_changes(set("a\u{3000}b")),
+        Err(invalid("a\u{3000}b"))
+    );
     draft
         .apply_changes(rename("Twice", "Doubled"))
         .expect("a valid rename");

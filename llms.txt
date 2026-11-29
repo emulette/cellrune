@@ -1066,10 +1066,13 @@ than guessing a name from a different XLSX crate (`calamine`,
   which would take over uses, with `validation.defined_name_rename_shadowed`.
   The receipt reports a topology change.
 - `set_defined_name` adding a name and `rename_defined_name` changing one
-  refuse with `validation.defined_name_syntax_invalid` a name that does not
-  start with a letter, underscore, or backslash, holds a space, is a cell
-  reference in A1 or R1C1 form, `R`, `C`, or a logical value, or that a
-  formula reads as another expression (`a-b`). Built-in `_xlnm.` names and a
+  refuse with `validation.defined_name_syntax_invalid` a name Mac Excel
+  16.115.2 refuses: one that does not start with a letter, underscore, or
+  backslash, holds an ASCII character other than a letter, digit, `.`, `_`,
+  `\`, or `?` or a no-break space, or is a cell reference in A1 or R1C1 form
+  within the sheet (`R`, `C`, `RC` included) or a logical value; and a name a
+  formula reads as another expression, such as one holding an ideographic
+  space, which Excel accepts. Built-in `_xlnm.` names and a
   name the workbook already holds are accepted; reading a file checks only
   that a name is not empty, too long, or holding a control character.
 - `set_sheet_auto_filter(SheetId, Option<CellRange>)` creates, changes, or,

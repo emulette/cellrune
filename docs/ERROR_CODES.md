@@ -211,7 +211,7 @@ These codes come from the `cellrune` crate. Interop, Python, Node.js, and MCP re
 | `validation.data_validation_index_out_of_range` | A data validation edit names a rule index past the sheet's rules. |
 | `validation.data_validation_overlaps_unmodeled_rule` | A data validation edit would change cells of a rule the reader could not model. |
 | `validation.defined_name_rename_shadowed` | A defined name in the other scope already uses the new name. |
-| `validation.defined_name_syntax_invalid` | A defined-name edit gives a name a formula would read as something else: not starting with a letter, underscore, or backslash, holding a space, or reading as a cell reference, `R`, `C`, a logical value, or an expression. |
+| `validation.defined_name_syntax_invalid` | A defined-name edit gives a name Excel refuses or a formula would read as something else: not starting with a letter, underscore, or backslash, holding an ASCII character other than a letter, digit, `.`, `_`, `\`, or `?`, or reading as a cell reference in A1 or R1C1 form, `R`, `C`, a logical value, or an expression. |
 | `validation.unknown_defined_name` | No defined name has the supplied name in the supplied scope. |
 | `validation.sheet_position_out_of_range` | A sheet position is outside the tab order. |
 | `validation.structural_edit_empty` | A row or column insertion inserts none. |

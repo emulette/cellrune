@@ -14,8 +14,9 @@ inventories, and measurements belong in the linked documentation rather than in 
 
 - `CsvWriteOptions::with_max_cells` limits the cells a CSV write holds, refused before anything
   is written with the new code `csv.write.too_many_cells`. The default stays unlimited.
-- A defined-name edit refuses a name a formula would read as something else, such as `A1`,
-  `R1C1`, `TRUE`, `my name`, or `a-b`, with the new code `validation.defined_name_syntax_invalid`.
+- A defined-name edit refuses a name Excel refuses or a formula would read as something else, such
+  as `A1`, `R1C1`, `RC`, `TRUE`, `my name`, `a-b`, or `a#b`, with the new code
+  `validation.defined_name_syntax_invalid`.
   Renaming `Foo` to `B2` rewrote `=Foo+1` into `=B2+1`, which read cell B2. Built-in `_xlnm.`
   names, names the workbook already holds, and reading files are unchanged.
 - An edit inverse brings back a frozen pane and the cell phonetics a phonetic change can write,

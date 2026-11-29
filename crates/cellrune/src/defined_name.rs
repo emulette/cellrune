@@ -54,11 +54,13 @@ impl DefinedName {
         })
     }
 
-    /// Checks the name an edit gives against Excel's name rules: it starts with a letter, an
-    /// underscore, or a backslash, holds no space, and is no cell reference in A1 or R1C1 form,
-    /// `R`, `C`, or a logical value. A name a formula would read as another expression, such as
-    /// `a-b`, is refused as well, since renaming to it would rewrite uses of the old name into that
-    /// expression. Built-in `_xlnm.` names are accepted.
+    /// Checks the name an edit gives against the names Excel accepts (Mac Excel 16.115.2): it
+    /// starts with a letter, an underscore, or a backslash; its other ASCII characters are
+    /// letters, digits, `.`, `_`, `\\`, or `?`, and it holds no no-break space; and it is no cell
+    /// reference in A1 or R1C1 form within the sheet (`R`, `C`, and `RC` included) and no logical
+    /// value. A name a formula would read as another expression is refused as well, since
+    /// renaming to it would rewrite uses of the old name into that expression. Built-in `_xlnm.`
+    /// names are accepted.
     ///
     /// # Errors
     ///
@@ -71,17 +73,21 @@ impl DefinedName {
         {
             return Ok(());
         }
-        let first = name
-            .chars()
+        let mut characters = name.chars();
+        let first = characters
             .next()
             .expect("validated defined name is not empty");
         let invalid = !(first.is_alphabetic() || matches!(first, '_' | '\\'))
-            || name.chars().any(char::is_whitespace)
-            || matches!(name, "R" | "r" | "C" | "c")
+            || characters.any(|character| {
+                character == '\u{a0}'
+                    || (character.is_ascii()
+                        && !(character.is_ascii_alphanumeric()
+                            || matches!(character, '.' | '_' | '\\' | '?')))
+            })
             || name.eq_ignore_ascii_case("TRUE")
             || name.eq_ignore_ascii_case("FALSE")
             || crate::CellAddress::from_a1(name).is_ok()
-            || crate::table::is_r1c1_reference(name)
+            || is_r1c1_reference_within_sheet(name)
             || crate::calculation::formula_references::reads_as_other_than_a_name(name);
         if invalid {
             return Err(ValidationError::DefinedNameSyntaxInvalid {
@@ -118,4 +124,30 @@ impl DefinedName {
 
 fn case_insensitive_key(value: &str) -> String {
     value.chars().flat_map(char::to_lowercase).collect()
+}
+
+/// Whether `value` is an R1C1 reference, `R`, `C`, or `RC` with an optional number after each
+/// letter, whose numbers name a row and a column of the sheet.
+fn is_r1c1_reference_within_sheet(value: &str) -> bool {
+    let upper = value.to_ascii_uppercase();
+    let (row, column) = match upper.strip_prefix('R') {
+        Some(rest) => match rest.split_once('C') {
+            Some((row, column)) => (Some(row), Some(column)),
+            None => (Some(rest), None),
+        },
+        None => match upper.strip_prefix('C') {
+            Some(column) => (None, Some(column)),
+            None => return false,
+        },
+    };
+    let within = |digits: Option<&str>, maximum: u32| {
+        digits.is_none_or(|digits| {
+            digits.is_empty()
+                || (digits.bytes().all(|byte| byte.is_ascii_digit())
+                    && digits
+                        .parse::<u32>()
+                        .is_ok_and(|number| (1..=maximum).contains(&number)))
+        })
+    };
+    within(row, crate::EXCEL_MAX_ROWS) && within(column, crate::EXCEL_MAX_COLUMNS)
 }
