@@ -1476,3 +1476,23 @@ fn address_quotes_the_sheet_names_excel_quotes() {
         assert_expected(&calculation, offset as u32 + 1, case);
     }
 }
+
+#[test]
+fn vlookup_and_hlookup_tell_an_index_below_one_from_one_past_the_table() {
+    // The VLOOKUP and HLOOKUP documentation and Mac Excel 16.115.2: an index below 1 is #VALUE!,
+    // one greater than the table's columns or rows #REF!.
+    let cases = [
+        error("VLOOKUP(1,{1,2},0)", ExcelError::Value),
+        error("VLOOKUP(1,{1,2},-1)", ExcelError::Value),
+        error("VLOOKUP(1,{1,2},0.5)", ExcelError::Value),
+        error("VLOOKUP(1,{1,2},3)", ExcelError::Reference),
+        error("HLOOKUP(1,{1;2},0)", ExcelError::Value),
+        error("HLOOKUP(1,{1;2},3)", ExcelError::Reference),
+        number("VLOOKUP(1,{1,2},2.9)", 2.0, 0.0),
+    ];
+    let workbook = workbook_with_formula_cases(&cases);
+    let calculation = calculate_workbook(&workbook, CalculationOptions::default());
+    for (offset, case) in cases.iter().enumerate() {
+        assert_expected(&calculation, offset as u32 + 1, case);
+    }
+}

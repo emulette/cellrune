@@ -685,7 +685,11 @@ fn table_lookup(
         (LookupTable::Array(array), true) => u64::from(array.rows),
         (LookupTable::Array(array), false) => u64::from(array.cols),
     };
-    if result_index < 1.0 || result_index as u64 > result_limit {
+    // An index below 1 names no column or row, one past the table one outside it.
+    if result_index < 1.0 {
+        return Value::Error(ErrorKind::Value);
+    }
+    if result_index as u64 > result_limit {
         return Value::Error(ErrorKind::Ref);
     }
     let approximate = match args.get(3) {
