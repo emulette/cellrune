@@ -100,8 +100,8 @@ fn item(token: &Token) -> Result<Item, ErrorKind> {
     })
 }
 
-/// Finds the slash of a fraction layout such as `# ?/?` or `??/??`: a `/` between two digit
-/// placeholders.
+/// Finds the slash of a fraction layout such as `# ?/?`, `??/??`, or `# ?/8`: a `/` after a digit
+/// placeholder and before another or before a fixed denominator.
 fn fraction_slash(items: &[Item]) -> Result<Option<usize>, ErrorKind> {
     let is_placeholder = |index: Option<usize>| {
         index
@@ -112,7 +112,7 @@ fn fraction_slash(items: &[Item]) -> Result<Option<usize>, ErrorKind> {
     for (index, item) in items.iter().enumerate() {
         if *item == Item::Slash
             && is_placeholder(index.checked_sub(1))
-            && is_placeholder(Some(index + 1))
+            && (is_placeholder(Some(index + 1)) || fixed_denominator(items, index).is_some())
             && found.replace(index).is_some()
         {
             return Err(ErrorKind::Unsupported);
@@ -546,8 +546,33 @@ fn render_scientific(
     Ok(output)
 }
 
+/// The denominator written after the slash at `slash`, such as the `8` of `# ?/8`, and the
+/// number of items it spans: a nonzero digit, then digits or `0` placeholders.
+fn fixed_denominator(items: &[Item], slash: usize) -> Option<(u64, usize)> {
+    let digit = |item: &Item| match item {
+        Item::Literal(text) if text.len() == 1 && text.as_bytes()[0].is_ascii_digit() => {
+            Some(text.as_bytes()[0] - b'0')
+        }
+        Item::Placeholder(Placeholder::Zero) => Some(0),
+        _ => None,
+    };
+    let digits = items[slash + 1..]
+        .iter()
+        .map_while(digit)
+        .take(MAX_DENOMINATOR_DIGITS + 1)
+        .collect::<Vec<_>>();
+    if digits.first().is_none_or(|first| *first == 0) || digits.len() > MAX_DENOMINATOR_DIGITS {
+        return None;
+    }
+    let denominator = digits
+        .iter()
+        .fold(0_u64, |value, digit| value * 10 + u64::from(*digit));
+    Some((denominator, digits.len()))
+}
+
 /// Renders `# ?/?`-style layouts: an optional integer part, then the closest fraction whose
-/// denominator has at most as many digits as its placeholders.
+/// denominator has at most as many digits as its placeholders, or the nearest one with a fixed
+/// denominator such as `# ?/8`.
 fn render_fraction(
     items: &[Item],
     slash: usize,
@@ -561,10 +586,14 @@ fn render_fraction(
             .map_or(0, |position| position + 1)
     };
     let numerator_start = run_start(slash);
-    let denominator_end = items[slash + 1..]
-        .iter()
-        .position(|item| !matches!(item, Item::Placeholder(_)))
-        .map_or(items.len(), |position| slash + 1 + position);
+    let fixed = fixed_denominator(items, slash);
+    let denominator_end = match fixed {
+        Some((_, digits)) => slash + 1 + digits,
+        None => items[slash + 1..]
+            .iter()
+            .position(|item| !matches!(item, Item::Placeholder(_)))
+            .map_or(items.len(), |position| slash + 1 + position),
+    };
     let integer_end = items[..numerator_start]
         .iter()
         .rposition(|item| matches!(item, Item::Placeholder(_)))
@@ -592,9 +621,13 @@ fn render_fraction(
         .zip(integer_end)
         .map(|(start, end)| places(&items[start..end]));
     let numerator_places = places(&items[numerator_start..slash]);
-    let denominator_places = places(&items[slash + 1..denominator_end]);
-    if denominator_places.len() > MAX_DENOMINATOR_DIGITS
-        || denominator_places.contains(&Placeholder::Zero)
+    let denominator_places = match fixed {
+        Some(_) => Vec::new(),
+        None => places(&items[slash + 1..denominator_end]),
+    };
+    if fixed.is_none()
+        && (denominator_places.len() > MAX_DENOMINATOR_DIGITS
+            || denominator_places.contains(&Placeholder::Zero))
     {
         return Err(ErrorKind::Unsupported);
     }
@@ -603,12 +636,16 @@ fn render_fraction(
     if !magnitude.is_finite() || magnitude >= MAX_UNITS {
         return Err(ErrorKind::Num);
     }
-    let maximum_denominator = 10_u64.pow(denominator_places.len() as u32) - 1;
     let (mut whole, part) = match integer_places {
         Some(_) => (magnitude.floor(), magnitude - magnitude.floor()),
         None => (0.0, magnitude),
     };
-    let (mut numerator, denominator) = closest_fraction(part, maximum_denominator);
+    // Mac Excel 16.115.2 rounds a fixed denominator's numerator to the nearest, a half up, and
+    // never reduces it (`TEXT(3/16,"# ?/8")` is ` 2/8`).
+    let (mut numerator, denominator) = match fixed {
+        Some((denominator, _)) => ((part * denominator as f64).round() as u64, denominator),
+        None => closest_fraction(part, 10_u64.pow(denominator_places.len() as u32) - 1),
+    };
     if integer_places.is_some() && numerator == denominator {
         whole += 1.0;
         numerator = 0;
@@ -618,18 +655,30 @@ fn render_fraction(
     // empty whole part (`TEXT(-0.25,"# ?/?")` is `- 1/4`; excel-measure RESULTS.md, section B).
     // A zero fraction without a nonzero whole part or beside `#` or `0` placeholders, and a
     // negative number without a whole part, are unmeasured.
+    //
+    // With a fixed denominator, Mac Excel 16.115.2 shows a fraction rounding to zero beside a whole
+    // part as the whole part, `0` included even for a `#` placeholder, and spaces
+    // (`TEXT(0,"# ?/8")` is `0    `), and the numerator without a whole part (`TEXT(0,"?/8")` is
+    // `0/8`, `TEXT(-0.125,"?/8")` is `-1/8`). Beside `#` or `0` numerator placeholders a zero
+    // fraction shows irregularly (`TEXT(0,"# #/8")` is `0`, `TEXT(0,"# 0/8")` is `0/8`).
     let zero_fraction = numerator == 0;
     let only_question =
         |places: &[Placeholder]| places.iter().all(|place| *place == Placeholder::Question);
-    if (zero_fraction
-        && (whole == 0.0
-            || !only_question(&numerator_places)
-            || !only_question(&denominator_places)))
-        || (signed && value < 0.0 && integer_places.is_none())
-    {
+    let unmeasured = match fixed {
+        Some(_) => zero_fraction && !only_question(&numerator_places),
+        None => {
+            (zero_fraction
+                && (whole == 0.0
+                    || !only_question(&numerator_places)
+                    || !only_question(&denominator_places)))
+                || (signed && value < 0.0 && integer_places.is_none())
+        }
+    };
+    if unmeasured {
         return Err(ErrorKind::Unsupported);
     }
-    let whole_digits = if whole == 0.0 {
+    let blank_fraction = zero_fraction && integer_places.is_some();
+    let whole_digits = if whole == 0.0 && !blank_fraction {
         String::new()
     } else {
         (whole as u64).to_string()
@@ -644,8 +693,9 @@ fn render_fraction(
         output.push_str(&padded_left(&whole_digits, integer_places));
     }
     push_literals(separator, &mut output);
-    if zero_fraction {
-        output.push_str(&" ".repeat(numerator_places.len() + 1 + denominator_places.len()));
+    let denominator_width = fixed.map_or(denominator_places.len(), |(_, digits)| digits);
+    if blank_fraction {
+        output.push_str(&" ".repeat(numerator_places.len() + 1 + denominator_width));
     } else {
         output.push_str(&padded_left(&numerator.to_string(), &numerator_places));
         output.push('/');

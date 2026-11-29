@@ -367,11 +367,8 @@ fn unestablished_combinations_are_unsupported() {
     // Elapsed time beside a half-day marker.
     assert_unsupported(0.75, "[h]:mm AM/PM");
     assert_unsupported(0.75, "[mm]:ss A/P");
-    // A slash that does not form a `?/?` fraction; to Excel `0/2` is a fixed denominator
-    // (`TEXT(1,"0/2")` is `2/2`).
+    // A slash beside digits that forms no fraction is unmeasured.
     assert_unsupported(0.25, "#%/#");
-    assert_unsupported(2.5, "0/2;0");
-    assert_unsupported(1.0, "0/2");
 }
 
 #[test]
@@ -420,8 +417,74 @@ fn fractions_use_the_closest_denominator_their_placeholders_allow() {
     assert_text(5.3, "# ???/???", "5   3/10 ");
     assert_text(5.25, "?/?", "21/4");
     assert_text(-4.34, "# ?/?", "-4 1/3");
-    assert_unsupported(0.3, "?/8");
-    assert_unsupported(2.375, "# 0/8");
+}
+
+#[test]
+fn fixed_denominator_fractions_round_to_the_nearest_numerator() {
+    // Mac Excel 16.115.2: the nearest numerator, a half rounding up, never reduced; a whole part
+    // takes a numerator that reaches the denominator.
+    for (value, code, expected) in [
+        (0.125, "# ?/8", " 1/8"),
+        (0.125, "# ??/16", "  2/16"),
+        (1.0 / 16.0, "# ?/8", " 1/8"),
+        (3.0 / 16.0, "# ?/8", " 2/8"),
+        (5.0 / 16.0, "# ?/8", " 3/8"),
+        (7.0 / 16.0, "# ?/8", " 4/8"),
+        (1.0 / 32.0, "# ??/16", "  1/16"),
+        (3.0 / 32.0, "# ??/16", "  2/16"),
+        (0.5, "# ??/16", "  8/16"),
+        (2.5, "# ?/8", "2 4/8"),
+        (-1.375, "# ?/8", "-1 3/8"),
+        (-0.125, "# ?/8", "- 1/8"),
+        (0.125, "0 ?/8", "0 1/8"),
+        (12.125, "0 ?/8", "12 1/8"),
+        (0.125, "# ??/8", "  1/8"),
+        (1.5, "# #/8", "1 4/8"),
+        (1.5, "# 0/8", "1 4/8"),
+        (0.125, "# ?/4", " 1/4"),
+        (1.0 / 3.0, "# ?/3", " 1/3"),
+        (1.0 / 3.0, "# ?/7", " 2/7"),
+        (0.6, "# ?/10", " 6/10"),
+        (0.05, "# ?/10", " 1/10"),
+        (0.5, "# ?/100", " 50/100"),
+        (0.123, "# ??/100", " 12/100"),
+        (0.125, "# ?/8 x", " 1/8 x"),
+        // Without a whole part the numerator holds the whole value.
+        (2.5, "?/8", "20/8"),
+        (0.125, "?/8", "1/8"),
+        (1.0, "?/8", "8/8"),
+        (0.99, "?/8", "8/8"),
+        (-0.125, "?/8", "-1/8"),
+        (0.0, "?/8", "0/8"),
+        (0.03, "?/8", "0/8"),
+        (0.125, "#/8", "1/8"),
+        (0.125, "0/8", "1/8"),
+        (1.5, "0/8", "12/8"),
+        (1.0, "0/2", "2/2"),
+        (2.5, "0/2;0", "5/2"),
+        (-2.5, "0/2;0", "3"),
+        // A fraction rounding to zero beside a whole part shows the whole part, zero included,
+        // and spaces as wide as the fraction after it.
+        (0.0, "# ?/8", "0    "),
+        (1.0, "# ?/8", "1    "),
+        (2.0, "# ?/8", "2    "),
+        (0.03, "# ?/8", "0    "),
+        (0.99, "# ?/8", "1    "),
+        (-0.03, "# ?/8", "-0    "),
+        (-1.0, "# ?/8", "-1    "),
+        (0.0, "# ??/16", "0      "),
+        (2.0, "# ??/16", "2      "),
+        (0.0, "# ?/10", "0     "),
+        (0.0, "0 ?/8", "0    "),
+        (0.01, "0 ?/8", "0    "),
+        (0.0, "0 ??/16", "0      "),
+    ] {
+        assert_text(value, code, expected);
+    }
+    // Excel shows a zero fraction beside `#` or `0` numerator placeholders irregularly
+    // (`TEXT(0,"# #/8")` is `0`, `TEXT(0,"# 0/8")` is `0/8`).
+    assert_unsupported(0.0, "# #/8");
+    assert_unsupported(0.0, "# 0/8");
 }
 
 #[test]
