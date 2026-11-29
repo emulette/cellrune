@@ -1017,6 +1017,42 @@ fn entries_and_relationships_the_reader_does_not_follow_do_not_fail_the_read() {
 }
 
 #[test]
+fn writes_keep_the_entries_and_overrides_the_reader_skips() {
+    // A write that removes content type overrides passes over one naming no part, and entries
+    // whose names are empty or only a slash are copied like any other skipped entry.
+    let content_types = CONTENT_TYPES.replace(
+        "</Types>",
+        r#"  <Override PartName="/docProps/odd:name.xml" ContentType="application/xml"/>
+</Types>"#,
+    );
+    let extra: [(&str, &[u8]); 3] = [
+        ("docProps/odd:name.xml", b"colon"),
+        ("/", b"slash"),
+        ("", b"empty"),
+    ];
+    let archive = archive_with_extra_entries(&content_types, WORKBOOK_RELATIONSHIPS, &extra);
+    let document =
+        open_xlsx_document_bytes(&archive, OpenOptions::default()).expect("document read");
+
+    let mut draft = WorkbookDraft::from_document(&document);
+    draft
+        .delete_sheet(SheetId::new(2).expect("second sheet"))
+        .expect("sheet deletion");
+    let edits = crate::write_xlsx_draft_edits_bytes(&draft, crate::WriteOptions::default())
+        .expect("minimal write");
+    let content_types = archive_text(edits.bytes(), "[Content_Types].xml");
+    assert!(content_types.contains(r#"PartName="/docProps/odd:name.xml""#));
+    assert!(!content_types.contains("sheet2.xml"));
+    let mut output = ZipArchive::new(Cursor::new(edits.bytes())).expect("output archive");
+    for (name, contents) in extra {
+        let mut entry = output.by_name(name).expect("kept entry");
+        let mut bytes = Vec::new();
+        entry.read_to_end(&mut bytes).expect("entry bytes");
+        assert_eq!(bytes, contents, "{name}");
+    }
+}
+
+#[test]
 fn template_and_add_in_workbooks_open_and_keep_their_content_type() {
     for (content_type, kind) in [
         (

@@ -7,6 +7,7 @@ use quick_xml::events::Event;
 use quick_xml::reader::Reader;
 
 use super::{WriteLimits, XlsxWriteError, XlsxWriteErrorCode};
+use crate::XlsxErrorCode;
 use crate::xlsx::package::PartPath;
 
 const DETAIL_DUPLICATE_CALC_CHAIN_RELATIONSHIP: &str =
@@ -232,13 +233,19 @@ pub(crate) fn remove_content_type_overrides(
                 }
                 let removed = if element.local_name().as_ref() == "Override" {
                     let part_name = required_attribute(&element, "PartName", content_types_part)?;
-                    let part = PartPath::from_content_type_override(&part_name)
-                        .map_err(|error| invalid_xml(content_types_part, error))?;
-                    let removed = optional_removals.contains(&part) || removals.contains(&part);
-                    if removed {
-                        found.insert(part);
+                    match PartPath::from_content_type_override(&part_name) {
+                        Ok(part) => {
+                            let removed =
+                                optional_removals.contains(&part) || removals.contains(&part);
+                            if removed {
+                                found.insert(part);
+                            }
+                            removed
+                        }
+                        // The reader skipped an override naming no part, and no removal names it.
+                        Err(error) if error.code() == XlsxErrorCode::InvalidPartName => false,
+                        Err(error) => return Err(invalid_xml(content_types_part, error)),
                     }
-                    removed
                 } else {
                     false
                 };

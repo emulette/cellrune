@@ -149,7 +149,8 @@ impl std::fmt::Debug for PreservedPackage {
 enum PackageWriteOperation {
     CopyOriginal {
         source_index: usize,
-        source: crate::SourceId,
+        /// `None` for an entry without a name, which the reader also reports without a source.
+        source: Option<crate::SourceId>,
         part: Option<PartPath>,
         uncompressed_size: u64,
     },
@@ -172,14 +173,6 @@ impl PackageWriteOperation {
             Self::CopyOriginal { source_index, .. }
             | Self::RewriteOriginal { source_index, .. } => Some(*source_index),
             Self::AddNew { .. } => None,
-        }
-    }
-
-    const fn source(&self) -> &crate::SourceId {
-        match self {
-            Self::CopyOriginal { source, .. }
-            | Self::RewriteOriginal { source, .. }
-            | Self::AddNew { source, .. } => source,
         }
     }
 
@@ -232,10 +225,11 @@ impl PackageWritePlan {
                 .strip_suffix(b"/")
                 .unwrap_or(file.name_raw());
             let normalized = PartPath::of_archive_entry(normalized_name);
-            let source_id = normalized.as_ref().map_or_else(
-                || PartPath::entry_source_id(normalized_name),
-                PartPath::source_id,
-            );
+            let source_id = match &normalized {
+                Some(part) => Some(part.source_id()),
+                None if normalized_name.is_empty() => None,
+                None => Some(PartPath::entry_source_id(normalized_name)),
+            };
             let part = normalized.filter(|_| !file.is_dir());
             operations.push(PackageWriteOperation::CopyOriginal {
                 source_index,
@@ -290,10 +284,11 @@ impl PackageWritePlan {
                 .strip_suffix(b"/")
                 .unwrap_or(file.name_raw());
             let normalized = PartPath::of_archive_entry(normalized_name);
-            let source_id = normalized.as_ref().map_or_else(
-                || PartPath::entry_source_id(normalized_name),
-                PartPath::source_id,
-            );
+            let source_id = match &normalized {
+                Some(part) => Some(part.source_id()),
+                None if normalized_name.is_empty() => None,
+                None => Some(PartPath::entry_source_id(normalized_name)),
+            };
             let part = normalized.filter(|_| !file.is_dir());
             if let Some(part) = &part {
                 existing_parts.insert(part.clone());
@@ -308,7 +303,7 @@ impl PackageWritePlan {
             {
                 operations.push(PackageWriteOperation::RewriteOriginal {
                     source_index,
-                    source: source_id,
+                    source: part.source_id(),
                     part,
                     bytes: bytes.into_boxed_slice(),
                 });
@@ -391,12 +386,16 @@ impl PackageWritePlan {
                     source,
                     ..
                 } => {
+                    let at_entry = |error: XlsxWriteError| match source {
+                        Some(source) => error.at_source(source.clone()),
+                        None => error,
+                    };
                     let file = input
                         .by_index(*source_index)
-                        .map_err(|error| zip_read_error(error).at_source(source.clone()))?;
+                        .map_err(|error| at_entry(zip_read_error(error)))?;
                     writer
                         .raw_copy_file(file)
-                        .map_err(|error| zip_write_error(error).at_source(source.clone()))?;
+                        .map_err(|error| at_entry(zip_write_error(error)))?;
                 }
                 PackageWriteOperation::RewriteOriginal {
                     source_index,
@@ -479,7 +478,7 @@ impl PackageWritePlan {
                 return Err(
                     XlsxWriteError::new(XlsxWriteErrorCode::ConflictingPartOperation)
                         .with_detail(DETAIL_DUPLICATE_PART)
-                        .at_source(operation.source().clone()),
+                        .at_source(part.source_id()),
                 );
             }
             enforce_size_limit(
