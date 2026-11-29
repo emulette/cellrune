@@ -308,12 +308,25 @@ fn column_letters(mut column: u32) -> String {
     letters.into_iter().rev().collect()
 }
 
+/// Writes `sheet!` as Excel's `ADDRESS` does (Mac Excel 16.115.2): bare when the name could stand
+/// bare in a formula, and quoted when it holds other characters or reads as a reference or a
+/// logical value. A name after a `[workbook]` prefix is checked for its characters only, and an
+/// empty name is written as nothing.
 fn push_sheet_qualifier(output: &mut String, sheet: &str) {
-    let requires_quotes = sheet.is_empty()
-        || sheet
-            .chars()
-            .any(|character| !character.is_alphanumeric() && !"_.[]".contains(character));
-    if requires_quotes {
+    let workbook_prefixed = sheet
+        .strip_prefix('[')
+        .and_then(|rest| rest.split_once(']'))
+        .filter(|(workbook, _)| !workbook.is_empty())
+        .map(|(_, name)| name);
+    let bare = match workbook_prefixed {
+        Some(name) => name.is_empty() || crate::defined_name::has_bare_name_characters(name),
+        None => {
+            sheet.is_empty()
+                || (crate::defined_name::has_bare_name_characters(sheet)
+                    && !crate::defined_name::reads_as_reference_or_logical(sheet))
+        }
+    };
+    if !bare {
         output.push('\'');
         output.push_str(&sheet.replace('\'', "''"));
         output.push('\'');

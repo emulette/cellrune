@@ -73,21 +73,8 @@ impl DefinedName {
         {
             return Ok(());
         }
-        let mut characters = name.chars();
-        let first = characters
-            .next()
-            .expect("validated defined name is not empty");
-        let invalid = !(first.is_alphabetic() || matches!(first, '_' | '\\'))
-            || characters.any(|character| {
-                character == '\u{a0}'
-                    || (character.is_ascii()
-                        && !(character.is_ascii_alphanumeric()
-                            || matches!(character, '.' | '_' | '\\' | '?')))
-            })
-            || name.eq_ignore_ascii_case("TRUE")
-            || name.eq_ignore_ascii_case("FALSE")
-            || crate::CellAddress::from_a1(name).is_ok()
-            || is_r1c1_reference_within_sheet(name)
+        let invalid = !has_bare_name_characters(name)
+            || reads_as_reference_or_logical(name)
             || crate::calculation::formula_references::reads_as_other_than_a_name(name);
         if invalid {
             return Err(ValidationError::DefinedNameSyntaxInvalid {
@@ -124,6 +111,32 @@ impl DefinedName {
 
 fn case_insensitive_key(value: &str) -> String {
     value.chars().flat_map(char::to_lowercase).collect()
+}
+
+/// Whether `name` has the characters Excel lets a defined name, or a sheet name written without
+/// quotes, hold (Mac Excel 16.115.2): it starts with a letter, an underscore, or a backslash, and
+/// its other ASCII characters are letters, digits, `.`, `_`, `\\`, or `?`, with no no-break space.
+/// Other non-ASCII characters are accepted.
+pub(crate) fn has_bare_name_characters(name: &str) -> bool {
+    let mut characters = name.chars();
+    characters
+        .next()
+        .is_some_and(|first| first.is_alphabetic() || matches!(first, '_' | '\\'))
+        && characters.all(|character| {
+            character != '\u{a0}'
+                && (!character.is_ascii()
+                    || character.is_ascii_alphanumeric()
+                    || matches!(character, '.' | '_' | '\\' | '?'))
+        })
+}
+
+/// Whether `name` reads as a cell reference in A1 form or in R1C1 form within the sheet (`R`,
+/// `C`, and `RC` included), or as a logical value, in either case.
+pub(crate) fn reads_as_reference_or_logical(name: &str) -> bool {
+    name.eq_ignore_ascii_case("TRUE")
+        || name.eq_ignore_ascii_case("FALSE")
+        || crate::CellAddress::from_a1(name).is_ok()
+        || is_r1c1_reference_within_sheet(name)
 }
 
 /// Whether `value` is an R1C1 reference, `R`, `C`, or `RC` with an optional number after each

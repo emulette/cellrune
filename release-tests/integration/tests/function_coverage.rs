@@ -1399,3 +1399,80 @@ fn proper_capitalizes_a_letter_after_any_other_character() {
         assert_expected(&calculation, offset as u32 + 1, case);
     }
 }
+
+#[test]
+fn address_quotes_the_sheet_names_excel_quotes() {
+    // Mac Excel 16.115.2: a name that could not stand bare in a formula is quoted, one that is a
+    // cell in A1 form, an R1C1 reference within the sheet, or a logical value included; a
+    // workbook-prefixed name is checked after its prefix, and an empty one is written as `!`.
+    let cases = [
+        ("S2", "'S2'!$A$1"),
+        ("R1C1", "'R1C1'!$A$1"),
+        ("1abc", "'1abc'!$A$1"),
+        ("a[b]", "'a[b]'!$A$1"),
+        ("my sheet", "'my sheet'!$A$1"),
+        ("Sheet1", "Sheet1!$A$1"),
+        ("A1", "'A1'!$A$1"),
+        ("R", "'R'!$A$1"),
+        ("RC", "'RC'!$A$1"),
+        ("C", "'C'!$A$1"),
+        ("C1", "'C1'!$A$1"),
+        ("R1", "'R1'!$A$1"),
+        ("C16385", "'C16385'!$A$1"),
+        ("XFD1", "'XFD1'!$A$1"),
+        ("xfd1048576", "'xfd1048576'!$A$1"),
+        ("TRUE", "'TRUE'!$A$1"),
+        ("true", "'true'!$A$1"),
+        ("FALSE", "'FALSE'!$A$1"),
+        ("1", "'1'!$A$1"),
+        ("€", "'€'!$A$1"),
+        ("ab$", "'ab$'!$A$1"),
+        ("a-b", "'a-b'!$A$1"),
+        ("a#b", "'a#b'!$A$1"),
+        ("a\u{a0}b", "'a\u{a0}b'!$A$1"),
+        ("[x", "'[x'!$A$1"),
+        ("x]", "'x]'!$A$1"),
+        ("[]S", "'[]S'!$A$1"),
+        ("[Book]my sheet", "'[Book]my sheet'!$A$1"),
+        ("[Book]1x", "'[Book]1x'!$A$1"),
+        ("a'b", "'a''b'!$A$1"),
+        ("a.b", "a.b!$A$1"),
+        ("Ab.1", "Ab.1!$A$1"),
+        ("가나", "가나!$A$1"),
+        ("_x", "_x!$A$1"),
+        ("_", "_!$A$1"),
+        ("a?b", "a?b!$A$1"),
+        ("a\\b", "a\\b!$A$1"),
+        ("x€", "x€!$A$1"),
+        ("a\u{3000}b", "a\u{3000}b!$A$1"),
+        ("Ⅷ", "Ⅷ!$A$1"),
+        ("XFE1", "XFE1!$A$1"),
+        ("A1B", "A1B!$A$1"),
+        ("a1b", "a1b!$A$1"),
+        ("R0", "R0!$A$1"),
+        ("RC0", "RC0!$A$1"),
+        ("R1048577", "R1048577!$A$1"),
+        ("R99999999", "R99999999!$A$1"),
+        ("[Book]S", "[Book]S!$A$1"),
+        ("[Book]R1C1", "[Book]R1C1!$A$1"),
+        ("[B]", "[B]!$A$1"),
+        ("", "!$A$1"),
+    ];
+    let formulas = cases
+        .iter()
+        .map(|(sheet, _)| format!("ADDRESS(1,1,1,TRUE,\"{sheet}\")"))
+        .collect::<Vec<_>>();
+    let formula_cases = formulas
+        .iter()
+        .zip(cases)
+        .map(|(formula, (_, expected))| FormulaCase {
+            formula: Box::leak(formula.clone().into_boxed_str()),
+            expected: Expected::Text(expected),
+        })
+        .collect::<Vec<_>>();
+    let workbook = workbook_with_formula_cases(&formula_cases);
+    let calculation = calculate_workbook(&workbook, CalculationOptions::default());
+    for (offset, case) in formula_cases.iter().enumerate() {
+        assert_expected(&calculation, offset as u32 + 1, case);
+    }
+}
