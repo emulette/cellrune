@@ -858,6 +858,58 @@ fn canonical_writer_enforces_phonetic_run_limits_before_serialization() {
 }
 
 #[test]
+fn canonical_output_within_raised_write_limits_passes_verification() {
+    // Seven hundred texts of the longest cell text in varied three-byte characters make a
+    // worksheet part past the default 64 MiB entry limit that compresses as text does.
+    let mut draft = WorkbookDraft::new();
+    let sheet_id = draft.workbook().sheets()[0].id();
+    let mut state = 0x2545_f491_u32;
+    for row in 1..=700_u32 {
+        let text = (0..32_767)
+            .map(|_| {
+                state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                char::from_u32(0xAC00 + (state >> 16) % 11_172).expect("Hangul syllable")
+            })
+            .collect::<String>();
+        draft
+            .set_cell_value(
+                sheet_id,
+                CellAddress::from_indices(row, 1).expect("text cell"),
+                CellValue::Text(text),
+            )
+            .expect("text cell");
+    }
+    let calculation = calculate_workbook(draft.workbook(), CalculationOptions::default());
+    let default_error =
+        write_xlsx_draft_bytes(&draft, &calculation, RecalculationWriteOptions::default())
+            .expect_err("the default entry limit refuses the shared-string part");
+    assert_eq!(
+        default_error.code(),
+        XlsxWriteErrorCode::ResourceLimitExceeded
+    );
+
+    let limits = WriteLimits::default()
+        .with_max_entry_uncompressed_bytes(128 * 1024 * 1024)
+        .expect("non-zero limit");
+    let output = write_xlsx_draft_bytes(
+        &draft,
+        &calculation,
+        RecalculationWriteOptions::new(WriteOptions::new(limits)),
+    )
+    .expect("output within the raised write limits");
+    let reopened = open_xlsx_document_bytes(
+        output.bytes(),
+        crate::OpenOptions::new(crate::ReadOptions::new(
+            crate::ReadLimits::default()
+                .with_max_entry_uncompressed_bytes(128 * 1024 * 1024)
+                .expect("non-zero limit"),
+        )),
+    )
+    .expect("reopen");
+    assert_eq!(reopened.workbook().sheets()[0].cells().count(), 700);
+}
+
+#[test]
 fn canonical_frozen_panes_omit_unused_split_axes() {
     let mut rows_only = crate::DocumentPresentation::default();
     let sheet_id = SheetId::new(1).expect("sheet ID");

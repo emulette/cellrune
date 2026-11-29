@@ -145,7 +145,7 @@ pub(crate) fn write_canonical_draft(
             unchanged_sheets: &BTreeMap::new(),
         },
         &bytes,
-        crate::ReadLimits::default(),
+        new_workbook_verification_limits(limits)?,
         limits,
     )?;
 
@@ -816,6 +816,35 @@ fn dynamic_metadata_xml() -> String {
 
 fn worksheet_part_name(index: usize) -> String {
     format!("xl/worksheets/sheet{}.xml", index + 1)
+}
+
+/// The read limits verification of a new workbook applies. A workbook opened from a document
+/// reads its output back within the limits it was read with; a new one has none, so the defaults
+/// apply, except that the package limits the write enforced on the output take the write limits
+/// where those are larger, so that output within raised write limits reads back.
+fn new_workbook_verification_limits(
+    limits: WriteLimits,
+) -> Result<crate::ReadLimits, XlsxWriteError> {
+    let defaults = crate::ReadLimits::default();
+    defaults
+        .with_max_entries(defaults.max_entries().max(limits.max_entries()))
+        .and_then(|read| {
+            read.with_max_entry_uncompressed_bytes(
+                defaults
+                    .max_entry_uncompressed_bytes()
+                    .max(limits.max_entry_uncompressed_bytes()),
+            )
+        })
+        .and_then(|read| {
+            read.with_max_total_uncompressed_bytes(
+                defaults
+                    .max_total_uncompressed_bytes()
+                    .max(limits.max_total_uncompressed_bytes()),
+            )
+        })
+        .map_err(|error| {
+            XlsxWriteError::new(XlsxWriteErrorCode::OutputVerificationFailed).with_cause(error)
+        })
 }
 
 fn validate_generated_parts(
