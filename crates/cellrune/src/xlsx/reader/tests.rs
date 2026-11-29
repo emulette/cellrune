@@ -1017,6 +1017,49 @@ fn entries_and_relationships_the_reader_does_not_follow_do_not_fail_the_read() {
 }
 
 #[test]
+fn template_and_add_in_workbooks_open_and_keep_their_content_type() {
+    for (content_type, kind) in [
+        (
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.template.main+xml",
+            crate::XlsxDocumentKind::Xlsx,
+        ),
+        (
+            "application/vnd.ms-excel.template.macroEnabled.main+xml",
+            crate::XlsxDocumentKind::Xlsm,
+        ),
+        (
+            "application/vnd.ms-excel.addin.macroEnabled.main+xml",
+            crate::XlsxDocumentKind::Xlsm,
+        ),
+    ] {
+        let content_types = CONTENT_TYPES.replace(
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml",
+            content_type,
+        );
+        let archive = archive_with_extra_entries(&content_types, WORKBOOK_RELATIONSHIPS, &[]);
+        let document = open_xlsx_document_bytes(&archive, OpenOptions::default())
+            .unwrap_or_else(|error| panic!("{content_type}: {error:?}"));
+        assert_eq!(document.kind(), kind, "{content_type}");
+
+        let mut draft = WorkbookDraft::from_document(&document);
+        draft
+            .set_cell_value(
+                SheetId::new(2).expect("second sheet"),
+                address("C3"),
+                CellValue::Number(crate::FiniteNumber::new(7.0).expect("finite")),
+            )
+            .expect("cell edit");
+        let edits = crate::write_xlsx_draft_edits_bytes(&draft, crate::WriteOptions::default())
+            .expect("minimal write");
+        assert_eq!(
+            archive_text(&archive, "[Content_Types].xml"),
+            archive_text(edits.bytes(), "[Content_Types].xml"),
+            "{content_type}",
+        );
+    }
+}
+
+#[test]
 fn duplicate_self_closing_sheet_data_is_rejected() {
     for worksheet in [
         r#"<?xml version="1.0" encoding="UTF-8"?>

@@ -31,6 +31,11 @@ const ROOT_RELATIONSHIPS_PART: &[u8] = b"_rels/.rels";
 const CONTENT_WORKBOOK: &str =
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml";
 const CONTENT_WORKBOOK_MACRO_ENABLED: &str = "application/vnd.ms-excel.sheet.macroEnabled.main+xml";
+const CONTENT_TEMPLATE: &str =
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.template.main+xml";
+const CONTENT_TEMPLATE_MACRO_ENABLED: &str =
+    "application/vnd.ms-excel.template.macroEnabled.main+xml";
+const CONTENT_ADD_IN_MACRO_ENABLED: &str = "application/vnd.ms-excel.addin.macroEnabled.main+xml";
 const CONTENT_WORKSHEET: &str =
     "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml";
 const CONTENT_STYLES: &str =
@@ -423,11 +428,22 @@ pub(super) fn open_package<R: Read + Seek>(
     ensure_content_type_one_of(
         &content_types,
         &workbook_part,
-        &[CONTENT_WORKBOOK, CONTENT_WORKBOOK_MACRO_ENABLED],
+        &[
+            CONTENT_WORKBOOK,
+            CONTENT_WORKBOOK_MACRO_ENABLED,
+            CONTENT_TEMPLATE,
+            CONTENT_TEMPLATE_MACRO_ENABLED,
+            CONTENT_ADD_IN_MACRO_ENABLED,
+        ],
     )?;
+    // A template or an add-in holds the same workbook part as the workbook of its macro kind.
     let workbook_kind = match content_types.content_type(&workbook_part) {
-        Some(CONTENT_WORKBOOK_MACRO_ENABLED) => WorkbookPackageKind::Xlsm,
-        Some(CONTENT_WORKBOOK) => WorkbookPackageKind::Xlsx,
+        Some(
+            CONTENT_WORKBOOK_MACRO_ENABLED
+            | CONTENT_TEMPLATE_MACRO_ENABLED
+            | CONTENT_ADD_IN_MACRO_ENABLED,
+        ) => WorkbookPackageKind::Xlsm,
+        Some(CONTENT_WORKBOOK | CONTENT_TEMPLATE) => WorkbookPackageKind::Xlsx,
         _ => {
             return Err(XlsxReadError::new(XlsxErrorCode::UnsupportedContentType)
                 .at_source(workbook_part.source_id()));
