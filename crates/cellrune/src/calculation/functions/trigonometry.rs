@@ -20,8 +20,11 @@ pub(super) fn call(
             (number >= 1.0).then(|| number.acosh())
         }),
         TrigonometryFunction::Acot => unary(engine, context, args, |number| 1.0_f64.atan2(number)),
+        // `ln_1p(2/(|x|-1))` keeps its precision both near 1, where `|x|-1` is exact, and for a
+        // large `x`, where `(x+1)/(x-1)` rounds to 1 and its logarithm to 0.
         TrigonometryFunction::Acoth => checked_unary(engine, context, args, |number| {
-            (number.abs() > 1.0).then(|| 0.5 * ((number + 1.0) / (number - 1.0)).ln())
+            (number.abs() > 1.0)
+                .then(|| (0.5 * (2.0 / (number.abs() - 1.0)).ln_1p()).copysign(number))
         }),
         TrigonometryFunction::Asin => checked_unary(engine, context, args, |number| {
             (-1.0..=1.0).contains(&number).then(|| number.asin())

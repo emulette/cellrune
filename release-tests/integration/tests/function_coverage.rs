@@ -1341,3 +1341,43 @@ fn radix_conversions_refuse_a_plus_sign() {
         assert_expected(&calculation, offset as u32 + 1, case);
     }
 }
+
+#[test]
+fn acoth_keeps_its_precision_over_the_whole_domain() {
+    // An independent reference: atanh(1/x) where 1/x is at most a half, and the logarithm of
+    // (x+1)/(x-1) between 1 and 2, where x-1 is exact.
+    let reference = |x: f64| {
+        if x.abs() >= 2.0 {
+            (1.0 / x).atanh()
+        } else {
+            0.5 * ((x + 1.0) / (x - 1.0)).ln()
+        }
+    };
+    // 1 + 10^-14 through 1.9, decimal literals of at most fifteen digits, which read exactly, and
+    // 2 through 2E300, both signs.
+    let literals = (1..=14)
+        .map(|digits| format!("1.{}1", "0".repeat(digits - 1)))
+        .chain(["1.5".to_owned(), "1.9".to_owned()])
+        .chain((0..=300).step_by(7).map(|exponent| format!("2E{exponent}")))
+        .chain(["1E10".to_owned(), "1E17".to_owned()])
+        .flat_map(|literal| [literal.clone(), format!("-{literal}")])
+        .collect::<Vec<_>>();
+    let cases = literals
+        .iter()
+        .map(|literal| {
+            let x = literal.parse::<f64>().expect("literal");
+            FormulaCase {
+                formula: Box::leak(format!("ACOTH({literal})").into_boxed_str()),
+                expected: Expected::Number {
+                    value: reference(x),
+                    tolerance: reference(x).abs() * 4.0 * f64::EPSILON,
+                },
+            }
+        })
+        .collect::<Vec<_>>();
+    let workbook = workbook_with_formula_cases(&cases);
+    let calculation = calculate_workbook(&workbook, CalculationOptions::default());
+    for (offset, case) in cases.iter().enumerate() {
+        assert_expected(&calculation, offset as u32 + 1, case);
+    }
+}
