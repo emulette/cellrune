@@ -2537,7 +2537,7 @@ fn parse_error_details_use_stable_codes_and_utf8_byte_spans() {
     // Lex and parse failures share one location contract so callers never have to interpret the
     // same integer as either a character offset or a token index.
     let workbook = workbook_with_formulas(&[
-        (1, 1, "SUM(Table1?Amount)"),
+        (1, 1, "SUM(Table1~Amount)"),
         (1, 2, "\"unterminated"),
         (1, 3, "1+"),
         (1, 4, "SUM(1))"),

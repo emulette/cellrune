@@ -415,6 +415,34 @@ fn set_and_rename_refuse_names_a_formula_would_read_as_something_else() {
 }
 
 #[test]
+fn formulas_read_names_holding_every_character_the_edit_check_accepts() {
+    // Mac Excel 16.115.2 takes `?`, `\`, and non-ASCII symbols after a name's first character.
+    for text in [
+        "a?b",
+        "x?",
+        "a\\b",
+        "Ab_1.2?\\c",
+        "a€b",
+        "a·b",
+        "a½b",
+        "a²b",
+        "ºx",
+    ] {
+        let mut draft = workbook();
+        let before = values(&draft);
+        draft
+            .apply_changes(EditBatch::new([WorkbookChange::rename_defined_name(
+                DefinedNameScope::Workbook,
+                "Twice",
+                text,
+            )]))
+            .unwrap_or_else(|error| panic!("rename to {text}: {error:?}"));
+        assert_eq!(formula(&draft, 1, "B5"), text);
+        assert_eq!(values(&draft), before, "{text}");
+    }
+}
+
+#[test]
 fn a_name_read_from_a_file_can_be_set_again_under_its_spelling() {
     let mut draft = workbook();
     let snapshot = draft.workbook().clone();

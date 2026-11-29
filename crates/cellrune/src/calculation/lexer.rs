@@ -86,8 +86,13 @@ fn is_ident_start(character: char) -> bool {
     character.is_alphabetic() || matches!(character, '_' | '\\')
 }
 
+/// Whether a name continues with `character`: Excel (Mac Excel 16.115.2) lets a defined name or a
+/// sheet name written without quotes hold letters, digits, `.`, `_`, `\`, `?`, and non-ASCII
+/// characters after its first, and the lexer reads a space of any kind as the gap between tokens.
 fn is_ident_continue(character: char) -> bool {
-    character.is_alphanumeric() || matches!(character, '_' | '.')
+    character.is_alphanumeric()
+        || matches!(character, '_' | '.' | '\\' | '?')
+        || (!character.is_ascii() && !character.is_whitespace())
 }
 
 fn byte_at(offsets: &[usize], input_len: usize, character: usize) -> usize {
