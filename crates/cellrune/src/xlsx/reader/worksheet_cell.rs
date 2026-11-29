@@ -303,6 +303,11 @@ impl CellBuilder {
         let sheet_id = sheet.id();
         let had_formula = self.formula.is_some();
         let inline_text = self.inline_present.then_some(self.inline_text.as_str());
+        // `<v/>` holds an empty `ST_Xstring`, which leaves a literal cell of a type other than text
+        // without a value.
+        let literal_value = self.value.as_deref().filter(|value| {
+            !value.is_empty() || matches!(self.cell_type.as_ref(), "str" | "inlineStr")
+        });
         let content = match self.formula {
             Some(formula) => {
                 let dynamic_array =
@@ -327,15 +332,11 @@ impl CellBuilder {
             None => {
                 resolve_dynamic_array(self.metadata_index, resources.cell_metadata, budget)?;
                 if self.cell_type.as_ref() == "s" {
-                    parse_shared_string_cell(
-                        self.value.as_deref(),
-                        resources.shared_strings,
-                        budget,
-                    )?
+                    parse_shared_string_cell(literal_value, resources.shared_strings, budget)?
                 } else {
                     parse_literal_value(
                         &self.cell_type,
-                        self.value.as_deref(),
+                        literal_value,
                         inline_text,
                         resources.shared_strings,
                         resources.date_system,
@@ -359,7 +360,7 @@ impl CellBuilder {
                     overlaps_or_reorders = completed.overlaps_or_reorders;
                 }
             } else if !had_formula && self.cell_type.as_ref() == "s" {
-                let index = shared_string_index(self.value.as_deref(), budget)?;
+                let index = shared_string_index(literal_value, budget)?;
                 if let (Some(shared_strings), Some(index)) = (resources.shared_strings, index)
                     && let Some((shared_annotation, overlaps)) = shared_strings.annotation(index)
                 {

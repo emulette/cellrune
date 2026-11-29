@@ -436,7 +436,6 @@ fn iso_date_cells_that_are_not_iso_8601_dates_are_rejected() {
         "2024-03-15T08:00:00\u{a0}",
         "\u{3000}2024-03-15",
         "2024-03-15\u{3000}",
-        "",
     ] {
         let sheet = ISO_DATE_SHEET.replacen("2024-03-15T08:00:00", value, 1);
         let error = read_xlsx(
@@ -868,6 +867,61 @@ fn empty_sheet_with_self_closing_sheet_data_is_read() {
     assert_eq!(
         snapshot.sheet_by_name("Second").expect("data sheet").len(),
         1
+    );
+}
+
+#[test]
+fn empty_literal_values_read_as_cells_without_a_value() {
+    let sheet = r#"<?xml version="1.0" encoding="UTF-8"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <sheetData><row r="1">
+    <c r="A1"><v/></c>
+    <c r="B1" t="n"><v></v></c>
+    <c r="C1" t="s"><v/></c>
+    <c r="D1" t="b"><v/></c>
+    <c r="E1" t="e"><v/></c>
+    <c r="F1" t="d"><v/></c>
+    <c r="G1" t="str"><v/></c>
+    <c r="H1"><v>5</v></c>
+  </row></sheetData>
+</worksheet>"#;
+    let archive = build_archive(sheet, SHARED_STRINGS);
+    let snapshot =
+        read_xlsx(Cursor::new(archive.clone()), ReadOptions::default()).expect("snapshot read");
+    let document = crate::open_xlsx_document_bytes(&archive, crate::OpenOptions::default())
+        .expect("document read, which also reads phonetics");
+    for (mode, workbook) in [("snapshot", &snapshot), ("document", document.workbook())] {
+        let first = workbook.sheet_by_name("First").expect("first");
+        for address in ["A1", "B1", "C1", "D1", "E1", "F1"] {
+            assert!(
+                first
+                    .cell(CellAddress::from_a1(address).expect("address"))
+                    .is_none_or(|cell| !matches!(cell.content(), CellContent::Literal(_))),
+                "{address} in {mode}",
+            );
+        }
+        assert_eq!(
+            literal(first, "G1"),
+            &CellValue::Text(String::new()),
+            "{mode}"
+        );
+        assert_eq!(number(literal(first, "H1")), 5.0, "{mode}");
+    }
+
+    let mut draft = WorkbookDraft::from_document(&document);
+    draft
+        .set_cell_value(
+            SheetId::new(2).expect("second sheet"),
+            address("C3"),
+            CellValue::Number(crate::FiniteNumber::new(7.0).expect("finite")),
+        )
+        .expect("edit on the other sheet");
+    let edits = crate::write_xlsx_draft_edits_bytes(&draft, crate::WriteOptions::default())
+        .expect("minimal write");
+    assert_eq!(
+        archive_text(&archive, "xl/worksheets/sheet1.xml"),
+        archive_text(edits.bytes(), "xl/worksheets/sheet1.xml"),
+        "a minimal write keeps the unedited sheet with its empty values",
     );
 }
 
