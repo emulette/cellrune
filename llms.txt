@@ -1164,8 +1164,10 @@ than guessing a name from a different XLSX crate (`calamine`,
   construction.
 - `session.recalculate(RecalculationMode::Auto, options, token)` returns a
   `CalculationDelta`. `Auto` uses a proven dirty subset and falls back to
-  full calculation for defined-name edits, options, or undeclared spill
-  topology. A formula whose references depend on values (`INDIRECT`, an
+  full calculation for options or undeclared spill topology. A defined-name
+  edit recompiles in place only the formulas naming the changed names or
+  names whose definitions refer to them, unless a formula or a definition
+  calls `INDIRECT`, which compiles the workbook again. A formula whose references depend on values (`INDIRECT`, an
   `OFFSET` other than one of a cell or range reference by constant
   positions and size, a range ending in `INDEX` that reaches formulas) is
   evaluated again with every edit, with its dependents, inside the dirty

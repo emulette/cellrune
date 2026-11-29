@@ -72,6 +72,24 @@ inventories, and measurements belong in the linked documentation rather than in 
   leaves bare the ones it leaves bare, such as `a?b`; an empty name is written as `!`.
 - `VLOOKUP` and `HLOOKUP` give `#VALUE!` for an index below 1, which gave `#REF!`.
 
+### Changed
+
+- `XMATCH`, `LOOKUP`, and `XLOOKUP` searches for the nearest value or with a pattern without
+  wildcards use the lookup index exact searches use, and `XMATCH` and `LOOKUP` no longer copy an
+  indexed reference into an array; results, work charges, and limit failures are unchanged.
+- Indexed `SUMIFS`, `AVERAGEIFS`, `SUMIF`, and `AVERAGEIF` calls matching the same cells share their
+  sum, and `COUNTIF` and `COUNTIFS` with one criterion ordering numbers, such as `">="&x`, count
+  from the criteria index.
+- `SUM`, `AVERAGE`, `MIN`, `MAX`, `PRODUCT`, and `COUNT` read range cells without copying them, and
+  a range walk steps over the stored cells outside its columns without reading them.
+- Calculation keeps no source map in the formulas it holds, and a calculation snapshot keeps each
+  formula result once, which lowers the memory a session retains and shortens a full
+  recalculation.
+- In a session, setting, removing, or renaming a defined name recompiles only the formulas reading
+  it, directly or through other names, and the next recalculation is incremental, unless a formula
+  or a definition calls `INDIRECT`. Such an edit reported a full `TopologyChanged` pass.
+- The Python binding converts format pages and range writes without writing JSON text.
+
 ## [0.2.1] - 2026-11-27
 
 ### Added
