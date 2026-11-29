@@ -1319,3 +1319,25 @@ fn calculation_cell_id(row: u32, column: u32) -> CalculationCellId {
         CellAddress::from_indices(row, column).expect("valid cell address"),
     )
 }
+
+#[test]
+fn radix_conversions_refuse_a_plus_sign() {
+    // Mac Excel 16.115.2: a sign is no digit of a hexadecimal, octal, or binary number.
+    let cases = [
+        error("HEX2DEC(\"+A\")", ExcelError::Number),
+        error("OCT2DEC(\"+7\")", ExcelError::Number),
+        error("BIN2DEC(\"+1\")", ExcelError::Number),
+        error("HEX2BIN(\"+1\")", ExcelError::Number),
+        error("HEX2OCT(\"+1\")", ExcelError::Number),
+        error("OCT2BIN(\"+1\")", ExcelError::Number),
+        error("BIN2HEX(\"+1\")", ExcelError::Number),
+        error("HEX2DEC(\"+\")", ExcelError::Number),
+        error("HEX2DEC(\"+FFFFFFFFF\")", ExcelError::Number),
+        number("HEX2DEC(\"A\")", 10.0, 0.0),
+    ];
+    let workbook = workbook_with_formula_cases(&cases);
+    let calculation = calculate_workbook(&workbook, CalculationOptions::default());
+    for (offset, case) in cases.iter().enumerate() {
+        assert_expected(&calculation, offset as u32 + 1, case);
+    }
+}

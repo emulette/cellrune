@@ -283,7 +283,8 @@ fn convert_source(
 }
 
 fn parse_source(text: &str, source: SourceRadix) -> Result<i64, ErrorKind> {
-    if text.is_empty() || text.len() > 10 {
+    // `from_str_radix` takes a leading `+`, which is no digit of the source number.
+    if text.is_empty() || text.len() > 10 || text.starts_with('+') {
         return Err(ErrorKind::Num);
     }
     let raw = u64::from_str_radix(text, source.radix()).map_err(|_| ErrorKind::Num)?;
