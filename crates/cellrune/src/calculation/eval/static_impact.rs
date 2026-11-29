@@ -355,8 +355,9 @@ struct SheetListChange<'a> {
 
 /// The names a formula mentions and whether it reads the sheet list, gathered from its syntax.
 ///
-/// Names include defined names, LAMBDA names called like functions, table names, and names that
-/// resolve to nothing yet, so a formula that reads `#NAME?` today is found when the name appears.
+/// Names include defined names, the names of every call, table names, and names that resolve to
+/// nothing yet, so a formula that reads `#NAME?` or a built-in function today is found when a
+/// name of that name appears.
 #[derive(Default)]
 struct FormulaTokens {
     names: BTreeSet<String>,
@@ -395,9 +396,9 @@ impl FormulaTokens {
                     }
                 }
                 Expr::Call { name, args } => {
-                    if function_evaluator(name).is_none() {
-                        tokens.names.insert(case_insensitive_key(name));
-                    }
+                    // A call reads the defined name of its name while one exists, even one that
+                    // shadows a built-in function.
+                    tokens.names.insert(case_insensitive_key(name));
                     let function = normalize_name(name);
                     tokens.depends_on_sheet_list |=
                         matches!(function.as_str(), "SHEET" | "SHEETS" | "CELL");

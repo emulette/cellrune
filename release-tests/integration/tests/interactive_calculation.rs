@@ -4448,6 +4448,97 @@ fn defined_name_edits_recalculate_only_the_formulas_reading_them() {
 }
 
 #[test]
+fn edits_of_names_shadowing_built_in_functions_recalculate_their_callers() {
+    let mut session = WorkbookCalculationSession::create();
+    let sheet_id = SheetId::new(1).expect("constant sheet ID");
+    session
+        .apply_changes(
+            0,
+            EditBatch::new([
+                WorkbookChange::set_cell_value(sheet_id, address("A1"), number(1.0)),
+                WorkbookChange::set_defined_name(defined_name("MAP", "LAMBDA(value,callback,10)")),
+                WorkbookChange::set_defined_name(defined_name("Wrap", "MAP(0,LAMBDA(x,x))+1")),
+                WorkbookChange::set_cell_formula(
+                    sheet_id,
+                    address("B1"),
+                    formula("MAP(0,LAMBDA(x,x))"),
+                ),
+                WorkbookChange::set_cell_formula(sheet_id, address("C1"), formula("SUM(1)")),
+                WorkbookChange::set_cell_formula(sheet_id, address("D1"), formula("Wrap")),
+                WorkbookChange::set_cell_formula(sheet_id, address("E1"), formula("A1+1")),
+                WorkbookChange::set_cell_formula(sheet_id, address("F1"), formula("A1+2")),
+                WorkbookChange::set_cell_formula(sheet_id, address("G1"), formula("A1+3")),
+            ]),
+        )
+        .expect("workbook with names shadowing built-in functions");
+    session
+        .recalculate(
+            RecalculationMode::Auto,
+            CalculationOptions::default(),
+            CancellationToken::new(),
+        )
+        .expect("initial calculation");
+
+    // A call reads the defined name of its function's name while one exists, so changing,
+    // removing, or adding such a name changes the calls and the names whose definitions make them.
+    for (changes, b1, c1, d1) in [
+        (
+            vec![WorkbookChange::set_defined_name(defined_name(
+                "MAP",
+                "LAMBDA(value,callback,20)",
+            ))],
+            20.0,
+            1.0,
+            21.0,
+        ),
+        (
+            vec![WorkbookChange::remove_defined_name(
+                DefinedNameScope::Workbook,
+                "MAP",
+            )],
+            0.0,
+            1.0,
+            1.0,
+        ),
+        (
+            vec![WorkbookChange::set_defined_name(defined_name(
+                "SUM",
+                "LAMBDA(value,99)",
+            ))],
+            0.0,
+            99.0,
+            1.0,
+        ),
+    ] {
+        session
+            .apply_changes(
+                session.workbook().semantic_revision(),
+                EditBatch::new(changes),
+            )
+            .expect("name edit");
+        session
+            .recalculate(
+                RecalculationMode::Auto,
+                CalculationOptions::default(),
+                CancellationToken::new(),
+            )
+            .expect("recalculation");
+        let calculation = session.calculation().expect("calculation");
+        for (cell, expected) in [("B1", b1), ("C1", c1), ("D1", d1)] {
+            assert_eq!(
+                calculation.cell(CalculationCellId::new(sheet_id, address(cell))),
+                Some(&CalculationCellResult::Value(number(expected))),
+                "{cell}"
+            );
+        }
+        assert_calculations_equal(
+            calculation,
+            &calculate_workbook(session.workbook(), CalculationOptions::default()),
+        );
+    }
+}
+
+#[test]
 fn defined_name_and_cycle_topology_rebuilds_match_the_full_oracle() {
     let mut session = WorkbookCalculationSession::create();
     let sheet_id = SheetId::new(1).expect("constant sheet ID");
