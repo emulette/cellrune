@@ -13,7 +13,7 @@ pub(crate) use super::sheet_changes::SheetChanges;
 use super::sheet_changes::{SheetOutcome, SpanOutcome};
 use super::structured_reference::parse_structured_reference;
 use super::syntax::{
-    NodeSpanTree, ParsedFormula, SourceComponent, SourceComponentKind, SourceEdit, SourceEditError,
+    MappedFormula, NodeSpanTree, SourceComponent, SourceComponentKind, SourceEdit, SourceEditError,
     SourceSpan, apply_source_edits,
 };
 use super::table_conversion::TableArea;
@@ -645,7 +645,7 @@ pub(crate) fn rewrite_formula(
 }
 
 fn charge_parsed_tree(
-    parsed: &ParsedFormula,
+    parsed: &MappedFormula,
     budget: &mut FormulaRewriteBudget<'_>,
 ) -> Result<(), FormulaRewriteError> {
     let mut stack = vec![(parsed.root(), parsed.source_map().node_tree())];

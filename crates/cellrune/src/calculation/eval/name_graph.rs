@@ -98,7 +98,7 @@ impl Engine<'_> {
                 continue;
             }
             let scope = definition.scope();
-            let parsed = crate::calculation::parser::parse_formula_with_limits(
+            let parsed = crate::calculation::parser::parse_formula_for_calculation(
                 definition.formula().as_str(),
                 self.options.limits(),
             )

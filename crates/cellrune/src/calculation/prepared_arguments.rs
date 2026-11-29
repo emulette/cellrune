@@ -84,7 +84,7 @@ impl<'expr> ArgumentOwner<'expr> {
 mod tests {
     use super::super::CalculationLimits;
     use super::super::ast::Expr;
-    use super::super::parser::parse_formula_with_limits;
+    use super::super::parser::parse_formula_for_calculation;
 
     fn call_args(expr: &Expr) -> &[Expr] {
         match expr {
@@ -95,8 +95,9 @@ mod tests {
 
     #[test]
     fn an_owner_keeps_the_prepared_lists_of_its_own_calls_after_the_first_request() {
-        let formula = parse_formula_with_limits("IF(A1>0,IF(B1,2))", CalculationLimits::default())
-            .expect("parses");
+        let formula =
+            parse_formula_for_calculation("IF(A1>0,IF(B1,2))", CalculationLimits::default())
+                .expect("parses");
         let owner = formula.argument_owner();
         let outer = call_args(formula.root());
         assert_eq!(

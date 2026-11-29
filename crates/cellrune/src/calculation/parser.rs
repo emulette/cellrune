@@ -10,8 +10,8 @@ use super::lexer::{LexError, SpannedToken, Token, TrimMode, lex_spanned};
 use super::limits::SAFE_FORMULA_NESTING_DEPTH;
 use super::structured_reference::parse_structured_reference;
 use super::syntax::{
-    FormulaSourceMap, NodeSpanTree, ParsedFormula, PendingNodeSource, SourceComponent,
-    SourceComponentKind, SourceSpan,
+    FormulaSourceMap, MappedFormula, NodeSpanTree, ParsedFormula, PendingNodeSource,
+    SourceComponent, SourceComponentKind, SourceSpan,
 };
 use super::value::ErrorKind;
 use super::{CalculationLimitKind, CalculationLimits, EXCEL_MAX_ROWS};
@@ -45,10 +45,32 @@ impl SpannedExpr {
     }
 }
 
+/// Parses `input` with the source map that rewriting and respelling its text need.
 pub(super) fn parse_formula_with_limits(
     input: &str,
     limits: CalculationLimits,
+) -> Result<MappedFormula, ParseError> {
+    let (formula, source_map) = parse_formula(input, limits, true)?;
+    Ok(MappedFormula::new(
+        formula,
+        source_map.expect("a mapped parse builds its source map"),
+    ))
+}
+
+/// Parses `input` for calculation, which keeps no source map.
+pub(super) fn parse_formula_for_calculation(
+    input: &str,
+    limits: CalculationLimits,
 ) -> Result<ParsedFormula, ParseError> {
+    parse_formula(input, limits, false).map(|(formula, _)| formula)
+}
+
+/// Parses `input`, building its source map when `map_sources`.
+fn parse_formula(
+    input: &str,
+    limits: CalculationLimits,
+    map_sources: bool,
+) -> Result<(ParsedFormula, Option<FormulaSourceMap>), ParseError> {
     if input.len() as u64 > limits.max_formula_source_bytes() {
         return Err(limit_error(
             SourceSpan::new(0, input.len()),
@@ -56,7 +78,7 @@ pub(super) fn parse_formula_with_limits(
         ));
     }
     let lexed = lex_spanned(input, limits.max_formula_tokens())?;
-    let token_spans = lexed.tokens.iter().map(|token| token.span).collect();
+    let token_spans = map_sources.then(|| lexed.tokens.iter().map(|token| token.span).collect());
     let mut parser = Parser {
         input,
         tokens: lexed.tokens,
@@ -71,6 +93,7 @@ pub(super) fn parse_formula_with_limits(
         max_ast_nodes: limits.max_formula_ast_nodes(),
         input_len: input.len(),
         node_sources: Vec::new(),
+        map_sources,
         pending_trim: None,
     };
     let leading_prefix = parser.eat(&Token::Plus);
@@ -85,6 +108,9 @@ pub(super) fn parse_formula_with_limits(
         return Err(parser.error(ParseErrorCode::UnexpectedToken));
     }
     validate_ast_limits(&root.expr, root.span, limits)?;
+    let Some(token_spans) = token_spans else {
+        return Ok((ParsedFormula::new(Arc::from(input), root.expr), None));
+    };
     let mut node_sources = parser.node_sources.into_iter().rev();
     let node_tree =
         NodeSpanTree::from_postorder(&root.expr, &mut node_sources).ok_or(ParseError {
@@ -99,10 +125,10 @@ pub(super) fn parse_formula_with_limits(
             limit: None,
         });
     }
-    Ok(ParsedFormula::new(
-        Arc::from(input),
-        root.expr,
-        FormulaSourceMap::new(token_spans, lexed.trivia_spans, node_tree),
+    let source_map = FormulaSourceMap::new(token_spans, lexed.trivia_spans, node_tree);
+    Ok((
+        ParsedFormula::new(Arc::from(input), root.expr),
+        Some(source_map),
     ))
 }
 
@@ -219,6 +245,8 @@ struct Parser<'a> {
     max_ast_nodes: u64,
     input_len: usize,
     node_sources: Vec<PendingNodeSource>,
+    /// Whether the parse keeps each node's source components for its source map.
+    map_sources: bool,
     /// The trim mode of the reference body just parsed, which the reference it makes takes.
     pending_trim: Option<TrimMode>,
 }
@@ -356,6 +384,12 @@ impl Parser<'_> {
         if depth > self.max_ast_depth {
             return Err(limit_error(span, CalculationLimitKind::FormulaNestingDepth));
         }
+        // A node's depth and size bound the parse whether or not its source map is kept.
+        let components = if self.map_sources {
+            components
+        } else {
+            Vec::new()
+        };
         self.node_sources.push(PendingNodeSource::new(
             span,
             components,
@@ -1408,7 +1442,7 @@ fn can_be_postfix_invoked(expr: &Expr) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_formula_with_limits;
+    use super::{parse_formula_for_calculation, parse_formula_with_limits};
     use crate::calculation::CalculationLimits;
     use crate::calculation::ast::{
         Expr, FormulaDisplayMode, StructuredColumns, StructuredItem, UnaryOp,
@@ -1417,14 +1451,23 @@ mod tests {
     use crate::calculation::syntax::{SourceComponentKind, SourceSpan};
     use crate::calculation::value::ErrorKind;
 
-    fn parse(input: &str) -> crate::calculation::syntax::ParsedFormula {
+    fn parse(input: &str) -> crate::calculation::syntax::MappedFormula {
         parse_formula_with_limits(input, CalculationLimits::default()).expect(input)
+    }
+
+    fn parse_calculation(input: &str) -> crate::calculation::syntax::ParsedFormula {
+        parse_formula_for_calculation(input, CalculationLimits::default()).expect(input)
     }
 
     #[test]
     fn keeps_original_and_utf8_source_map() {
         let parsed = parse("표[금액] \t B1");
-        assert_eq!(parsed.original(), "표[금액] \t B1");
+        assert_eq!(
+            parse_formula_for_calculation("표[금액] \t B1", CalculationLimits::default())
+                .expect("parses")
+                .original(),
+            "표[금액] \t B1"
+        );
         assert_eq!(
             parsed.source_map().trivia_spans(),
             [SourceSpan::new(11, 14)]
@@ -1442,7 +1485,8 @@ mod tests {
 
     #[test]
     fn source_map_tracks_utf8_rename_targets_without_reparsing_text() {
-        let parsed = parse("표[[#Headers],[금액]]");
+        let source = "표[[#Headers],[금액]]";
+        let parsed = parse(source);
         let components = parsed.source_map().node_tree().components();
         assert_eq!(components.len(), 3);
         assert_eq!(components[0].kind(), SourceComponentKind::StructuredTable);
@@ -1455,8 +1499,8 @@ mod tests {
         );
         assert_eq!(components[2].span(), SourceSpan::new(16, 22));
         for component in components {
-            assert!(parsed.original().is_char_boundary(component.span().start));
-            assert!(parsed.original().is_char_boundary(component.span().end));
+            assert!(source.is_char_boundary(component.span().start));
+            assert!(source.is_char_boundary(component.span().end));
         }
 
         let qualified = parse("'My Sheet'!TaxRate");
@@ -1607,7 +1651,7 @@ mod tests {
 
     #[test]
     fn builtin_callable_names_normalize_only_in_callable_positions() {
-        let authored = parse("BYROW({1,2;3,4},SUM)");
+        let authored = parse_calculation("BYROW({1,2;3,4},SUM)");
         let Expr::Call { args, .. } = authored.root() else {
             panic!("BYROW call expected");
         };
@@ -1618,17 +1662,23 @@ mod tests {
             .display_with_mode(FormulaDisplayMode::Storage)
             .to_string();
         assert_eq!(storage, "BYROW({1,2;3,4},_xleta.SUM)");
-        assert_eq!(authored.root(), parse(&storage).root());
+        assert_eq!(authored.root(), parse_calculation(&storage).root());
 
-        assert!(matches!(parse("SUM").root(), Expr::Name(_)));
+        assert!(matches!(parse_calculation("SUM").root(), Expr::Name(_)));
         assert!(matches!(
-            parse("_xleta.SUM").root(),
+            parse_calculation("_xleta.SUM").root(),
             Expr::BuiltinCallable(_)
         ));
-        assert!(matches!(parse("SUM(1)").root(), Expr::Call { .. }));
-        assert!(matches!(parse("BYROW({1},ABS)").root(), Expr::Call { .. }));
+        assert!(matches!(
+            parse_calculation("SUM(1)").root(),
+            Expr::Call { .. }
+        ));
+        assert!(matches!(
+            parse_calculation("BYROW({1},ABS)").root(),
+            Expr::Call { .. }
+        ));
 
-        let parenthesized = parse("BYROW({1},(SUM))");
+        let parenthesized = parse_calculation("BYROW({1},(SUM))");
         let Expr::Call { args, .. } = parenthesized.root() else {
             panic!("BYROW call expected");
         };
@@ -1637,7 +1687,7 @@ mod tests {
             Expr::Paren(ref inner) if matches!(inner.as_ref(), Expr::BuiltinCallable(_))
         ));
 
-        let invoked = parse("_xleta.SUM(1,2)");
+        let invoked = parse_calculation("_xleta.SUM(1,2)");
         assert!(matches!(invoked.root(), Expr::Invoke { .. }));
         assert_eq!(invoked.root().to_string(), "SUM(1,2)");
         assert_eq!(
@@ -1647,7 +1697,7 @@ mod tests {
             "_xleta.SUM(1,2)"
         );
 
-        let prefixed = parse("_xlfn._xlws.BYROW({1},_xleta.SUM)");
+        let prefixed = parse_calculation("_xlfn._xlws.BYROW({1},_xleta.SUM)");
         assert_eq!(
             prefixed
                 .display_with_mode(FormulaDisplayMode::Storage)
@@ -1655,7 +1705,7 @@ mod tests {
             "_xlfn._xlws.BYROW({1},_xleta.SUM)"
         );
 
-        let grouped = parse("GROUPBY({\"A\";\"B\"},{1;2},PERCENTOF)");
+        let grouped = parse_calculation("GROUPBY({\"A\";\"B\"},{1;2},PERCENTOF)");
         let Expr::Call { args, .. } = grouped.root() else {
             panic!("GROUPBY call expected");
         };
@@ -1667,13 +1717,13 @@ mod tests {
             grouped_storage,
             "GROUPBY({\"A\";\"B\"},{1;2},_xleta.PERCENTOF)"
         );
-        assert_eq!(grouped.root(), parse(&grouped_storage).root());
+        assert_eq!(grouped.root(), parse_calculation(&grouped_storage).root());
     }
 
     #[test]
     fn spill_spellings_share_one_semantic_node() {
-        let postfix = parse("A1#");
-        let storage = parse("_xlfn.ANCHORARRAY(A1)");
+        let postfix = parse_calculation("A1#");
+        let storage = parse_calculation("_xlfn.ANCHORARRAY(A1)");
         assert_eq!(postfix.root(), storage.root());
         assert_eq!(postfix.root().to_string(), "A1#");
         assert_eq!(
@@ -1683,7 +1733,7 @@ mod tests {
             "_xlfn.ANCHORARRAY(A1)"
         );
 
-        let implicit = parse("_xlfn.SINGLE(A1)");
+        let implicit = parse_calculation("_xlfn.SINGLE(A1)");
         assert_eq!(implicit.root().to_string(), "@A1");
         assert_eq!(
             implicit
@@ -1693,37 +1743,40 @@ mod tests {
         );
 
         for storage in ["_xlfn.ANCHORARRAY(A1 B1)", "_xlfn.ANCHORARRAY(@A1)"] {
-            let parsed = parse(storage);
+            let parsed = parse_calculation(storage);
             let authored = parsed.root().to_string();
             assert_eq!(
                 parsed.root(),
-                parse(&authored).root(),
+                parse_calculation(&authored).root(),
                 "{storage} -> {authored}"
             );
         }
 
-        let union_spill = parse("(A1,B1)#");
+        let union_spill = parse_calculation("(A1,B1)#");
         let storage = union_spill
             .display_with_mode(FormulaDisplayMode::Storage)
             .to_string();
         assert_eq!(storage, "_xlfn.ANCHORARRAY((A1,B1))");
-        assert_eq!(union_spill.root(), parse(&storage).root());
+        assert_eq!(union_spill.root(), parse_calculation(&storage).root());
 
-        let union_intersection = parse("@A1,B1");
+        let union_intersection = parse_calculation("@A1,B1");
         let storage = union_intersection
             .display_with_mode(FormulaDisplayMode::Storage)
             .to_string();
         assert_eq!(storage, "_xlfn.SINGLE((A1,B1))");
-        assert_eq!(union_intersection.root(), parse(&storage).root());
+        assert_eq!(
+            union_intersection.root(),
+            parse_calculation(&storage).root()
+        );
 
         for input in ["@-A1,B1", "@+A1,B1"] {
-            let parsed = parse(input);
+            let parsed = parse_calculation(input);
             let storage = parsed
                 .display_with_mode(FormulaDisplayMode::Storage)
                 .to_string();
             assert_eq!(
                 parsed.root(),
-                parse(&storage).root(),
+                parse_calculation(&storage).root(),
                 "{input} -> {storage}"
             );
         }

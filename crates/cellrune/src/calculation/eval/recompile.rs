@@ -8,7 +8,7 @@ use super::impact_update::ImpactIndexChanges;
 use super::reference::cell_at;
 use super::{CompiledWorkbook, Engine, public_to_internal};
 use crate::calculation::graph::schedule_cancellable;
-use crate::calculation::parser::parse_formula_with_limits;
+use crate::calculation::parser::parse_formula_for_calculation;
 use crate::calculation::pipeline::formula_volatility;
 use crate::calculation::{CalculationCellId, CalculationOptions, CalculationSnapshot};
 use crate::{CellContent, FormulaMetadata, MaterializedResultOrigin, WorkbookSnapshot};
@@ -103,7 +103,7 @@ impl CompiledWorkbook {
             Arc::make_mut(&mut engine.parse_failures).remove(cell);
             if let Some(text) = engine.cell_formula_text(*cell) {
                 parsed_formula_count += 1;
-                match parse_formula_with_limits(text, options.limits()) {
+                match parse_formula_for_calculation(text, options.limits()) {
                     Ok(parsed) => {
                         Arc::make_mut(&mut engine.asts).insert(*cell, Arc::new(parsed));
                     }

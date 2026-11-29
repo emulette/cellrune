@@ -13,7 +13,7 @@ use crate::calculation::ast::{Expr, SheetPrefix};
 use crate::calculation::functions::{
     function_call_shape_is_valid, function_evaluator, normalize_name,
 };
-use crate::calculation::parser::parse_formula_with_limits;
+use crate::calculation::parser::parse_formula_for_calculation;
 use crate::calculation::runtime::CellId;
 use crate::{
     CalculationCellId, CalculationOptions, CellContent, CellValue, ExcelError, FormulaMetadata,
@@ -254,7 +254,7 @@ fn affected_defined_names(
             return Err(());
         }
         let key = case_insensitive_key(name.name());
-        match parse_formula_with_limits(
+        match parse_formula_for_calculation(
             name.formula().as_str(),
             CalculationOptions::default().limits(),
         ) {

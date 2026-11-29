@@ -17,7 +17,7 @@ use crate::calculation::functions::{
 };
 use crate::calculation::lambda::{definition, definition_from_args};
 use crate::calculation::limits::CalculationLimitKind;
-use crate::calculation::parser::{ParseError, parse_formula_with_limits};
+use crate::calculation::parser::{ParseError, parse_formula_for_calculation};
 use crate::calculation::reference_resolution::{
     intersect_reference_values, intersection_reference_work, range_reference_rect,
     resolve_reference_span, resolve_structured_reference, union_reference_values,
@@ -246,8 +246,10 @@ impl Analyzer<'_, '_> {
         self.check_cancelled()?;
         if !self.parsed.contains_key(&index) {
             let formula = self.definition(index).formula();
-            let parsed =
-                parse_formula_with_limits(formula.as_str(), self.options.calculation().limits());
+            let parsed = parse_formula_for_calculation(
+                formula.as_str(),
+                self.options.calculation().limits(),
+            );
             self.parsed.insert(index, parsed);
         }
         match self
@@ -276,8 +278,10 @@ impl Analyzer<'_, '_> {
         }
         if !self.parsed.contains_key(&index) {
             let formula = self.definition(index).formula();
-            let parsed =
-                parse_formula_with_limits(formula.as_str(), self.options.calculation().limits());
+            let parsed = parse_formula_for_calculation(
+                formula.as_str(),
+                self.options.calculation().limits(),
+            );
             self.parsed.insert(index, parsed);
         }
         match self

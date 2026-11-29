@@ -242,11 +242,11 @@ impl FormulaSourceMap {
     }
 }
 
+/// A formula parsed for calculation, which keeps no source spans.
 #[derive(Debug, PartialEq)]
 pub struct ParsedFormula {
     original: Arc<str>,
     root: Expr,
-    source_map: FormulaSourceMap,
     prepared_arguments: PreparedArguments,
 }
 
@@ -255,18 +255,41 @@ impl Clone for ParsedFormula {
         crate::calculation::stack::grow(|| Self {
             original: Arc::clone(&self.original),
             root: self.root.clone(),
-            source_map: self.source_map.clone(),
             prepared_arguments: PreparedArguments::default(),
         })
     }
 }
 
+/// A parsed formula with the source spans of its tokens and nodes, which rewriting and respelling
+/// a formula's text need.
+#[derive(Debug)]
+pub struct MappedFormula {
+    formula: ParsedFormula,
+    source_map: FormulaSourceMap,
+}
+
+impl MappedFormula {
+    pub(super) const fn new(formula: ParsedFormula, source_map: FormulaSourceMap) -> Self {
+        Self {
+            formula,
+            source_map,
+        }
+    }
+
+    pub fn root(&self) -> &Expr {
+        self.formula.root()
+    }
+
+    pub fn source_map(&self) -> &FormulaSourceMap {
+        &self.source_map
+    }
+}
+
 impl ParsedFormula {
-    pub(super) fn new(original: Arc<str>, root: Expr, source_map: FormulaSourceMap) -> Self {
+    pub(super) fn new(original: Arc<str>, root: Expr) -> Self {
         Self {
             original,
             root,
-            source_map,
             prepared_arguments: PreparedArguments::default(),
         }
     }
@@ -283,11 +306,6 @@ impl ParsedFormula {
 
     pub fn root(&self) -> &Expr {
         &self.root
-    }
-
-    #[allow(dead_code)]
-    pub fn source_map(&self) -> &FormulaSourceMap {
-        &self.source_map
     }
 
     #[allow(dead_code)]

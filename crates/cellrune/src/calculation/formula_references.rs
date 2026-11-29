@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 use super::CalculationLimits;
 use super::ast::{Expr, SheetPrefix};
-use super::parser::parse_formula_with_limits;
+use super::parser::parse_formula_for_calculation;
 
 /// The references of one formula, by the names its text writes.
 #[derive(Debug, Default)]
@@ -24,14 +24,14 @@ pub(crate) struct FormulaReferences {
 
 /// Returns the references of `text`, or `None` when it does not parse.
 pub(crate) fn formula_references(text: &str) -> Option<FormulaReferences> {
-    let parsed = parse_formula_with_limits(text, CalculationLimits::default()).ok()?;
+    let parsed = parse_formula_for_calculation(text, CalculationLimits::default()).ok()?;
     Some(expression_references(parsed.root()))
 }
 
 /// Whether `text`, written in a formula, reads as an expression other than a name: a reference,
 /// a value, or an operator between names. Text that does not parse reads as nothing else.
 pub(crate) fn reads_as_other_than_a_name(text: &str) -> bool {
-    parse_formula_with_limits(text, CalculationLimits::default())
+    parse_formula_for_calculation(text, CalculationLimits::default())
         .is_ok_and(|parsed| !matches!(parsed.root(), Expr::Name(_) | Expr::BuiltinCallable(_)))
 }
 

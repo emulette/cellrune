@@ -12,7 +12,7 @@ use super::{
     collect_column_extents, collect_workbook_layout, public_to_internal,
 };
 use crate::calculation::graph::{DependencyGraph, Schedule, schedule_cancellable};
-use crate::calculation::parser::parse_formula_with_limits;
+use crate::calculation::parser::parse_formula_for_calculation;
 use crate::calculation::pipeline::formula_volatility;
 use crate::calculation::runtime::CellId;
 use crate::calculation::value::{ErrorKind, Value};
@@ -594,8 +594,11 @@ impl<'workbook> Engine<'workbook> {
                 return Err(());
             }
             Arc::make_mut(&mut self.defined_name_asts).push(
-                parse_formula_with_limits(defined_name.formula().as_str(), self.options.limits())
-                    .ok(),
+                parse_formula_for_calculation(
+                    defined_name.formula().as_str(),
+                    self.options.limits(),
+                )
+                .ok(),
             );
         }
         for (sheet_index, sheet) in self.workbook.sheets().iter().enumerate() {
@@ -614,7 +617,7 @@ impl<'workbook> Engine<'workbook> {
                 let Some(text) = formula.text() else {
                     continue;
                 };
-                match parse_formula_with_limits(text.as_str(), self.options.limits()) {
+                match parse_formula_for_calculation(text.as_str(), self.options.limits()) {
                     Ok(expr) => {
                         Arc::make_mut(&mut self.asts).insert(id, Arc::new(expr));
                     }

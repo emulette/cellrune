@@ -5,7 +5,7 @@ use super::reference::cell_at;
 use super::{DependencyTarget, Engine, public_to_internal};
 use crate::calculation::functions::descriptor::Volatility;
 use crate::calculation::graph::{DependencyGraph, DependencyNode};
-use crate::calculation::parser::parse_formula_with_limits;
+use crate::calculation::parser::parse_formula_for_calculation;
 use crate::calculation::runtime::CellId;
 use crate::calculation::targeted::{SavedResultTrust, source_provenance};
 use crate::calculation::value::{ErrorKind, Value};
@@ -256,7 +256,7 @@ impl Planner<'_> {
                 && let CellContent::Formula(formula) = source.content()
                 && let Some(text) = formula.text()
             {
-                match parse_formula_with_limits(text.as_str(), engine.options.limits()) {
+                match parse_formula_for_calculation(text.as_str(), engine.options.limits()) {
                     Ok(parsed) => {
                         Arc::make_mut(&mut engine.asts).insert(cell, Arc::new(parsed));
                     }

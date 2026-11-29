@@ -58,7 +58,7 @@ pub(crate) use functions::{calendar_date_exists, serial_from_calendar_date};
 
 /// Whether `text`, a formula without its leading `=`, parses under the default limits.
 pub(crate) fn formula_parses(text: &str) -> bool {
-    parser::parse_formula_with_limits(text, CalculationLimits::default()).is_ok()
+    parser::parse_formula_for_calculation(text, CalculationLimits::default()).is_ok()
 }
 
 use error::{
