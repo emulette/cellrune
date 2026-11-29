@@ -1,9 +1,10 @@
 use super::super::super::criteria::{ExactCriterion, equal_numbers};
 use super::super::super::eval::Engine;
+use super::super::super::pipeline::calculate_and_compile;
 use super::super::lookup_index::LookupIndexCache;
 use crate::{
-    CalculationLimits, CalculationOptions, CellAddress, CellValue, FormulaText, SheetId,
-    WorkbookDraft,
+    CalculationCellId, CalculationLimits, CalculationOptions, CellAddress, CellValue, ExcelError,
+    FormulaText, SheetId, WorkbookDraft,
 };
 
 /// Values in `A1:A40` and three `COUNTIF` calls over `range`, enough to index it.
@@ -112,4 +113,148 @@ fn an_index_matches_numbers_to_fifteen_digits_only_when_the_criterion_does() {
     };
     assert_eq!(offsets(true), rows(&[0, 1]));
     assert_eq!(offsets(false), rows(&[1]));
+}
+
+const SUMMED_ROWS: u32 = 60;
+/// Copies of each conditional formula calculated together, enough for later copies to use the
+/// criteria index and the group sums of earlier ones.
+const SUMMED_COPIES: usize = 4;
+
+/// Keys in column A and values in column B, which hold numbers, text, blanks, a logical, and in
+/// the rows keyed `err` an error; the formulas fill column D.
+fn summed_workbook(formulas: &[String]) -> WorkbookDraft {
+    let mut draft = WorkbookDraft::new();
+    let sheet = SheetId::new(1).expect("default sheet");
+    let keys = ["a", "b", "c", "err"];
+    for row in 1..=SUMMED_ROWS {
+        let key = keys[(row % 4) as usize];
+        draft
+            .set_cell_value(
+                sheet,
+                summed_address(row, 1),
+                CellValue::Text(key.to_owned()),
+            )
+            .expect("key");
+        let value = match (key, row % 5) {
+            ("err", 0) => CellValue::Error(ExcelError::NotAvailable),
+            (_, 1) => CellValue::Text("x".to_owned()),
+            (_, 2) => CellValue::Blank,
+            (_, 3) => CellValue::Logical(true),
+            _ => CellValue::number(f64::from(row) / 10.0).expect("finite"),
+        };
+        if !matches!(value, CellValue::Blank) {
+            draft
+                .set_cell_value(sheet, summed_address(row, 2), value)
+                .expect("value");
+        }
+    }
+    for (index, formula) in formulas.iter().enumerate() {
+        let row = u32::try_from(index).expect("formula row") + 1;
+        draft
+            .set_cell_formula(
+                sheet,
+                summed_address(row, 4),
+                FormulaText::from_xlsx(formula).expect("formula"),
+            )
+            .expect("formula cell");
+    }
+    draft
+}
+
+fn summed_address(row: u32, column: u32) -> CellAddress {
+    CellAddress::from_indices(row, column).expect("test address")
+}
+
+#[test]
+fn shared_group_sums_return_and_charge_what_each_call_alone_does() {
+    let last = SUMMED_ROWS;
+    let mut formulas = Vec::new();
+    for key in ["\"a\"", "\"b\"", "\"err\"", "\"zzz\""] {
+        formulas.push(format!("SUMIFS($B$1:$B${last},$A$1:$A${last},{key})"));
+        formulas.push(format!("AVERAGEIFS($B$1:$B${last},$A$1:$A${last},{key})"));
+        formulas.push(format!("SUMIF($A$1:$A${last},{key},$B$1:$B${last})"));
+        formulas.push(format!("AVERAGEIF($A$1:$A${last},{key},$B$1:$B${last})"));
+        formulas.push(format!(
+            "SUMIFS($B$1:$B${last},$A$1:$A${last},{key},$A$1:$A${last},{key})"
+        ));
+    }
+    let shared = formulas
+        .iter()
+        .cloned()
+        .cycle()
+        .take(formulas.len() * SUMMED_COPIES)
+        .collect::<Vec<_>>();
+    let sheet = SheetId::new(1).expect("default sheet");
+    for limits in [
+        CalculationLimits::default(),
+        CalculationLimits::default()
+            .with_max_function_iterations(40)
+            .expect("iteration limit"),
+    ] {
+        let options = CalculationOptions::default().with_limits(limits);
+        let (shared_snapshot, _, shared_work) =
+            calculate_and_compile(summed_workbook(&shared).workbook(), options, || false)
+                .expect("shared calculation");
+        let (mut iterations, mut reads) = (0, 0);
+        for (index, formula) in formulas.iter().enumerate() {
+            let (alone, _, alone_work) = calculate_and_compile(
+                summed_workbook(std::slice::from_ref(formula)).workbook(),
+                options,
+                || false,
+            )
+            .expect("lone calculation");
+            for copy in 0..SUMMED_COPIES {
+                let row = u32::try_from(copy * formulas.len() + index).expect("row") + 1;
+                assert_eq!(
+                    shared_snapshot.cell(CalculationCellId::new(sheet, summed_address(row, 4))),
+                    alone.cell(CalculationCellId::new(sheet, summed_address(1, 4))),
+                    "{formula} (copy {copy})"
+                );
+            }
+            iterations += alone_work.function_iterations;
+            reads += alone_work.reference_cells;
+        }
+        let copies = u64::try_from(SUMMED_COPIES).expect("copies");
+        assert_eq!(shared_work.function_iterations, iterations * copies);
+        assert_eq!(shared_work.reference_cells, reads * copies);
+    }
+}
+
+#[test]
+fn a_result_written_inside_a_value_range_drops_its_group_sums() {
+    let mut cache = super::CriteriaIndexCache::default();
+    let range = crate::calculation::runtime::Rect {
+        sheet: 0,
+        row_start: 1,
+        col_start: 2,
+        row_end: 40,
+        col_end: 2,
+        whole_rows: false,
+    };
+    let area = super::CriteriaArea::new(&range, 40, 1).expect("area");
+    let sum = super::GroupSum {
+        total: 1.0,
+        count: 1,
+        has_error: false,
+    };
+    cache.insert_sum(area, vec![0, 3], sum);
+    cache.invalidate_cell((0, 41, 2));
+    cache.invalidate_cell((0, 5, 1));
+    assert!(
+        !cache.is_empty(),
+        "cells outside the value range keep its sums"
+    );
+    cache.invalidate_cell((0, 40, 2));
+    assert!(cache.is_empty());
+    assert_eq!(cache.summed_offsets, 0);
+
+    cache.insert_sum(area, vec![1], sum);
+    cache.invalidate_rect(&crate::calculation::runtime::Rect {
+        row_start: 10,
+        row_end: 12,
+        col_start: 1,
+        col_end: 3,
+        ..range
+    });
+    assert!(cache.is_empty());
 }

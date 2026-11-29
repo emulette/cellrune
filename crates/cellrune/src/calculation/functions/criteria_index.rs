@@ -8,6 +8,10 @@
 //! index cannot answer, or whose charges could reach a limit, keep scanning without an index, so
 //! results and limit failures do not change. An index is dropped when a result inside its range
 //! changes.
+//!
+//! SUMIFS, AVERAGEIFS, and their single-criterion forms then add the number cells of their value
+//! range at the matched offsets. Calls matching the same cells of the same value range share that
+//! sum, which is dropped when a result inside the value range changes.
 
 use std::cell::RefMut;
 use std::collections::HashMap;
@@ -19,6 +23,7 @@ use super::super::excel_digits::FifteenDigitBucket;
 use super::super::runtime::{CellId, Rect};
 use super::super::value::{ErrorKind, Value};
 use super::lookup_index::{EqualityKey, LookupIndexCache, lowercase};
+use super::util::ExcelSum;
 use crate::CalculationLimitKind;
 
 /// Ranges with fewer cells than this are scanned; an index would not pay for itself.
@@ -42,7 +47,7 @@ pub(in crate::calculation) struct CriteriaArea {
 }
 
 impl CriteriaArea {
-    fn new(rect: &Rect, rows: u64, width: u64) -> Option<Self> {
+    pub(super) fn new(rect: &Rect, rows: u64, width: u64) -> Option<Self> {
         Some(Self {
             sheet: rect.sheet,
             row: rect.row_start,
@@ -98,26 +103,34 @@ impl CriteriaArea {
     }
 }
 
-/// Criteria indexes built during one calculation, most recently used last.
+/// Criteria indexes built during one calculation, most recently used last, and the group sums of
+/// value ranges.
 #[derive(Debug, Default)]
 pub(in crate::calculation) struct CriteriaIndexCache {
     /// Calls that scanned each range since it was last indexed or changed.
     scans: HashMap<CriteriaArea, u32>,
     indexes: Vec<(CriteriaArea, Arc<CriteriaIndex>)>,
+    /// For each value range, the sum of its cells at each set of matched offsets.
+    sums: HashMap<CriteriaArea, HashMap<Vec<u32>, GroupSum>>,
+    /// Offsets the kept sums hold together.
+    summed_offsets: u64,
 }
 
 impl CriteriaIndexCache {
     pub(in crate::calculation) fn clear(&mut self) {
         self.scans.clear();
         self.indexes.clear();
+        self.sums.clear();
+        self.summed_offsets = 0;
     }
 
     pub(in crate::calculation) fn is_empty(&self) -> bool {
-        self.indexes.is_empty()
+        self.indexes.is_empty() && self.sums.is_empty()
     }
 
-    /// Drops indexes whose range holds `cell`, whose result is about to change.
+    /// Drops indexes and sums whose range holds `cell`, whose result is about to change.
     pub(in crate::calculation) fn invalidate_cell(&mut self, cell: CellId) {
+        self.drop_sums(|area| area.contains(cell));
         let scans = &mut self.scans;
         self.indexes.retain(|(area, _)| {
             let keep = !area.contains(cell);
@@ -128,8 +141,10 @@ impl CriteriaIndexCache {
         });
     }
 
-    /// Drops indexes whose range meets `rect`, whose cells are about to read a different owner.
+    /// Drops indexes and sums whose range meets `rect`, whose cells are about to read a different
+    /// owner.
     pub(in crate::calculation) fn invalidate_rect(&mut self, rect: &Rect) {
+        self.drop_sums(|area| area.intersects(rect));
         let scans = &mut self.scans;
         self.indexes.retain(|(area, _)| {
             let keep = !area.intersects(rect);
@@ -138,6 +153,29 @@ impl CriteriaIndexCache {
             }
             keep
         });
+    }
+
+    fn drop_sums(&mut self, mut stale: impl FnMut(CriteriaArea) -> bool) {
+        let summed_offsets = &mut self.summed_offsets;
+        self.sums.retain(|area, sums| {
+            let keep = !stale(*area);
+            if !keep {
+                *summed_offsets -= sums.keys().map(|offsets| offsets.len() as u64).sum::<u64>();
+            }
+            keep
+        });
+    }
+
+    /// Keeps the sum of `area`'s cells at `offsets`, dropping every kept sum first when they would
+    /// hold more offsets than the indexes may cover.
+    fn insert_sum(&mut self, area: CriteriaArea, offsets: Vec<u32>, sum: GroupSum) {
+        let added = offsets.len() as u64;
+        if self.summed_offsets + added > MAX_INDEXED_CELLS {
+            self.sums.clear();
+            self.summed_offsets = 0;
+        }
+        self.summed_offsets += added;
+        self.sums.entry(area).or_default().insert(offsets, sum);
     }
 
     fn get(&mut self, area: CriteriaArea) -> Option<Arc<CriteriaIndex>> {
@@ -468,6 +506,62 @@ fn criteria_indexes(
         indexes.push(index);
     }
     Some(indexes)
+}
+
+/// The number cells of a value range at matched offsets, added in ascending offset order, and
+/// whether one of those cells holds an error.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct GroupSum {
+    pub(super) total: f64,
+    pub(super) count: u64,
+    pub(super) has_error: bool,
+}
+
+/// The group sum of the cells of `value_range`, `rows` rows of it read, at `offsets`, kept for
+/// later calls matching the same cells.
+pub(super) fn group_sum(
+    engine: &Engine<'_>,
+    value_range: &Rect,
+    rows: u64,
+    offsets: &[u32],
+) -> GroupSum {
+    let area = CriteriaArea::new(value_range, rows, value_range.width());
+    if let Some(area) = area
+        && let Some(sum) = criteria_cache(engine)
+            .sums
+            .get(&area)
+            .and_then(|sums| sums.get(offsets))
+    {
+        return *sum;
+    }
+    let width = value_range.width() as u32;
+    let mut total = ExcelSum::plain();
+    let mut count = 0_u64;
+    let mut has_error = false;
+    for offset in offsets {
+        let cell = (
+            value_range.sheet,
+            value_range.row_start + offset / width,
+            value_range.col_start + offset % width,
+        );
+        match engine.cell_value(cell) {
+            Value::Number(number) => {
+                total.add(number);
+                count += 1;
+            }
+            Value::Error(_) => has_error = true,
+            Value::Blank | Value::Text(_) | Value::Logical(_) => {}
+        }
+    }
+    let sum = GroupSum {
+        total: total.total(),
+        count,
+        has_error,
+    };
+    if let Some(area) = area {
+        criteria_cache(engine).insert_sum(area, offsets.to_vec(), sum);
+    }
+    sum
 }
 
 fn criteria_cache<'engine>(engine: &'engine Engine<'_>) -> RefMut<'engine, CriteriaIndexCache> {

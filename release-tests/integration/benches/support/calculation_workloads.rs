@@ -11,10 +11,20 @@ pub(super) fn run(rows: u32, iterations: u32, workload: &str) {
     let formula = formula_for(workload, rows);
     let mut draft = WorkbookDraft::new();
     let sheet = SheetId::new(1).expect("default sheet");
+    let conditional = CONDITIONAL_WORKLOADS.contains(&workload);
     for row in 1..=rows {
         draft
             .set_cell_value(sheet, address(row, 1), key(workload, shuffled(row, rows)))
             .expect("key cell");
+        if conditional {
+            draft
+                .set_cell_value(
+                    sheet,
+                    address(row, 3),
+                    CellValue::number(f64::from(row)).expect("finite value"),
+                )
+                .expect("value cell");
+        }
         draft
             .set_cell_formula(
                 sheet,
@@ -59,14 +69,24 @@ fn formula_for(workload: &str, rows: u32) -> impl Fn(u32) -> String {
         "xlookup-approximate" => "XLOOKUP(A{row}+0.5,{range},{range},,-1)",
         "xlookup-wildcard" => "XLOOKUP(A{row},{range},{range},,2)",
         "lookup" => "LOOKUP(A{row}+0.5,{range})",
+        "sumifs" => "SUMIFS({values},{range},A{row})",
+        "averageifs" => "AVERAGEIFS({values},{range},A{row})",
+        "countif" => "COUNTIF({range},A{row})",
         _ => panic!("unknown workload {workload}"),
     }
-    .replace("{range}", &range);
+    .replace("{range}", &range)
+    .replace("{values}", &format!("$C$1:$C${rows}"));
     move |row| template.replace("{row}", &row.to_string())
 }
 
+/// Workloads whose keys repeat over [`KEY_COUNT`] values, with a value column beside them.
+const CONDITIONAL_WORKLOADS: [&str; 3] = ["sumifs", "averageifs", "countif"];
+const KEY_COUNT: u32 = 1_000;
+
 fn key(workload: &str, value: u32) -> CellValue {
-    if workload == "xlookup-wildcard" {
+    if CONDITIONAL_WORKLOADS.contains(&workload) {
+        CellValue::number(f64::from(value % KEY_COUNT)).expect("finite key")
+    } else if workload == "xlookup-wildcard" {
         CellValue::Text(format!("key{value}"))
     } else {
         CellValue::number(f64::from(value)).expect("finite key")

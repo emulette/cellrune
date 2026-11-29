@@ -6,7 +6,7 @@ use super::super::runtime::Rect;
 use super::super::scope::ScopeValue;
 use super::super::sheet_span::SheetSpanPolicy;
 use super::super::value::{ErrorKind, Value};
-use super::criteria_index::{IndexedMatches, indexed_matches};
+use super::criteria_index::{IndexedMatches, group_sum, indexed_matches};
 use super::criteria_runtime::{ConditionalScanBound, CriteriaRuntime};
 use super::kernel::AggregateFunction;
 use super::moments::VarianceKind;
@@ -434,7 +434,7 @@ fn scan_conditional_aggregate(
         iter_rows,
         parsed.value_range.width(),
     ) && let Some(value) =
-        indexed_conditional_aggregate(engine, context, parsed, operation, &matches)
+        indexed_conditional_aggregate(engine, context, parsed, iter_rows, operation, &matches)
     {
         return value;
     }
@@ -491,7 +491,7 @@ fn scan_conditional_aggregate(
             }
         }
     }
-    conditional_result(operation, &total, count)
+    conditional_result(operation, total.total(), count)
 }
 
 /// Aggregates the value cells of indexed matches as the scan does, or returns `None` when only the
@@ -501,48 +501,28 @@ fn indexed_conditional_aggregate(
     engine: &Engine<'_>,
     context: EvalContext<'_>,
     parsed: &ConditionalArguments,
+    iter_rows: u64,
     operation: ConditionalAggregate,
     matches: &IndexedMatches,
 ) -> Option<Value> {
-    let range = parsed.value_range;
-    let width = range.width() as u32;
-    let cells = matches
-        .offsets
-        .iter()
-        .map(|offset| {
-            let cell = (
-                range.sheet,
-                range.row_start + offset / width,
-                range.col_start + offset % width,
-            );
-            engine.cell_value(cell)
-        })
-        .collect::<Vec<_>>();
-    if cells.iter().any(|value| matches!(value, Value::Error(_))) {
+    let sum = group_sum(engine, &parsed.value_range, iter_rows, &matches.offsets);
+    if sum.has_error {
         return None;
     }
-    if let Err(kind) = matches.charge(engine, context, cells.len() as u64)? {
+    if let Err(kind) = matches.charge(engine, context, matches.offsets.len() as u64)? {
         return Some(Value::Error(kind));
     }
-    let mut total = ExcelSum::plain();
-    let mut count = 0_u64;
-    for value in cells {
-        if let Value::Number(number) = value {
-            total.add(number);
-            count += 1;
-        }
-    }
-    Some(conditional_result(operation, &total, count))
+    Some(conditional_result(operation, sum.total, sum.count))
 }
 
-fn conditional_result(operation: ConditionalAggregate, total: &ExcelSum, count: u64) -> Value {
+fn conditional_result(operation: ConditionalAggregate, total: f64, count: u64) -> Value {
     match operation {
-        ConditionalAggregate::SumIf | ConditionalAggregate::SumIfs => finite_number(total.total()),
+        ConditionalAggregate::SumIf | ConditionalAggregate::SumIfs => finite_number(total),
         ConditionalAggregate::AverageIf | ConditionalAggregate::AverageIfs if count == 0 => {
             Value::Error(ErrorKind::Div0)
         }
         ConditionalAggregate::AverageIf | ConditionalAggregate::AverageIfs => {
-            finite_number(total.total() / count as f64)
+            finite_number(total / count as f64)
         }
     }
 }
