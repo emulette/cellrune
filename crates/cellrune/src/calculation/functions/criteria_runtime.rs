@@ -120,6 +120,11 @@ impl<'engine, 'workbook, 'scope> CriteriaRuntime<'engine, 'workbook, 'scope> {
         compare(left, right)
     }
 
+    /// Polls cancellation at every few hundredth `index` of a scan.
+    pub(super) fn poll_cancellation_at(&self, index: u64) -> Result<(), ErrorKind> {
+        super::array_common::poll_cancellation_at(self.context, index)
+    }
+
     pub(super) fn charge_work(&mut self, units: u64) -> Result<(), ErrorKind> {
         Self::charge_cumulative(self.engine, self.context, units)
     }

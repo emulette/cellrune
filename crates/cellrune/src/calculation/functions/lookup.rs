@@ -1,3 +1,4 @@
+use super::array_common::poll_cancellation_at;
 use super::kernel::LookupFunction;
 use std::borrow::Cow;
 use std::cmp::Ordering;
@@ -192,13 +193,19 @@ fn lookup(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr]) -> Value
                 Ok(array) => array,
                 Err(kind) => return Value::Error(kind),
             };
-            lookup_vector(engine, &lookup_value, &lookup_array, &result_array)
+            lookup_vector(engine, context, &lookup_value, &lookup_array, &result_array)
         }
-        None => lookup_table(engine, &lookup_value, &lookup_array),
+        None => lookup_table(engine, context, &lookup_value, &lookup_array),
     }
 }
 
-fn lookup_vector(engine: &Engine<'_>, lookup: &Value, keys: &Array, results: &Array) -> Value {
+fn lookup_vector(
+    engine: &Engine<'_>,
+    context: EvalContext<'_>,
+    lookup: &Value,
+    keys: &Array,
+    results: &Array,
+) -> Value {
     let Some(keys) = VectorView::new(keys) else {
         return Value::Error(ErrorKind::NA);
     };
@@ -211,41 +218,48 @@ fn lookup_vector(engine: &Engine<'_>, lookup: &Value, keys: &Array, results: &Ar
     if let Err(kind) = engine.ensure_function_iterations(u64::from(keys.len()) * 2) {
         return Value::Error(kind);
     }
-    let matched = lookup_offset(lookup, keys.len(), |offset| keys.at(offset));
-    matched.map_or(Value::Error(ErrorKind::NA), |offset| {
-        results.at(offset).clone()
-    })
+    match lookup_offset(context, lookup, keys.len(), |offset| keys.at(offset)) {
+        Ok(Some(offset)) => results.at(offset).clone(),
+        Ok(None) => Value::Error(ErrorKind::NA),
+        Err(kind) => Value::Error(kind),
+    }
 }
 
-fn lookup_table(engine: &Engine<'_>, lookup: &Value, table: &Array) -> Value {
+fn lookup_table(
+    engine: &Engine<'_>,
+    context: EvalContext<'_>,
+    lookup: &Value,
+    table: &Array,
+) -> Value {
     let vertical = table.rows >= table.cols;
     let length = if vertical { table.rows } else { table.cols };
     if let Err(kind) = engine.ensure_function_iterations(u64::from(length) * 2) {
         return Value::Error(kind);
     }
-    let matched = lookup_offset(lookup, length, |offset| {
+    let matched = lookup_offset(context, lookup, length, |offset| {
         if vertical {
             table.at(offset, 0)
         } else {
             table.at(0, offset)
         }
     });
-    matched.map_or(Value::Error(ErrorKind::NA), |offset| {
-        if vertical {
-            table.at(offset, table.cols - 1).clone()
-        } else {
-            table.at(table.rows - 1, offset).clone()
-        }
-    })
+    match matched {
+        Ok(Some(offset)) if vertical => table.at(offset, table.cols - 1).clone(),
+        Ok(Some(offset)) => table.at(table.rows - 1, offset).clone(),
+        Ok(None) => Value::Error(ErrorKind::NA),
+        Err(kind) => Value::Error(kind),
+    }
 }
 
 fn lookup_offset<'value>(
+    context: EvalContext<'_>,
     lookup: &Value,
     length: u32,
     mut candidate: impl FnMut(u32) -> &'value Value,
-) -> Option<u32> {
+) -> Result<Option<u32>, ErrorKind> {
     let mut exact = None;
     for offset in 0..length {
+        poll_cancellation_at(context, u64::from(offset))?;
         if matches!(
             candidate(offset),
             value if lookup_candidate_matches_type(lookup, value)
@@ -255,10 +269,11 @@ fn lookup_offset<'value>(
         }
     }
     if exact.is_some() {
-        return exact;
+        return Ok(exact);
     }
     let mut matched = None;
     for offset in 0..length {
+        poll_cancellation_at(context, u64::from(offset))?;
         match candidate(offset) {
             value if !lookup_candidate_matches_type(lookup, value) => continue,
             value => match compare(value, lookup) {
@@ -271,7 +286,7 @@ fn lookup_offset<'value>(
             },
         }
     }
-    matched
+    Ok(matched)
 }
 
 fn lookup_candidate_matches_type(lookup: &Value, candidate: &Value) -> bool {
@@ -694,14 +709,17 @@ fn table_lookup(
                 }
             };
             let found = if approximate {
-                scan_equal_lookup(&lookup, length, |offset| Ok(key(offset))).or_else(|kind| {
-                    match kind {
+                scan_equal_lookup(context, &lookup, length, |offset| Ok(key(offset))).or_else(
+                    |kind| match kind {
                         ErrorKind::NA => {
-                            scan_approximate_lookup(&lookup, length, |offset| Ok(key(offset))).0
+                            scan_approximate_lookup(context, &lookup, length, |offset| {
+                                Ok(key(offset))
+                            })
+                            .0
                         }
                         kind => Err(kind),
-                    }
-                })
+                    },
+                )
             } else {
                 let mut criteria_runtime = CriteriaRuntime::new(engine, context);
                 exact_lookup_pattern(&mut criteria_runtime, &lookup).and_then(|pattern| {
@@ -755,7 +773,7 @@ fn find_lookup_offset(
         Some(found) => return found,
         None => {
             let mut stored = engine.rect_cells(&rect, rect.row_end);
-            let found = scan_equal_lookup(lookup, length as u32, |offset| {
+            let found = scan_equal_lookup(context, lookup, length as u32, |offset| {
                 lookup_axis_value(engine, context, rect, horizontal, offset, &mut stored)
             });
             if let Some(area) = area {
@@ -773,7 +791,7 @@ fn find_lookup_offset(
         return found;
     }
     let mut stored = engine.rect_cells(&rect, rect.row_end);
-    let (candidate, stop) = scan_approximate_lookup(lookup, length as u32, |offset| {
+    let (candidate, stop) = scan_approximate_lookup(context, lookup, length as u32, |offset| {
         lookup_axis_value(engine, context, rect, horizontal, offset, &mut stored)
     });
     if let Some(area) = area
@@ -787,11 +805,13 @@ fn find_lookup_offset(
 
 /// The first value equal to `lookup` among `length` values, passing over errors.
 fn scan_equal_lookup(
+    context: EvalContext<'_>,
     lookup: &Value,
     length: u32,
     mut value_at: impl FnMut(u32) -> Result<Value, ErrorKind>,
 ) -> Result<u32, ErrorKind> {
     for offset in 0..length {
+        poll_cancellation_at(context, u64::from(offset))?;
         let value = value_at(offset)?;
         if !matches!(value, Value::Error(_)) && compare(&value, lookup)? == Ordering::Equal {
             return Ok(offset);
@@ -803,13 +823,16 @@ fn scan_equal_lookup(
 /// The last value below `lookup` before a value above it, passing over errors, as an approximate
 /// `VLOOKUP` finds once no value equals it; also the offset where the scan stopped.
 fn scan_approximate_lookup(
+    context: EvalContext<'_>,
     lookup: &Value,
     length: u32,
     mut value_at: impl FnMut(u32) -> Result<Value, ErrorKind>,
 ) -> (Result<u32, ErrorKind>, Option<u32>) {
     let mut candidate = None;
     for offset in 0..length {
-        let value = match value_at(offset) {
+        let value = match poll_cancellation_at(context, u64::from(offset))
+            .and_then(|()| value_at(offset))
+        {
             Ok(value) => value,
             Err(kind) => return (Err(kind), None),
         };
@@ -884,6 +907,7 @@ fn scan_exact_lookup(
     mut value_at: impl FnMut(u32) -> Result<Value, ErrorKind>,
 ) -> Result<u32, ErrorKind> {
     for offset in 0..length {
+        criteria_runtime.poll_cancellation_at(u64::from(offset))?;
         let value = value_at(offset)?;
         let matched = match (pattern, &value) {
             (_, Value::Error(_)) => false,

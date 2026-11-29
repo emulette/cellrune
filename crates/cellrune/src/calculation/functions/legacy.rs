@@ -957,6 +957,7 @@ fn scan_match(
     if let Some(criterion) = criterion {
         let found = (|| {
             for offset in 0..length {
+                matcher.poll_cancellation_at(offset)?;
                 if matcher.matches(criterion, &value_at(offset)?)? {
                     return Ok(offset as u32);
                 }
@@ -972,7 +973,10 @@ fn scan_match(
     let mut equal = None;
     let mut stop = None;
     for offset in 0..length {
-        let value = match value_at(offset) {
+        let value = match matcher
+            .poll_cancellation_at(offset)
+            .and_then(|()| value_at(offset))
+        {
             Ok(value) => value,
             Err(kind) => {
                 return MatchScan {

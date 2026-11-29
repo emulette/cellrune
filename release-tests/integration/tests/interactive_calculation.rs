@@ -2344,6 +2344,51 @@ fn stale_and_cancelled_jobs_never_replace_current_results() {
 }
 
 #[test]
+fn lookups_over_arrays_stop_soon_after_cancellation() {
+    // Each formula searches a computed array, which reads no cell, once per lookup value; run to
+    // the end they take seconds even in a release build.
+    for text in [
+        "SUM(IFERROR(MATCH(SEQUENCE(30000),SEQUENCE(30000),0),0))",
+        "SUM(IFERROR(MATCH(SEQUENCE(30000)+0.5,SEQUENCE(30000),1),0))",
+        "SUM(IFERROR(LOOKUP(SEQUENCE(30000),SEQUENCE(30000)),0))",
+        "SUM(IFERROR(VLOOKUP(SEQUENCE(30000),SEQUENCE(30000),1,FALSE),0))",
+        "SUM(IFERROR(VLOOKUP(SEQUENCE(30000)+0.5,SEQUENCE(30000),1,TRUE),0))",
+    ] {
+        let mut session = WorkbookCalculationSession::create();
+        session
+            .apply_changes(
+                0,
+                EditBatch::new([WorkbookChange::set_cell_formula(
+                    SheetId::new(1).expect("constant sheet ID"),
+                    address("A1"),
+                    formula(text),
+                )]),
+            )
+            .expect("lookup workbook");
+        let token = CancellationToken::new();
+        let prepared = session
+            .prepare_recalculation(
+                RecalculationMode::Full,
+                CalculationOptions::default(),
+                token.clone(),
+            )
+            .expect("prepared lookup calculation");
+        let canceller = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            token.cancel();
+            std::time::Instant::now()
+        });
+        let error = prepared.run().expect_err("cancelled lookup stops");
+        let after_cancellation = canceller.join().expect("canceller thread").elapsed();
+        assert_eq!(error.code(), SessionErrorCode::Cancelled, "{text}");
+        assert!(
+            after_cancellation < std::time::Duration::from_secs(2),
+            "{text} ran {after_cancellation:?} past cancellation",
+        );
+    }
+}
+
+#[test]
 fn same_revision_older_job_cannot_replace_a_newer_calculation() {
     let mut session = WorkbookCalculationSession::create();
     let sheet_id = SheetId::new(1).expect("constant sheet ID");
