@@ -56,6 +56,28 @@ const CALC_CHAIN: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/calcChain";
 const CALC_CHAIN_STRICT: &str = "http://purl.oclc.org/ooxml/officeDocument/relationships/calcChain";
 
+/// Returns whether the package reader reads relationships of this type, whose targets it
+/// therefore resolves.
+pub(super) fn is_read(value: &str) -> bool {
+    is_office_document(value)
+        || is_worksheet(value)
+        || is_non_worksheet_sheet(value)
+        || is_styles(value)
+        || is_shared_strings(value)
+        || is_sheet_metadata(value)
+        || is_external_link(value)
+        || is_table(value)
+        || is_pivot_table(value)
+        || is_pivot_cache_definition(value)
+        || is_slicer_or_timeline_cache(value)
+        || is_hyperlink(value)
+        || is_comments(value)
+        || is_threaded_comments(value)
+        || is_person(value)
+        || is_vba_project(value)
+        || is_calc_chain(value)
+}
+
 pub(super) fn is_office_document(value: &str) -> bool {
     matches!(value, OFFICE_DOCUMENT | OFFICE_DOCUMENT_STRICT)
 }

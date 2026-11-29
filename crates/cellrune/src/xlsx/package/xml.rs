@@ -400,7 +400,13 @@ fn parse_content_type_element(
         ELEMENT_OVERRIDE => {
             let part_name = required_attribute(&mut attributes, "PartName", source)?;
             let content_type = required_attribute(&mut attributes, "ContentType", source)?;
-            let part = PartPath::from_content_type_override(&part_name)?;
+            let part = match PartPath::from_content_type_override(&part_name) {
+                Ok(part) => part,
+                // A name that is no part name matches no part the reader reads, only an entry it
+                // skips.
+                Err(error) if error.code() == XlsxErrorCode::InvalidPartName => return Ok(()),
+                Err(error) => return Err(error),
+            };
             if overrides.insert(part, content_type).is_some() {
                 return Err(xml_error(source, XlsxErrorCode::InvalidContentTypes)
                     .with_detail(detail::DUPLICATE_OVERRIDE_PART));
@@ -419,17 +425,26 @@ fn insert_relationship(
 ) -> Result<(), XlsxReadError> {
     let id = required_attribute(&mut attributes, "Id", relationship_part)?;
     let kind = required_attribute(&mut attributes, "Type", relationship_part)?;
-    let raw_target = required_attribute(&mut attributes, "Target", relationship_part)?;
+    // The reader never follows a relationship of a type it does not read, so a target it could not
+    // follow leaves the relationship out instead of failing the read.
+    let read = super::relationship_type::is_read(&kind);
+    let raw_target = match required_attribute(&mut attributes, "Target", relationship_part) {
+        Ok(target) => target,
+        Err(_) if !read => return Ok(()),
+        Err(error) => return Err(error),
+    };
     let target_mode = attributes.remove("TargetMode" as &str);
     let target = match target_mode.as_deref() {
-        None | Some("Internal") => RelationshipTarget::Internal(
-            PartPath::resolve_relationship(source_part, &raw_target).map_err(|error| {
-                XlsxReadError::new(XlsxErrorCode::InvalidRelationshipTarget)
+        None | Some("Internal") => match PartPath::resolve_relationship(source_part, &raw_target) {
+            Ok(part) => RelationshipTarget::Internal(part),
+            Err(_) if !read => return Ok(()),
+            Err(error) => {
+                return Err(XlsxReadError::new(XlsxErrorCode::InvalidRelationshipTarget)
                     .with_detail(raw_target.to_string())
                     .at_source(relationship_part.source_id())
-                    .with_cause(error)
-            })?,
-        ),
+                    .with_cause(error));
+            }
+        },
         Some(mode) if mode.eq_ignore_ascii_case("External") => {
             RelationshipTarget::External(raw_target)
         }

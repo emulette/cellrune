@@ -21,6 +21,19 @@ impl PartPath {
         normalize(value, &[], false, XlsxErrorCode::InvalidPartName)
     }
 
+    /// Returns the part an archive entry name names, or `None` for a name that is no part name.
+    /// No relationship can reach such an entry, so the reader skips it and a write copies it as
+    /// it is.
+    pub(in crate::xlsx) fn of_archive_entry(value: &[u8]) -> Option<Self> {
+        Self::from_archive_name(value).ok()
+    }
+
+    /// Returns the source identifier that reports about an entry whose non-empty name is no part
+    /// name.
+    pub(in crate::xlsx) fn entry_source_id(value: &[u8]) -> SourceId {
+        SourceId::new(String::from_utf8_lossy(value)).expect("an entry name is not empty")
+    }
+
     pub(in crate::xlsx) fn from_content_type_override(value: &str) -> Result<Self, XlsxReadError> {
         if !value.starts_with('/') {
             return Err(XlsxReadError::new(XlsxErrorCode::InvalidContentTypes)

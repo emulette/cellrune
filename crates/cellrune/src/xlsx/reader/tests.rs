@@ -925,6 +925,97 @@ fn empty_literal_values_read_as_cells_without_a_value() {
     );
 }
 
+/// The two-sheet workbook with `content_types` and `relationships` in place of its content types
+/// and workbook relationships and the `extra` entries after its parts.
+fn archive_with_extra_entries(
+    content_types: &str,
+    relationships: &str,
+    extra: &[(&str, &[u8])],
+) -> Vec<u8> {
+    let mut output = Cursor::new(Vec::new());
+    {
+        let mut writer = ZipWriter::new(&mut output);
+        let options = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+        let parts: [(&str, &[u8]); 8] = [
+            ("[Content_Types].xml", content_types.as_bytes()),
+            ("_rels/.rels", ROOT_RELATIONSHIPS.as_bytes()),
+            ("xl/workbook.xml", WORKBOOK.as_bytes()),
+            ("xl/_rels/workbook.xml.rels", relationships.as_bytes()),
+            ("xl/styles.xml", STYLES.as_bytes()),
+            ("xl/sharedStrings.xml", SHARED_STRINGS.as_bytes()),
+            ("xl/worksheets/sheet1.xml", SHEET_ONE.as_bytes()),
+            ("xl/worksheets/sheet2.xml", SHEET_TWO.as_bytes()),
+        ];
+        for (name, contents) in parts.iter().chain(extra) {
+            writer.start_file(*name, options).expect("start entry");
+            writer.write_all(contents).expect("write entry");
+        }
+        writer.finish().expect("finish archive");
+    }
+    output.into_inner()
+}
+
+#[test]
+fn entries_and_relationships_the_reader_does_not_follow_do_not_fail_the_read() {
+    let relationships = WORKBOOK_RELATIONSHIPS.replace(
+        "</Relationships>",
+        r#"  <Relationship Id="rId9" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme" Target="theme/theme1.xml#part"/>
+  <Relationship Id="rId10" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/customXml" Target="../customXml/item:1.xml"/>
+  <Relationship Id="rId11" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/customXml" Target="../customXml/item%zz.xml"/>
+  <Relationship Id="rId12" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/oleObject" Target="" TargetMode="External"/>
+</Relationships>"#,
+    );
+    let extra: [(&str, &[u8]); 4] = [
+        ("docProps/odd:name.xml", b"colon"),
+        ("misc/query?.bin", b"question"),
+        ("misc/fragment#.bin", b"hash"),
+        ("misc/bad%zz.bin", b"escape"),
+    ];
+    let content_types = CONTENT_TYPES.replace(
+        "</Types>",
+        r#"  <Override PartName="/docProps/odd:name.xml" ContentType="application/xml"/>
+</Types>"#,
+    );
+    let archive = archive_with_extra_entries(&content_types, &relationships, &extra);
+    read_xlsx(Cursor::new(archive.clone()), ReadOptions::default()).expect("snapshot read");
+    let document =
+        open_xlsx_document_bytes(&archive, OpenOptions::default()).expect("document read");
+
+    let mut draft = WorkbookDraft::from_document(&document);
+    draft
+        .set_cell_value(
+            SheetId::new(2).expect("second sheet"),
+            address("C3"),
+            CellValue::Number(crate::FiniteNumber::new(7.0).expect("finite")),
+        )
+        .expect("cell edit");
+    let edits = crate::write_xlsx_draft_edits_bytes(&draft, crate::WriteOptions::default())
+        .expect("minimal write");
+    let mut output = ZipArchive::new(Cursor::new(edits.bytes())).expect("output archive");
+    for (name, contents) in extra {
+        let mut entry = output.by_name(name).expect("kept entry");
+        let mut bytes = Vec::new();
+        entry.read_to_end(&mut bytes).expect("entry bytes");
+        assert_eq!(bytes, contents, "{name}");
+    }
+    assert_eq!(
+        archive_text(&archive, "xl/_rels/workbook.xml.rels"),
+        archive_text(edits.bytes(), "xl/_rels/workbook.xml.rels"),
+    );
+
+    // A relationship the reader follows keeps its target rules.
+    let broken = WORKBOOK_RELATIONSHIPS.replace(
+        r#"Target="worksheets/sheet2.xml""#,
+        r#"Target="worksheets/sheet2.xml#part""#,
+    );
+    let error = read_xlsx(
+        Cursor::new(archive_with_extra_entries(CONTENT_TYPES, &broken, &[])),
+        ReadOptions::default(),
+    )
+    .expect_err("a worksheet target with a fragment");
+    assert_eq!(error.code(), XlsxErrorCode::InvalidRelationshipTarget);
+}
+
 #[test]
 fn duplicate_self_closing_sheet_data_is_rejected() {
     for worksheet in [

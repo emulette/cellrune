@@ -550,9 +550,12 @@ fn index_archive<R: Read + Seek>(
         let file = archive.by_index(index).map_err(zip_error)?;
         let raw_name = file.name_raw();
         let normalized_name = raw_name.strip_suffix(b"/").unwrap_or(raw_name);
-        let part = match normalized_name {
+        let entry = match normalized_name {
             [] => None,
-            name => Some(PartPath::from_archive_name(name)?),
+            name => Some(match PartPath::of_archive_entry(name) {
+                Some(part) => (part.source_id(), Some(part)),
+                None => (PartPath::entry_source_id(name), None),
+            }),
         };
         // The ZIP reader does not check that compressed data lies inside the archive, and before
         // zip 9.1 its overlap check adds each compressed size to the entry's data offset unchecked.
@@ -563,21 +566,19 @@ fn index_archive<R: Read + Seek>(
         if compressed > archive_bytes {
             let error = XlsxReadError::new(XlsxErrorCode::InvalidZip)
                 .with_detail(detail::COMPRESSED_SIZE_EXCEEDS_ARCHIVE);
-            return Err(match part {
-                Some(part) => error.at_source(part.source_id()),
+            return Err(match &entry {
+                Some((source, _)) => error.at_source(source.clone()),
                 None => error,
             });
         }
-        let Some(part) = part else {
+        let Some((source, part)) = entry else {
             continue;
         };
         if file.is_dir() {
             continue;
         }
         if file.encrypted() {
-            return Err(
-                XlsxReadError::new(XlsxErrorCode::EncryptedEntry).at_source(part.source_id())
-            );
+            return Err(XlsxReadError::new(XlsxErrorCode::EncryptedEntry).at_source(source));
         }
         if !matches!(
             file.compression(),
@@ -585,7 +586,7 @@ fn index_archive<R: Read + Seek>(
         ) {
             return Err(XlsxReadError::new(XlsxErrorCode::UnsupportedCompression)
                 .with_detail(format!("{:?}", file.compression()))
-                .at_source(part.source_id()));
+                .at_source(source));
         }
 
         let uncompressed = file.size();
@@ -593,7 +594,7 @@ fn index_archive<R: Read + Seek>(
             return Err(XlsxReadError::new(XlsxErrorCode::EntryTooLarge)
                 .with_detail(uncompressed.to_string())
                 .with_observed(uncompressed)
-                .at_source(part.source_id()));
+                .at_source(source));
         }
         total_uncompressed += u128::from(uncompressed);
         if total_uncompressed > u128::from(limits.max_total_uncompressed_bytes()) {
@@ -601,8 +602,8 @@ fn index_archive<R: Read + Seek>(
                 .with_observed(u64::try_from(total_uncompressed).unwrap_or(u64::MAX)));
         }
         if compression_ratio_exceeded(uncompressed, compressed, limits.max_compression_ratio()) {
-            let error = XlsxReadError::new(XlsxErrorCode::CompressionRatioExceeded)
-                .at_source(part.source_id());
+            let error =
+                XlsxReadError::new(XlsxErrorCode::CompressionRatioExceeded).at_source(source);
             return Err(match compressed {
                 0 => error,
                 _ => error.with_observed(uncompressed.div_ceil(compressed)),
@@ -610,7 +611,9 @@ fn index_archive<R: Read + Seek>(
         }
         drop(file);
 
-        if entries.insert(part.clone(), index).is_some() {
+        if let Some(part) = part
+            && entries.insert(part.clone(), index).is_some()
+        {
             return Err(
                 XlsxReadError::new(XlsxErrorCode::DuplicatePart).at_source(part.source_id())
             );

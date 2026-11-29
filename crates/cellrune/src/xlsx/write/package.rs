@@ -87,8 +87,9 @@ impl PreservedPackage {
         let mut parts = BTreeMap::new();
         for index in 0..archive.len() {
             let file = archive.by_index_raw(index).map_err(zip_read_error)?;
-            if !file.is_dir() {
-                let part = PartPath::from_archive_name(file.name_raw()).map_err(read_plan_error)?;
+            if !file.is_dir()
+                && let Some(part) = PartPath::of_archive_entry(file.name_raw())
+            {
                 let previous = parts.insert(part, index);
                 debug_assert!(previous.is_none());
             }
@@ -230,10 +231,12 @@ impl PackageWritePlan {
                 .name_raw()
                 .strip_suffix(b"/")
                 .unwrap_or(file.name_raw());
-            let normalized =
-                PartPath::from_archive_name(normalized_name).map_err(read_plan_error)?;
-            let source_id = normalized.source_id();
-            let part = (!file.is_dir()).then_some(normalized);
+            let normalized = PartPath::of_archive_entry(normalized_name);
+            let source_id = normalized.as_ref().map_or_else(
+                || PartPath::entry_source_id(normalized_name),
+                PartPath::source_id,
+            );
+            let part = normalized.filter(|_| !file.is_dir());
             operations.push(PackageWriteOperation::CopyOriginal {
                 source_index,
                 source: source_id,
@@ -286,17 +289,19 @@ impl PackageWritePlan {
                 .name_raw()
                 .strip_suffix(b"/")
                 .unwrap_or(file.name_raw());
-            let normalized =
-                PartPath::from_archive_name(normalized_name).map_err(read_plan_error)?;
-            let source_id = normalized.source_id();
-            if !file.is_dir() {
-                existing_parts.insert(normalized.clone());
+            let normalized = PartPath::of_archive_entry(normalized_name);
+            let source_id = normalized.as_ref().map_or_else(
+                || PartPath::entry_source_id(normalized_name),
+                PartPath::source_id,
+            );
+            let part = normalized.filter(|_| !file.is_dir());
+            if let Some(part) = &part {
+                existing_parts.insert(part.clone());
+                if removals.contains(part) {
+                    removed.insert(part.clone());
+                    continue;
+                }
             }
-            if !file.is_dir() && removals.contains(&normalized) {
-                removed.insert(normalized);
-                continue;
-            }
-            let part = (!file.is_dir()).then_some(normalized);
             if let Some((part, bytes)) = part
                 .as_ref()
                 .and_then(|part| replacements.remove_entry(part))
@@ -517,10 +522,6 @@ fn enforce_size_limit(name: &'static str, actual: u64, maximum: u64) -> Result<(
 fn resource_limit_error(name: &'static str, actual: u128, maximum: u128) -> XlsxWriteError {
     XlsxWriteError::new(XlsxWriteErrorCode::ResourceLimitExceeded)
         .with_detail(format!("{name}: {actual} > {maximum}"))
-}
-
-fn read_plan_error(error: crate::XlsxReadError) -> XlsxWriteError {
-    XlsxWriteError::new(XlsxWriteErrorCode::InvalidPackagePlan).with_cause(error)
 }
 
 fn zip_read_error(error: zip::result::ZipError) -> XlsxWriteError {
