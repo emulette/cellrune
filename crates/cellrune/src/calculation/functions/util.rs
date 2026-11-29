@@ -393,6 +393,17 @@ impl ArgumentCells {
         }
     }
 
+    /// Whether the argument references every row or every column of a sheet.
+    pub(super) fn spans_whole_line(&self) -> bool {
+        match self {
+            Self::Reference(rects) => rects.iter().any(|rect| {
+                (rect.row_start == 1 && rect.row_end == super::super::EXCEL_MAX_ROWS)
+                    || (rect.col_start == 1 && rect.col_end == super::super::EXCEL_MAX_COLUMNS)
+            }),
+            Self::Values(_) => false,
+        }
+    }
+
     /// The number of values, at least one; `get` reads positions below it.
     pub(super) fn len(&self) -> u64 {
         match self {

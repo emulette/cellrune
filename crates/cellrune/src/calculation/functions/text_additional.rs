@@ -251,16 +251,22 @@ fn text_boundary(
         Ok(text) => text,
         Err(kind) => return Value::Error(kind),
     };
-    // Several delimiters match whichever occurs first, a rule this kernel does not implement.
-    let delimiter = match ArgumentCells::read(engine, context, &args[1]) {
-        Ok(cells) if cells.len() == 1 => match cells
-            .get(engine, context, 0)
-            .and_then(|value| to_text(&value))
-        {
-            Ok(delimiter) => delimiter,
-            Err(kind) => return Value::Error(kind),
-        },
-        Ok(_) => return Value::Error(ErrorKind::Unsupported),
+    let delimiters = match ArgumentCells::read(engine, context, &args[1]).and_then(|cells| {
+        // Excel takes different delimiters from a whole row or column in TEXTBEFORE and TEXTAFTER
+        // (Mac Excel 16.115.2), which the measured cases do not explain.
+        if cells.len() > 1 && cells.spans_whole_line() {
+            return Err(ErrorKind::Unsupported);
+        }
+        (0..cells.len())
+            .map(|index| {
+                cells
+                    .get(engine, context, index)
+                    .and_then(|value| to_text(&value))
+            })
+            .collect::<Result<std::collections::BTreeSet<_>, _>>()
+            .map(|unique| unique.into_iter().collect::<Vec<_>>())
+    }) {
+        Ok(delimiters) => delimiters,
         Err(kind) => return Value::Error(kind),
     };
     let instance = match args.get(2) {
@@ -287,7 +293,29 @@ fn text_boundary(
         },
         None => false,
     };
-    match find_text_boundary(&text, &delimiter, instance, case_insensitive, match_end) {
+    let boundary = match delimiters.as_slice() {
+        [delimiter] => Ok(find_text_boundary(
+            &text,
+            delimiter,
+            instance,
+            case_insensitive,
+            match_end,
+        )),
+        _ => find_boundary_of_delimiters(
+            engine,
+            context,
+            &text,
+            &delimiters,
+            instance,
+            case_insensitive,
+            match_end,
+        ),
+    };
+    let boundary = match boundary {
+        Ok(boundary) => boundary,
+        Err(kind) => return Value::Error(kind),
+    };
+    match boundary {
         Some((start, end)) => {
             let result = if after {
                 text.get(end..)
@@ -334,6 +362,93 @@ fn find_text_boundary(
             .checked_sub(usize::try_from(instance.unsigned_abs()).ok()?)?
     };
     matches.get(index).copied()
+}
+
+/// Finds the `instance`th match of any of several delimiters, as Excel's TEXTBEFORE and TEXTAFTER
+/// do (Mac Excel 16.115.2). Forward, the first delimiter to occur matches, the longest of those
+/// starting there, and the next search starts where it ends. Backward, the search steps left from
+/// the end and takes each start where some delimiter ends no later than the previous match
+/// starts, reporting the longest delimiter starting there. An empty delimiter matches at every
+/// position.
+fn find_boundary_of_delimiters(
+    engine: &Engine<'_>,
+    context: EvalContext<'_>,
+    text: &str,
+    delimiters: &[String],
+    instance: i64,
+    case_insensitive: bool,
+    match_end: bool,
+) -> Result<Option<(usize, usize)>, ErrorKind> {
+    let boundaries = text
+        .char_indices()
+        .map(|(index, _)| index)
+        .chain(std::iter::once(text.len()))
+        .collect::<Vec<_>>();
+    let folded = delimiters
+        .iter()
+        .map(|delimiter| {
+            let folded = if case_insensitive {
+                delimiter.to_lowercase()
+            } else {
+                delimiter.clone()
+            };
+            (delimiter.chars().count(), folded)
+        })
+        .collect::<Vec<_>>();
+    // The ends, in characters, of the delimiters that match at boundary `index`.
+    let ends_at = |index: usize| -> Result<Vec<usize>, ErrorKind> {
+        engine.charge_function_iterations(context, delimiters.len() as u64)?;
+        let mut ends = Vec::new();
+        for (characters, delimiter) in &folded {
+            let Some(&end) = boundaries.get(index + characters) else {
+                continue;
+            };
+            let candidate = &text[boundaries[index]..end];
+            let matched = if case_insensitive {
+                candidate.to_lowercase() == *delimiter
+            } else {
+                candidate == delimiter
+            };
+            if matched {
+                ends.push(index + characters);
+            }
+        }
+        Ok(ends)
+    };
+    let wanted = usize::try_from(instance.unsigned_abs()).map_err(|_| ErrorKind::Value)?;
+    let mut found = 0_usize;
+    if instance > 0 {
+        let mut index = 0;
+        while index < boundaries.len() {
+            let ends = ends_at(index)?;
+            let Some(&end) = ends.iter().max() else {
+                index += 1;
+                continue;
+            };
+            found += 1;
+            if found == wanted {
+                return Ok(Some((boundaries[index], boundaries[end])));
+            }
+            index = if end == index { index + 1 } else { end };
+        }
+        return Ok((match_end && found + 1 == wanted).then_some((text.len(), text.len())));
+    }
+    let mut limit = boundaries.len() - 1;
+    for index in (0..boundaries.len()).rev() {
+        let ends = ends_at(index)?;
+        let (Some(&shortest), Some(&longest)) = (ends.iter().min(), ends.iter().max()) else {
+            continue;
+        };
+        if shortest > limit {
+            continue;
+        }
+        found += 1;
+        if found == wanted {
+            return Ok(Some((boundaries[index], boundaries[longest])));
+        }
+        limit = index;
+    }
+    Ok((match_end && found + 1 == wanted).then_some((0, 0)))
 }
 
 fn text_matches(text: &str, delimiter: &str, case_insensitive: bool) -> Vec<(usize, usize)> {

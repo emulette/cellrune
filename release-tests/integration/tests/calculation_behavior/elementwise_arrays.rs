@@ -427,7 +427,6 @@ fn functions_without_established_array_rules_fail_explicitly_on_array_values() {
         (Entry::Dynamic, "COUNTIF(INDEX(A1:A2,{1,2}),1)"),
         (Entry::Dynamic, "SUM(A1:INDEX(A1:A2,{1,2}))"),
         // Several delimiters match whichever occurs first.
-        (Entry::Dynamic, "TEXTBEFORE(\"a-b+c\",{\"-\",\"+\"})"),
     ] {
         assert_eq!(
             results(entry, formula, &cells),

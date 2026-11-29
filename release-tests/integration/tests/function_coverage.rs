@@ -1496,3 +1496,50 @@ fn vlookup_and_hlookup_tell_an_index_below_one_from_one_past_the_table() {
         assert_expected(&calculation, offset as u32 + 1, case);
     }
 }
+
+#[test]
+fn textbefore_and_textafter_cut_at_the_first_of_several_delimiters() {
+    // Mac Excel 16.115.2. Forward, the first delimiter to occur cuts, the longest of those starting
+    // there, and the next search starts after it. Backward, the search steps left from the end
+    // and takes a start where a delimiter ends before the previous match, reporting the longest
+    // one starting there.
+    let cases = [
+        text("TEXTBEFORE(\"a-b_c\",{\"_\",\"-\"})", "a"),
+        text("TEXTAFTER(\"a-b_c\",{\"_\",\"-\"})", "b_c"),
+        text("TEXTBEFORE(\"a--b\",{\"-\",\"--\"})", "a"),
+        text("TEXTBEFORE(\"a--b\",{\"--\",\"-\"})", "a"),
+        text("TEXTAFTER(\"a--b\",{\"-\",\"--\"})", "b"),
+        text("TEXTAFTER(\"a--b\",{\"--\",\"-\"})", "b"),
+        text("TEXTBEFORE(\"a-b_c-d\",{\"_\",\"-\"},2)", "a-b"),
+        text("TEXTAFTER(\"a-b_c-d\",{\"_\",\"-\"},-1)", "d"),
+        text("TEXTBEFORE(\"aXbxc\",{\"x\",\"y\"},1,1)", "a"),
+        error(
+            "TEXTBEFORE(\"abc\",{\"x\",\"y\"})",
+            ExcelError::NotAvailable,
+        ),
+        text("TEXTBEFORE(\"a--b\",{\"-\",\"--\"},-1)", "a-"),
+        text("TEXTAFTER(\"a--b\",{\"-\",\"--\"},-1)", "b"),
+        text("TEXTBEFORE(\"a---b\",{\"-\",\"--\"},-1)", "a--"),
+        text("TEXTAFTER(\"a---b\",{\"-\",\"--\"},-1)", "b"),
+        text("TEXTBEFORE(\"a---b\",{\"-\",\"--\"},-2)", "a-"),
+        text("TEXTAFTER(\"a---b\",{\"-\",\"--\"},-2)", "b"),
+        text("TEXTBEFORE(\"a---b\",{\"-\",\"--\"},1)", "a"),
+        text("TEXTBEFORE(\"a---b\",{\"-\",\"--\"},2)", "a--"),
+        text("TEXTAFTER(\"a---b\",{\"-\",\"--\"},2)", "b"),
+        text("TEXTBEFORE(\"x-yz-y\",{\"-y\",\"z-\"},-1)", "x-yz"),
+        text("TEXTAFTER(\"x-yz-y\",{\"-y\",\"z-\"},-1)", ""),
+        text("TEXTBEFORE(\"x-yz-y\",{\"-y\",\"z-\"},2)", "x-y"),
+        text("TEXTBEFORE(\"abc\",{\"x\",\"\"})", ""),
+        text("TEXTAFTER(\"abc\",{\"x\",\"\"})", "abc"),
+        text("TEXTBEFORE(\"abc\",{\"x\",\"\"},-1)", "abc"),
+        text("TEXTBEFORE(\"a,b\",{\"x\",\"y\"},1,0,1)", "a,b"),
+        text("TEXTAFTER(\"a,b\",{\"x\",\"y\"},-1,0,1)", "a,b"),
+        text("TEXTBEFORE(\"a-b\",{\"-\";\"b\"})", "a"),
+        text("TEXTBEFORE(\"a-b\",{\"-\",1})", "a"),
+    ];
+    let workbook = workbook_with_formula_cases(&cases);
+    let calculation = calculate_workbook(&workbook, CalculationOptions::default());
+    for (offset, case) in cases.iter().enumerate() {
+        assert_expected(&calculation, offset as u32 + 1, case);
+    }
+}
