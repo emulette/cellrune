@@ -238,9 +238,10 @@ impl<'a> Iterator for CellsIn<'a> {
 
     fn next(&mut self) -> Option<Self::Item> {
         loop {
-            let (_, cell) = self.cursor.next()?;
-            let row = cell.address().row().get();
-            let column = cell.address().column().get();
+            let (key, cell) = self.cursor.next()?;
+            // The key holds the address, so a cell outside the rectangle is stepped over without
+            // reading it.
+            let (row, column) = CellStore::key_address(key);
             if row > self.row_end {
                 self.row_end = 0;
                 return None;
@@ -319,6 +320,12 @@ impl CellStore {
 
     fn row_key(row: u32, column: u32) -> u128 {
         u128::from(row - 1) * u128::from(crate::EXCEL_MAX_COLUMNS) + u128::from(column - 1)
+    }
+
+    /// The row and column [`Self::row_key`] encodes in `key`.
+    fn key_address(key: u128) -> (u32, u32) {
+        let columns = u128::from(crate::EXCEL_MAX_COLUMNS);
+        ((key / columns) as u32 + 1, (key % columns) as u32 + 1)
     }
 
     fn values(&self) -> CellStoreValues<'_> {

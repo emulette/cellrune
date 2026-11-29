@@ -16,6 +16,17 @@ pub(super) fn run(rows: u32, iterations: u32, workload: &str) {
         draft
             .set_cell_value(sheet, address(row, 1), key(workload, shuffled(row, rows)))
             .expect("key cell");
+        if workload == "sum-running-wide" {
+            for column in WIDE_COLUMNS {
+                draft
+                    .set_cell_value(
+                        sheet,
+                        address(row, column),
+                        CellValue::number(f64::from(column)).expect("finite value"),
+                    )
+                    .expect("wide cell");
+            }
+        }
         if conditional {
             draft
                 .set_cell_value(
@@ -74,6 +85,7 @@ fn formula_for(workload: &str, rows: u32) -> impl Fn(u32) -> String {
         "countif" => "COUNTIF({range},A{row})",
         "countif-at-least" => "COUNTIF({range},\">=\"&A{row})",
         "sum-running" => "SUM($A$1:A{row})",
+        "sum-running-wide" => "SUM($A$1:A{row})",
         "average-running" => "AVERAGE($A$1:A{row})",
         "count-running" => "COUNT($A$1:A{row})",
         _ => panic!("unknown workload {workload}"),
@@ -82,6 +94,10 @@ fn formula_for(workload: &str, rows: u32) -> impl Fn(u32) -> String {
     .replace("{values}", &format!("$C$1:$C${rows}"));
     move |row| template.replace("{row}", &row.to_string())
 }
+
+/// The columns beside the keys that the wide workload fills, so a walk down the key column steps
+/// over 22 stored cells in each row.
+const WIDE_COLUMNS: std::ops::RangeInclusive<u32> = 4..=25;
 
 /// Workloads whose keys repeat over [`KEY_COUNT`] values, with a value column beside them.
 const CONDITIONAL_WORKLOADS: [&str; 3] = ["sumifs", "averageifs", "countif"];

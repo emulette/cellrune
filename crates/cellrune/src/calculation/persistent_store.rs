@@ -199,6 +199,14 @@ impl<'a, V> RadixDfs<'a, V> {
             frames: Vec::with_capacity(KEY_BYTES + 1),
             reverse: false,
         };
+        walk.restart_at(root, key);
+        walk
+    }
+
+    /// Restarts this forward walk at the keys from `key` on, reusing its frames.
+    fn restart_at(&mut self, root: &'a RadixNode<V>, key: u128) {
+        let walk = self;
+        walk.frames.clear();
         let mut node = root;
         loop {
             match &node.kind {
@@ -207,7 +215,7 @@ impl<'a, V> RadixDfs<'a, V> {
                         node,
                         next_item: entries.partition_point(|entry| entry.key < key),
                     });
-                    return walk;
+                    return;
                 }
                 RadixNodeKind::Branch { depth, children } => {
                     // Every key under a branch shares the bytes before its depth.
@@ -235,7 +243,7 @@ impl<'a, V> RadixDfs<'a, V> {
                         }
                     };
                     walk.frames.push(RadixFrame { node, next_item });
-                    return walk;
+                    return;
                 }
             }
         }
@@ -251,7 +259,7 @@ pub(crate) struct PersistentRadixCursor<'a, V> {
 impl<'a, V> PersistentRadixCursor<'a, V> {
     /// Moves to the first entry whose key is at least `key`.
     pub(crate) fn seek(&mut self, key: u128) {
-        self.walk = RadixDfs::from_key(self.root, key);
+        self.walk.restart_at(self.root, key);
     }
 }
 
