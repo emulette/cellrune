@@ -224,13 +224,13 @@ impl<'a> Frame<'a> {
                 );
             }
             Expr::Name(name) => {
-                if self.scope.lookup(name).is_none() {
+                if self.scope.position(name).is_none() {
                     return self.resolve(engine, name);
                 }
             }
             Expr::BuiltinCallable(callable) => {
                 let name = callable.canonical_name();
-                if self.scope.lookup(name).is_none() {
+                if self.scope.position(name).is_none() {
                     if let Some(named) = self.resolve(engine, name) {
                         return Some(named);
                     }

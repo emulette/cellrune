@@ -2230,6 +2230,62 @@ fn let_reference_bindings_inherit_the_consuming_three_d_policy() {
 }
 
 #[test]
+fn let_binding_values_are_inspected_in_the_scope_before_them() {
+    // Each binding uses the one before it twice, which inspected the earlier ones again at
+    // every use and doubled the work per binding.
+    let chain = format!(
+        "LET(b_0,1,{}b_24)",
+        (1..=24)
+            .map(|index| format!("b_{index},b_{0}+b_{0},", index - 1))
+            .collect::<String>()
+    );
+    let workbook = three_sheet_workbook(
+        &[
+            (1, 1, "LET(a,1,LET(a,a*2,a))"),
+            (1, 2, "LET(x,x,x)"),
+            (1, 3, "LET(a,a+1,a)"),
+            (
+                1,
+                4,
+                "LET(data,Sheet1:Sheet3!Z1,SUM(data)+COUNTBLANK(data))",
+            ),
+            (1, 5, chain.as_str()),
+        ],
+        &[],
+    );
+    let report = scan_formula_capabilities(&workbook);
+    for column in [1, 5] {
+        assert!(
+            matches!(
+                report
+                    .entries()
+                    .iter()
+                    .find(|entry| entry.cell() == cell_id(column))
+                    .expect("LET capability entry")
+                    .capability(),
+                FormulaCapability::Supported
+            ),
+            "column {column}",
+        );
+    }
+    assert_capability_issue(&report, 2, CalculationIssueCode::UnsupportedName, Some("x"));
+    assert_capability_issue(&report, 3, CalculationIssueCode::UnsupportedName, Some("a"));
+    assert_capability_issue(
+        &report,
+        4,
+        CalculationIssueCode::UnsupportedSheetRange,
+        Some("Sheet1:Sheet3"),
+    );
+
+    let calculation = calculate_workbook(&workbook, CalculationOptions::default());
+    assert_number(&calculation, 1, 2.0, 0.0);
+    assert_issue(&calculation, 2, CalculationIssueCode::UnsupportedName);
+    assert_issue(&calculation, 3, CalculationIssueCode::UnsupportedName);
+    assert_issue(&calculation, 4, CalculationIssueCode::UnsupportedSheetRange);
+    assert_number(&calculation, 5, 16_777_216.0, 0.0);
+}
+
+#[test]
 fn function_catalog_and_scanner_share_the_explicit_three_d_policy() {
     let catalog = supported_function_catalog();
     let mut first = Sheet::new(

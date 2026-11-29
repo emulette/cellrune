@@ -910,14 +910,14 @@ fn expr_volatility(
             exprs_volatility(engine, sheet, rows.iter().flatten(), names, local_scope)
         }
         Expr::Name(name) => {
-            if local_scope.lookup(name).is_some() {
+            if local_scope.position(name).is_some() {
                 return VolatileInputs::default();
             }
             name_volatility(engine, sheet, name, names)
         }
         Expr::BuiltinCallable(callable) => {
             let name = callable.canonical_name();
-            if local_scope.lookup(name).is_some() {
+            if local_scope.position(name).is_some() {
                 return VolatileInputs::default();
             }
             name_volatility(engine, sheet, name, names)
@@ -957,6 +957,9 @@ fn name_volatility(
 
 #[derive(Clone)]
 struct CapabilityBinding {
+    /// Distinguishes this binding from every other one the scope pushed, so that the inspections
+    /// of its value outlive the binding's place in `entries`.
+    id: u64,
     name: String,
     expression: Option<Expr>,
     callable_shadow: CallableShadow,
@@ -965,6 +968,9 @@ struct CapabilityBinding {
 #[derive(Default)]
 struct CapabilityScope {
     entries: Vec<CapabilityBinding>,
+    next_id: u64,
+    /// The bindings whose value was inspected where a name used it, with the policy of that use.
+    inspected: HashSet<(u64, CapabilityInspectionPolicy)>,
 }
 
 impl CapabilityScope {
@@ -977,7 +983,9 @@ impl CapabilityScope {
     }
 
     fn push_parameter(&mut self, name: String) {
+        let id = self.take_id();
         self.entries.push(CapabilityBinding {
+            id,
             name,
             expression: None,
             callable_shadow: CallableShadow::Unknown,
@@ -1006,20 +1014,25 @@ impl CapabilityScope {
             &mut resolve,
         )
         .expect("static callable classification is infallible");
+        let id = self.take_id();
         self.entries.push(CapabilityBinding {
+            id,
             name: canonical_local_name(name),
             expression: Some(value.clone()),
             callable_shadow,
         });
     }
 
-    fn lookup(&self, name: &str) -> Option<Option<Expr>> {
+    fn take_id(&mut self) -> u64 {
+        let id = self.next_id;
+        self.next_id += 1;
+        id
+    }
+
+    /// Returns the place in `entries` of the innermost binding of `name`.
+    fn position(&self, name: &str) -> Option<usize> {
         let key = canonical_local_name(name);
-        self.entries
-            .iter()
-            .rev()
-            .find(|entry| entry.name == key)
-            .map(|entry| entry.expression.clone())
+        self.entries.iter().rposition(|entry| entry.name == key)
     }
 
     fn callable_shadow(&self, name: &str) -> Option<CallableShadow> {
@@ -1263,10 +1276,8 @@ fn inspect_expr(
                 }
             }
             Expr::Name(name) => {
-                if let Some(binding) = local_scope.lookup(name) {
-                    if let Some(binding) = binding {
-                        inspect_expr(engine, sheet, &binding, policy, names, local_scope, issues);
-                    }
+                if let Some(binding) = local_scope.position(name) {
+                    inspect_binding(engine, sheet, binding, policy, names, local_scope, issues);
                     return;
                 }
                 match engine.resolve_name_expr_with_id_for_scope(
@@ -1297,10 +1308,8 @@ fn inspect_expr(
             }
             Expr::BuiltinCallable(callable) => {
                 let name = callable.canonical_name();
-                if let Some(binding) = local_scope.lookup(name) {
-                    if let Some(binding) = binding {
-                        inspect_expr(engine, sheet, &binding, policy, names, local_scope, issues);
-                    }
+                if let Some(binding) = local_scope.position(name) {
+                    inspect_binding(engine, sheet, binding, policy, names, local_scope, issues);
                     return;
                 }
                 if let Some((id, named)) = engine.resolve_name_expr_with_id_for_scope(
@@ -1458,6 +1467,30 @@ fn inspect_expr(
             | Expr::Missing => {}
         }
     })
+}
+
+/// Inspects the value of the binding at `index` in `local_scope` under the `policy` of a name
+/// using it, whose context decides the sheet-range diagnosis. The value is inspected in the scope
+/// before the binding, where LET's lexical scope resolves the names in it, and once per binding
+/// and policy, since another use under the same policy finds the same issues.
+fn inspect_binding(
+    engine: &Engine<'_>,
+    sheet: NameScanContext,
+    index: usize,
+    policy: CapabilityInspectionPolicy,
+    names: &mut HashSet<(DefinedLambdaId, CapabilityInspectionPolicy)>,
+    local_scope: &mut CapabilityScope,
+    issues: &mut Vec<CalculationIssue>,
+) {
+    let binding = &local_scope.entries[index];
+    if binding.expression.is_none() || !local_scope.inspected.insert((binding.id, policy)) {
+        return;
+    }
+    let after = local_scope.entries.split_off(index);
+    if let Some(value) = &after[0].expression {
+        inspect_expr(engine, sheet, value, policy, names, local_scope, issues);
+    }
+    local_scope.entries.extend(after);
 }
 
 fn callable_argument_names_known_function(expr: &Expr) -> bool {
