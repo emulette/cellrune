@@ -1835,6 +1835,36 @@ fn named_lambdas_are_isolated_and_helpers_accept_typed_callables() {
 }
 
 #[test]
+fn defined_names_reaching_themselves_through_dynamic_functions_end() {
+    let workbook = workbook_with_formulas_and_names(
+        &[(1, 1, "Cc"), (1, 2, "Dd"), (1, 3, "SUM(Ee)"), (1, 4, "Ss")],
+        &[
+            ("Cc", "OFFSET($A$1,Cc,0)"),
+            ("Dd", "INDIRECT(\"Dd\")"),
+            ("Ee", "Sheet1!$A$1:INDEX(Sheet1!$A:$A,Ee)"),
+            ("Ss", "Ss+1"),
+        ],
+    );
+    let calculation = calculate_workbook(&workbook, CalculationOptions::default());
+    // A name read only through INDIRECT's text escapes the name graph and stops at the limit.
+    let Some(CalculationCellResult::Unavailable(issue)) = calculation.cell(cell_id(2)) else {
+        panic!("expected unavailable calculation result in column 2");
+    };
+    assert_eq!(
+        (issue.code(), issue.limit()),
+        (
+            CalculationIssueCode::ResourceLimitExceeded,
+            Some(CalculationLimitKind::FormulaNestingDepth)
+        ),
+    );
+    // A name its own formula names is a cycle of the name graph, whether a dynamic function or an
+    // operator reads it.
+    for column in [1, 3, 4] {
+        assert_issue(&calculation, column, CalculationIssueCode::UnsupportedName);
+    }
+}
+
+#[test]
 fn named_lambda_bodies_do_not_hide_ordinary_defined_name_cycles() {
     let workbook = workbook_with_formulas_and_names(
         &[(1, 1, "Broken(1)")],

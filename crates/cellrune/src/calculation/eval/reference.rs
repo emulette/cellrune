@@ -253,6 +253,8 @@ impl Engine<'_> {
                         .resolve_name_expr_with_id_in_context(context, name)
                         .ok_or(ErrorKind::Name)
                         .and_then(|(id, named)| {
+                            let _active_name =
+                                context.enter_defined_name(self.calculation_limits())?;
                             self.resolve_reference_value_expr(
                                 context
                                     .without_bindings()
@@ -270,6 +272,8 @@ impl Engine<'_> {
                             .resolve_name_expr_with_id_in_context(context, name)
                             .ok_or(ErrorKind::Value)
                             .and_then(|(id, named)| {
+                                let _active_name =
+                                    context.enter_defined_name(self.calculation_limits())?;
                                 self.resolve_reference_value_expr(
                                     context
                                         .without_bindings()
@@ -389,6 +393,8 @@ impl Engine<'_> {
                         .resolve_name_expr_with_id_in_context(context, name)
                         .ok_or(ErrorKind::Name)
                         .and_then(|(id, named)| {
+                            let _active_name =
+                                context.enter_defined_name(self.calculation_limits())?;
                             self.resolve_rect_expr(
                                 context
                                     .without_bindings()

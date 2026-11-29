@@ -311,6 +311,10 @@ impl Engine<'_> {
                 lambda_scope_value(context, &named_lambda_args(named), Some(id)),
             ),
             Some((id, named)) => {
+                let _active_name = match context.enter_defined_name(self.calculation_limits()) {
+                    Ok(active) => active,
+                    Err(kind) => return Some(scope_error(kind)),
+                };
                 let context = context
                     .without_bindings()
                     .with_defined_name_scope(Some(id.scope()));
@@ -392,12 +396,15 @@ impl Engine<'_> {
                 .and_then(|rect| self.scalar_reference_cell(context, rect))
                 .map_or_else(Value::Error, |evaluated| evaluated.value),
             Expr::Name(name) => match self.resolve_name_expr_with_id_in_context(context, name) {
-                Some((id, named)) => self.eval_implicit_intersection(
-                    context
-                        .without_bindings()
-                        .with_defined_name_scope(Some(id.scope())),
-                    named,
-                ),
+                Some((id, named)) => match context.enter_defined_name(self.calculation_limits()) {
+                    Ok(_active_name) => self.eval_implicit_intersection(
+                        context
+                            .without_bindings()
+                            .with_defined_name_scope(Some(id.scope())),
+                        named,
+                    ),
+                    Err(kind) => Value::Error(kind),
+                },
                 None => Value::Error(ErrorKind::Name),
             },
             Expr::Call { name, args } => {
@@ -470,12 +477,17 @@ impl Engine<'_> {
             Expr::Name(name) => match context.binding(name) {
                 Some(value) => self.scalar_from_scope(context, value),
                 None => match self.resolve_name_expr_with_id_in_context(context, name) {
-                    Some((id, named)) => self.eval_final_scalar(
-                        context
-                            .without_bindings()
-                            .with_defined_name_scope(Some(id.scope())),
-                        named,
-                    ),
+                    Some((id, named)) => {
+                        match context.enter_defined_name(self.calculation_limits()) {
+                            Ok(_active_name) => self.eval_final_scalar(
+                                context
+                                    .without_bindings()
+                                    .with_defined_name_scope(Some(id.scope())),
+                                named,
+                            ),
+                            Err(kind) => ScalarEvaluation::new(Value::Error(kind)),
+                        }
+                    }
                     None => ScalarEvaluation::new(Value::Error(ErrorKind::Name)),
                 },
             },
@@ -648,6 +660,7 @@ impl Engine<'_> {
             ),
             Expr::Name(name) => match self.resolve_name_expr_with_id_in_context(context, name) {
                 Some((id, named)) => {
+                    let _active_name = context.enter_defined_name(self.calculation_limits())?;
                     let context = context
                         .without_bindings()
                         .with_defined_name_scope(Some(id.scope()));

@@ -858,6 +858,10 @@ fn dedup_sorted_cancellable<T: PartialEq>(
 
 #[derive(Debug, Default)]
 pub(super) struct EvaluationBudget {
+    /// The defined names being expanded, each inside the one before it.
+    name_depth: Cell<u64>,
+    /// Whether an expansion went past the limit, which ends every later one.
+    name_depth_exceeded: Cell<bool>,
     lambda_depth: Cell<u64>,
     lambda_invocations: Cell<u64>,
     function_iterations: Cell<u64>,
@@ -871,6 +875,29 @@ impl EvaluationBudget {
 
     const fn reference_cells(&self) -> u64 {
         self.reference_cells.get()
+    }
+
+    /// Enters the expansion of a defined name. A name reaching itself through a function that
+    /// reads names or references when it runs, such as `OFFSET`, `INDIRECT`, or `INDEX`, escapes
+    /// the static name graph and would expand without end; the expansions bound it as a name
+    /// chain is bounded. Once one goes past the limit, every later one ends too: a function that
+    /// evaluates its argument more than once would otherwise expand the name again at every
+    /// level on the way back, doubling the work per level.
+    fn enter_defined_name(
+        &self,
+        limits: CalculationLimits,
+    ) -> Result<ActiveDefinedName<'_>, ErrorKind> {
+        let exceeded = ErrorKind::ResourceLimit(CalculationLimitKind::FormulaNestingDepth);
+        if self.name_depth_exceeded.get() {
+            return Err(exceeded);
+        }
+        let depth = self.name_depth.get() + 1;
+        if depth > limits.max_formula_nesting_depth() {
+            self.name_depth_exceeded.set(true);
+            return Err(exceeded);
+        }
+        self.name_depth.set(depth);
+        Ok(ActiveDefinedName { budget: self })
     }
 
     fn enter_lambda(&self, limits: CalculationLimits) -> Result<ActiveLambda<'_>, ErrorKind> {
@@ -935,6 +962,17 @@ impl EvaluationBudget {
         }
         self.reference_cells.set(total);
         Ok(())
+    }
+}
+
+#[derive(Debug)]
+pub(super) struct ActiveDefinedName<'budget> {
+    budget: &'budget EvaluationBudget,
+}
+
+impl Drop for ActiveDefinedName<'_> {
+    fn drop(&mut self) {
+        self.budget.name_depth.set(self.budget.name_depth.get() - 1);
     }
 }
 
@@ -1129,6 +1167,13 @@ impl<'scope> EvalContext<'scope> {
             random: self.random.lambda_body(),
             ..self
         }
+    }
+
+    pub(super) fn enter_defined_name(
+        self,
+        limits: CalculationLimits,
+    ) -> Result<ActiveDefinedName<'scope>, ErrorKind> {
+        self.budget.enter_defined_name(limits)
     }
 
     pub(super) fn enter_lambda(
