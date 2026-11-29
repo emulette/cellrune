@@ -3,10 +3,12 @@ use std::cmp::Ordering;
 
 use super::super::ast::Expr;
 use super::super::eval::{Engine, EvalContext};
+use super::super::runtime::Rect;
 use super::super::value::{ErrorKind, Value};
 use super::array_common::validate_array_input;
 use super::criteria_runtime::CriteriaRuntime;
 use super::lookup_common::VectorView;
+use super::lookup_index::{IndexedArray, LookupArea, indexed_array, record_full_read};
 use super::util::required_number;
 
 pub(super) fn xmatch(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr]) -> Value {
@@ -17,7 +19,27 @@ pub(super) fn xmatch(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr
     if let Value::Error(kind) = lookup {
         return Value::Error(kind);
     }
-    let array = match engine.eval_array(context, &args[1]) {
+    // A reference of one row or column is read through its lookup index, once it has one, without
+    // building the array; otherwise the array is built and the read recorded toward indexing it.
+    let array = match engine.resolve_rect_expr(context, &args[1]) {
+        Ok(rect) => {
+            let area = vector_area(engine, rect);
+            match area.and_then(|area| indexed_array(engine, context, area)) {
+                Some(Ok(indexed)) => {
+                    return xmatch_indexed(engine, context, args, &lookup, &indexed);
+                }
+                Some(Err(kind)) => return Value::Error(kind),
+                None => {
+                    if let Some(area) = area {
+                        record_full_read(engine, area);
+                    }
+                    engine.reference_array(context, rect)
+                }
+            }
+        }
+        Err(_) => engine.eval_array(context, &args[1]),
+    };
+    let array = match array {
         Ok(array) => array,
         Err(kind) => return Value::Error(kind),
     };
@@ -45,6 +67,39 @@ pub(super) fn xmatch(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr
         |offset| Ok(Cow::Borrowed(values.at(offset))),
     );
     match result {
+        Ok(offset) => Value::Number(f64::from(offset + 1)),
+        Err(kind) => Value::Error(kind),
+    }
+}
+
+/// The lookup area of a reference of one row or column, or `None` for a wider one.
+fn vector_area(engine: &Engine<'_>, rect: Rect) -> Option<LookupArea> {
+    if rect.width() == 1 {
+        LookupArea::new(rect, engine.operation_row_count([&rect]), false)
+    } else if rect.height() == 1 {
+        LookupArea::new(rect, rect.width(), true)
+    } else {
+        None
+    }
+}
+
+/// XMATCH over an indexed reference whose array reads have been charged.
+fn xmatch_indexed(
+    engine: &Engine<'_>,
+    context: EvalContext<'_>,
+    args: &[Expr],
+    lookup: &Value,
+    indexed: &IndexedArray,
+) -> Value {
+    let match_mode = match parse_match_mode(engine, context, args.get(2)) {
+        Ok(mode) => mode,
+        Err(kind) => return Value::Error(kind),
+    };
+    let search_mode = match parse_search_mode(engine, context, args.get(3)) {
+        Ok(mode) => mode,
+        Err(kind) => return Value::Error(kind),
+    };
+    match indexed.search(engine, context, lookup, match_mode, search_mode) {
         Ok(offset) => Value::Number(f64::from(offset + 1)),
         Err(kind) => Value::Error(kind),
     }

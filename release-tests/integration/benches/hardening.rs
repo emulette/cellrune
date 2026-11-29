@@ -17,6 +17,8 @@ const DEFAULT_ITERATIONS: u32 = 3;
 
 #[path = "support/calculation_preparation.rs"]
 mod calculation_preparation;
+#[path = "support/calculation_workloads.rs"]
+mod calculation_workloads;
 
 fn main() {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
@@ -44,6 +46,14 @@ fn main() {
         .any(|value| value == "--calculation-preparation")
     {
         calculation_preparation::run(rows, iterations, &arguments);
+        return;
+    }
+
+    if let Some(position) = arguments.iter().position(|value| value == "--workload") {
+        let workload = arguments
+            .get(position + 1)
+            .expect("--workload takes a workload name");
+        calculation_workloads::run(rows, iterations, workload);
         return;
     }
 

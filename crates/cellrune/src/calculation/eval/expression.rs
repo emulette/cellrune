@@ -642,6 +642,19 @@ impl Engine<'_> {
             .map(|evaluated| evaluated.array)
     }
 
+    /// Reads `rect` as an array, as [`Self::eval_array`] reads a reference to it.
+    pub(in crate::calculation) fn reference_array(
+        &self,
+        context: EvalContext<'_>,
+        rect: Rect,
+    ) -> Result<Array, ErrorKind> {
+        let extent = rect
+            .whole_rows
+            .then(|| ArrayExtent::new(self.whole_column_row_end(&rect)));
+        self.array_evaluation_from_rect(context, rect, &mut ArrayEvaluationContext::new(extent))
+            .map(|evaluated| evaluated.array)
+    }
+
     pub(in crate::calculation) fn eval_array_evaluation(
         &self,
         context: EvalContext<'_>,

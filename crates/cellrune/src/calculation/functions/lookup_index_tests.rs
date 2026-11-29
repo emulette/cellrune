@@ -51,6 +51,51 @@ fn data_value(row: u32) -> CellValue {
     }
 }
 
+/// A column of numbers, blank cells, and errors, which nearest-value searches answer through ranks.
+fn number_value(row: u32) -> CellValue {
+    match row % 10 {
+        0 => CellValue::Blank,
+        1 => CellValue::Error(ExcelError::NotAvailable),
+        2 => CellValue::number(-0.0).expect("finite"),
+        3 => CellValue::number(f64::from(row / 20)).expect("finite"),
+        4 => CellValue::number(7.0).expect("finite"),
+        5 => CellValue::number(-3.5).expect("finite"),
+        6 => CellValue::number(50.5).expect("finite"),
+        7 => CellValue::number(f64::from(row)).expect("finite"),
+        8 => CellValue::number(-100.0).expect("finite"),
+        _ => CellValue::number(f64::from(row % 9)).expect("finite"),
+    }
+}
+
+/// A column of text, blank cells, and errors.
+fn text_value(row: u32) -> CellValue {
+    match row % 6 {
+        0 => CellValue::Blank,
+        1 => CellValue::Text("Apple".to_owned()),
+        2 => CellValue::Text("pear".to_owned()),
+        3 => CellValue::Text(String::new()),
+        4 => CellValue::Error(ExcelError::DivisionByZero),
+        _ => CellValue::Text(format!("item{row}")),
+    }
+}
+
+/// A column of text and errors without blank cells.
+fn dense_text_value(row: u32) -> CellValue {
+    match row % 5 {
+        0 => CellValue::Text("apple".to_owned()),
+        1 => CellValue::Text("PEAR".to_owned()),
+        2 => CellValue::Text("fig".to_owned()),
+        3 => CellValue::Error(ExcelError::Value),
+        _ => CellValue::Text(format!("k{row}")),
+    }
+}
+
+/// A column of typed data and the value each of its rows holds.
+type TypedColumn = (u32, fn(u32) -> CellValue);
+
+/// The columns holding [`number_value`], [`text_value`], and [`dense_text_value`].
+const TYPED_COLUMNS: [TypedColumn; 3] = [(7, number_value), (8, text_value), (9, dense_text_value)];
+
 fn lookup_formulas() -> Vec<String> {
     let last = ROWS;
     let mut formulas = Vec::new();
@@ -73,6 +118,51 @@ fn lookup_formulas() -> Vec<String> {
         formulas.push(format!("MATCH({lookup},$A$1:$A${last})"));
         formulas.push(format!("MATCH({lookup},$A$1:$A${last},-1)"));
     }
+    formulas.extend(array_and_nearest_formulas());
+    formulas
+}
+
+/// XMATCH in its match and search modes, inexact XLOOKUP, and LOOKUP, over the mixed column and
+/// over each typed column with lookup values of its type and one of another.
+fn array_and_nearest_formulas() -> Vec<String> {
+    let last = ROWS;
+    let numbers = ["7", "0", "-3.5", "999", "\"apple\""];
+    let texts = ["\"apple\"", "\"zzz\"", "\"\"", "7"];
+    let mixed = [
+        "7",
+        "0",
+        "999",
+        "\"apple\"",
+        "\"zzz\"",
+        "\"\"",
+        "TRUE",
+        "\"a*e\"",
+        "Z1",
+    ];
+    let mut formulas = Vec::new();
+    for (column, lookups) in [
+        ("A", &mixed[..]),
+        ("G", &numbers),
+        ("H", &texts),
+        ("I", &texts),
+    ] {
+        let range = format!("${column}$1:${column}${last}");
+        for lookup in lookups {
+            for modes in ["", ",-1", ",1", ",2", ",-1,-1", ",1,-1", ",1,2"] {
+                formulas.push(format!("XMATCH({lookup},{range}{modes})"));
+            }
+            for modes in ["-1,1", "1,-1", "2,1", "2,-1"] {
+                formulas.push(format!(
+                    "XLOOKUP({lookup},{range},$B$1:$B${last},\"none\",{modes})"
+                ));
+            }
+            formulas.push(format!("LOOKUP({lookup},{range},$B$1:$B${last})"));
+        }
+    }
+    for lookup in mixed {
+        formulas.push(format!("LOOKUP({lookup},$A$1:$B${last})"));
+        formulas.push(format!("LOOKUP({lookup},Data!$A$1:$DP$2)"));
+    }
     formulas
 }
 
@@ -92,6 +182,14 @@ fn workbook(formulas: &[String]) -> WorkbookDraft {
             draft
                 .set_cell_value(data, address(1, row), value)
                 .expect("horizontal data");
+        }
+        for (column, value) in TYPED_COLUMNS {
+            let value = value(row);
+            if !matches!(value, CellValue::Blank) {
+                draft
+                    .set_cell_value(sheet, address(row, column), value)
+                    .expect("typed data");
+            }
         }
         let result = CellValue::number(f64::from(row) * 10.0).expect("finite");
         draft
@@ -180,6 +278,30 @@ fn indexed_lookups_return_and_charge_what_linear_searches_do() {
 }
 
 #[test]
+fn repeated_xmatch_lookup_and_inexact_xlookup_searches_index_their_ranges() {
+    let last = ROWS;
+    for formula in [
+        format!("XMATCH(7,$G$1:$G${last})"),
+        format!("XMATCH(7,$G$1:$G${last},-1,2)"),
+        format!("LOOKUP(7,$G$1:$G${last},$B$1:$B${last})"),
+        format!("LOOKUP(7,$A$1:$B${last})"),
+        format!("XLOOKUP(7,$G$1:$G${last},$B$1:$B${last},,-1)"),
+        format!("XLOOKUP(\"zzz\",$H$1:$H${last},$B$1:$B${last},,2,-1)"),
+    ] {
+        let copies = vec![formula.clone(); 2 * SCANNED_LENGTHS];
+        let draft = workbook(&copies);
+        let engine = Engine::evaluate(draft.workbook(), CalculationOptions::default());
+        assert!(
+            !engine.lookup_index_cache().borrow().indexes.is_empty(),
+            "{formula} must index its range"
+        );
+    }
+}
+
+/// Searches of a range's whole length after which the range is indexed.
+const SCANNED_LENGTHS: usize = super::SCANNED_LENGTHS_BEFORE_INDEXING as usize;
+
+#[test]
 fn searches_that_could_exceed_a_limit_scan_and_fail_where_linear_searches_fail() {
     for limits in [
         CalculationLimits::default()
@@ -207,10 +329,12 @@ fn a_result_written_inside_an_indexed_range_drops_the_index() {
         values: std::collections::HashMap::new(),
         blanks: None,
         contains_nan: false,
+        engine_issue: None,
         texts_before: vec![0; 41],
         nonempty_texts_before: vec![0; 41],
         blanks_before: vec![0; 41],
         approximate: std::sync::OnceLock::new(),
+        ranks: std::sync::OnceLock::new(),
     });
     cache.insert(area, std::sync::Arc::clone(&index));
     cache.invalidate_cell((0, 41, 1));
@@ -232,10 +356,12 @@ fn empty_index(length: u32) -> std::sync::Arc<super::ExactLookupIndex> {
         values: std::collections::HashMap::new(),
         blanks: None,
         contains_nan: false,
+        engine_issue: None,
         texts_before: prefix.clone(),
         nonempty_texts_before: prefix.clone(),
         blanks_before: prefix,
         approximate: std::sync::OnceLock::new(),
+        ranks: std::sync::OnceLock::new(),
     })
 }
 

@@ -338,7 +338,7 @@ impl CompiledWildcardPattern {
     }
 
     /// The case-folded characters a text must equal, for a pattern without wildcards.
-    fn literal(&self) -> Option<String> {
+    pub(in crate::calculation) fn literal(&self) -> Option<String> {
         self.tokens
             .iter()
             .map(|token| match token {
