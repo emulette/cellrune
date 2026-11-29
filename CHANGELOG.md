@@ -21,6 +21,20 @@ inventories, and measurements belong in the linked documentation rather than in 
   names, names the workbook already holds, and reading files are unchanged.
 - An edit inverse brings back a frozen pane and the cell phonetics a phonetic change can write,
   which it only reported as unrestored.
+- Formulas calculate a defined name qualified by a sheet, such as `Sheet2!Loc` or
+  `SUM(Sheet2!Loc)`: the name that sheet holds, else the workbook's name of that spelling, as
+  Excel reads it. Such formulas were unavailable.
+- `TEXTBEFORE` and `TEXTAFTER` take an array of delimiters and cut at the first one found, the
+  longest where several start at one position. A whole row or column of delimiters stays
+  unavailable.
+- `CELL("col", ...)` and `CELL("type", ...)` of a range describe its upper-left cell, as
+  `CELL("row", ...)` did.
+- `TEXT` formats fractions with a fixed denominator, such as `# ?/8` and `# ??/16`: the numerator
+  rounds to the nearest whole number and is not reduced, and where the format has a whole-number
+  part, a fraction that rounds to zero shows the whole number followed by spaces.
+- A chain of operators of one precedence, such as `=A1+A2+...+A400`, no longer counts toward
+  `max_formula_nesting_depth`; the token, node, and source limits still bound it, and a chain of
+  4,096 operands, the most an Excel formula holds, completes on a 1 MiB stack.
 
 ### Fixed
 
