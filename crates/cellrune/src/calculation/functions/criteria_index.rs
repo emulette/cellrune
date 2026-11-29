@@ -9,6 +9,10 @@
 //! results and limit failures do not change. An index is dropped when a result inside its range
 //! changes.
 //!
+//! A COUNTIF or COUNTIFS call whose one criterion orders numbers, such as `">="&x`, counts the
+//! number cells of the index on that side of the number; text cells reading as numbers do not
+//! count, as they do not for the scan.
+//!
 //! SUMIFS, AVERAGEIFS, and their single-criterion forms then add the number cells of their value
 //! range at the matched offsets. Calls matching the same cells of the same value range share that
 //! sum, which is dropped when a result inside the value range changes.
@@ -17,7 +21,7 @@ use std::cell::RefMut;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use super::super::criteria::{CompiledCriteria, ExactCriterion};
+use super::super::criteria::{CompiledCriteria, ExactCriterion, NumberBound};
 use super::super::eval::{Engine, EvalContext};
 use super::super::excel_digits::FifteenDigitBucket;
 use super::super::runtime::{CellId, Rect};
@@ -220,6 +224,8 @@ pub(in crate::calculation) struct CriteriaIndex {
     /// Each number cell's number, and the number each text cell's text reads as, with the cell's
     /// offset, ascending by number. Zero and negative zero are one number.
     numbers: Vec<(f64, u32)>,
+    /// The number of each number cell, ascending. Zero and negative zero are one number.
+    number_cells: Vec<f64>,
     /// `offsets[starts[key]..starts[key + 1]]` are the ascending offsets grouped under `key`.
     starts: Vec<u32>,
     offsets: Vec<u32>,
@@ -242,6 +248,7 @@ impl CriteriaIndex {
         let mut texts = Bits::new(cells);
         let mut nonempty_texts = Bits::new(cells);
         let mut numbers = Vec::new();
+        let mut number_cells = Vec::new();
         let numeric_text = engine.numeric_text();
         let mut key_id = |key: EqualityKey| {
             let next = keys.len() as u32;
@@ -259,6 +266,7 @@ impl CriteriaIndex {
                 Value::Number(number) => {
                     if !number.is_nan() {
                         numbers.push((number + 0.0, offset));
+                        number_cells.push(number + 0.0);
                     }
                     continue;
                 }
@@ -277,6 +285,7 @@ impl CriteriaIndex {
             entries.push((key_id(key), offset));
         }
         numbers.sort_unstable_by(|left, right| left.0.total_cmp(&right.0));
+        number_cells.sort_unstable_by(f64::total_cmp);
         let mut starts = vec![0_u32; keys.len() + 1];
         for (key, _) in &entries {
             starts[*key as usize + 1] += 1;
@@ -294,6 +303,7 @@ impl CriteriaIndex {
         Some(Self {
             keys,
             numbers,
+            number_cells,
             starts,
             offsets,
             texts,
@@ -332,6 +342,19 @@ impl CriteriaIndex {
 }
 
 impl CriteriaIndex {
+    /// The number cells `bound` matches.
+    fn count_numbers(&self, bound: NumberBound) -> u64 {
+        let cells = &self.number_cells;
+        let below = |number: f64| cells.partition_point(|cell| *cell < number);
+        let at_most = |number: f64| cells.partition_point(|cell| *cell <= number);
+        (match bound {
+            NumberBound::Below(number) => below(number),
+            NumberBound::AtMost(number) => at_most(number),
+            NumberBound::Above(number) => cells.len() - at_most(number),
+            NumberBound::AtLeast(number) => cells.len() - below(number),
+        }) as u64
+    }
+
     /// The ascending offsets of the cells whose number equals `number`, or lies in
     /// `equal_numbers`, the interval of numbers equal to it to fifteen significant digits.
     fn matching_numbers(&self, number: f64, equal_numbers: Option<FifteenDigitBucket>) -> Vec<u32> {
@@ -475,6 +498,37 @@ pub(super) fn indexed_matches<'criteria>(
         reads,
         work,
     })
+}
+
+/// The count of a COUNTIF or COUNTIFS call over `rows` by `width` cells of `rect` whose one
+/// criterion orders numbers, charged the reads of its scan, or `None` when the call must scan.
+pub(super) fn indexed_number_count(
+    engine: &Engine<'_>,
+    context: EvalContext<'_>,
+    rect: &Rect,
+    criterion: &CompiledCriteria,
+    rows: u64,
+    width: u64,
+) -> Option<Result<u64, ErrorKind>> {
+    let cells = rows.checked_mul(width)?;
+    if engine.is_targeted()
+        || cells < MIN_INDEXED_CELLS
+        || engine.remaining_reference_cells(context) < cells
+    {
+        return None;
+    }
+    let bound = criterion.number_bound()?;
+    let area = CriteriaArea::new(rect, rows, width)?;
+    let index = criteria_indexes(engine, context, std::iter::once(area))?.pop()?;
+    // The scan reads every cell once, and ordering a cell against a number costs no work.
+    let matches = IndexedMatches {
+        offsets: Vec::new(),
+        reads: cells,
+        work: 0,
+    };
+    matches
+        .charge(engine, context, 0)
+        .map(|charged| charged.map(|()| index.count_numbers(bound)))
 }
 
 /// Returns the index of every area, building those not yet kept once calls have scanned the first

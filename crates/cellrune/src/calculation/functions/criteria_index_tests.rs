@@ -9,6 +9,11 @@ use crate::{
 
 /// Values in `A1:A40` and three `COUNTIF` calls over `range`, enough to index it.
 fn counted_workbook(range: &str) -> WorkbookDraft {
+    counted_workbook_with(range, "1")
+}
+
+/// Values in `A1:A40` and three `COUNTIF` calls with `criterion` over `range`.
+fn counted_workbook_with(range: &str, criterion: &str) -> WorkbookDraft {
     let mut draft = WorkbookDraft::new();
     let sheet = SheetId::new(1).expect("default sheet");
     for row in 1..=40 {
@@ -25,7 +30,7 @@ fn counted_workbook(range: &str) -> WorkbookDraft {
             .set_cell_formula(
                 sheet,
                 CellAddress::from_indices(row, 26).expect("formula address"),
-                FormulaText::from_xlsx(format!("COUNTIF({range},1)")).expect("formula"),
+                FormulaText::from_xlsx(format!("COUNTIF({range},{criterion})")).expect("formula"),
             )
             .expect("formula cell");
     }
@@ -165,19 +170,10 @@ fn summed_address(row: u32, column: u32) -> CellAddress {
     CellAddress::from_indices(row, column).expect("test address")
 }
 
-#[test]
-fn shared_group_sums_return_and_charge_what_each_call_alone_does() {
-    let last = SUMMED_ROWS;
-    let mut formulas = Vec::new();
-    for key in ["\"a\"", "\"b\"", "\"err\"", "\"zzz\""] {
-        formulas.push(format!("SUMIFS($B$1:$B${last},$A$1:$A${last},{key})"));
-        formulas.push(format!("AVERAGEIFS($B$1:$B${last},$A$1:$A${last},{key})"));
-        formulas.push(format!("SUMIF($A$1:$A${last},{key},$B$1:$B${last})"));
-        formulas.push(format!("AVERAGEIF($A$1:$A${last},{key},$B$1:$B${last})"));
-        formulas.push(format!(
-            "SUMIFS($B$1:$B${last},$A$1:$A${last},{key},$A$1:$A${last},{key})"
-        ));
-    }
+/// Calculates [`SUMMED_COPIES`] copies of every formula together, where later copies use the
+/// criteria index and shared sums, and each formula alone, where it scans, and requires the same
+/// results and the same total work, under the default limits and a tight work limit.
+fn assert_shared_matches_alone(build: fn(&[String]) -> WorkbookDraft, formulas: &[String]) {
     let shared = formulas
         .iter()
         .cloned()
@@ -193,12 +189,12 @@ fn shared_group_sums_return_and_charge_what_each_call_alone_does() {
     ] {
         let options = CalculationOptions::default().with_limits(limits);
         let (shared_snapshot, _, shared_work) =
-            calculate_and_compile(summed_workbook(&shared).workbook(), options, || false)
+            calculate_and_compile(build(&shared).workbook(), options, || false)
                 .expect("shared calculation");
         let (mut iterations, mut reads) = (0, 0);
         for (index, formula) in formulas.iter().enumerate() {
             let (alone, _, alone_work) = calculate_and_compile(
-                summed_workbook(std::slice::from_ref(formula)).workbook(),
+                build(std::slice::from_ref(formula)).workbook(),
                 options,
                 || false,
             )
@@ -218,6 +214,89 @@ fn shared_group_sums_return_and_charge_what_each_call_alone_does() {
         assert_eq!(shared_work.function_iterations, iterations * copies);
         assert_eq!(shared_work.reference_cells, reads * copies);
     }
+}
+
+#[test]
+fn shared_group_sums_return_and_charge_what_each_call_alone_does() {
+    let last = SUMMED_ROWS;
+    let mut formulas = Vec::new();
+    for key in ["\"a\"", "\"b\"", "\"err\"", "\"zzz\""] {
+        formulas.push(format!("SUMIFS($B$1:$B${last},$A$1:$A${last},{key})"));
+        formulas.push(format!("AVERAGEIFS($B$1:$B${last},$A$1:$A${last},{key})"));
+        formulas.push(format!("SUMIF($A$1:$A${last},{key},$B$1:$B${last})"));
+        formulas.push(format!("AVERAGEIF($A$1:$A${last},{key},$B$1:$B${last})"));
+        formulas.push(format!(
+            "SUMIFS($B$1:$B${last},$A$1:$A${last},{key},$A$1:$A${last},{key})"
+        ));
+    }
+    assert_shared_matches_alone(summed_workbook, &formulas);
+}
+
+/// Numbers in column A, among them zero, negative zero, `0.1+0.2`, and large magnitudes, with
+/// text reading as numbers, blanks, logicals, and errors; the formulas fill column D.
+fn ordered_workbook(formulas: &[String]) -> WorkbookDraft {
+    let mut draft = WorkbookDraft::new();
+    let sheet = SheetId::new(1).expect("default sheet");
+    for row in 1..=SUMMED_ROWS {
+        let value = match row % 12 {
+            0 => CellValue::Blank,
+            1 => CellValue::number(-0.0).expect("finite"),
+            2 => CellValue::number(0.1 + 0.2).expect("finite"),
+            3 => CellValue::Text("5".to_owned()),
+            4 => CellValue::Text(" 7".to_owned()),
+            5 => CellValue::Logical(true),
+            6 => CellValue::Error(ExcelError::Value),
+            7 => CellValue::number(1e300).expect("finite"),
+            8 => CellValue::number(-f64::from(row)).expect("finite"),
+            9 => CellValue::number(0.3).expect("finite"),
+            _ => CellValue::number(f64::from(row % 7)).expect("finite"),
+        };
+        if !matches!(value, CellValue::Blank) {
+            draft
+                .set_cell_value(sheet, summed_address(row, 1), value)
+                .expect("value");
+        }
+    }
+    for (index, formula) in formulas.iter().enumerate() {
+        let row = u32::try_from(index).expect("formula row") + 1;
+        draft
+            .set_cell_formula(
+                sheet,
+                summed_address(row, 4),
+                FormulaText::from_xlsx(formula).expect("formula"),
+            )
+            .expect("formula cell");
+    }
+    draft
+}
+
+#[test]
+fn indexed_number_orderings_count_and_charge_what_each_call_alone_does() {
+    let last = SUMMED_ROWS;
+    let mut formulas = Vec::new();
+    for criterion in [
+        "\">=0\"",
+        "\"<0\"",
+        "\">0.3\"",
+        "\"<=0.3\"",
+        "\">=5\"",
+        "\"<7\"",
+        "\">1E299\"",
+        "\"<=-30\"",
+        "\">=\"&0.1+0.2",
+    ] {
+        formulas.push(format!("COUNTIF($A$1:$A${last},{criterion})"));
+        formulas.push(format!("COUNTIFS($A$1:$A${last},{criterion})"));
+        formulas.push(format!("COUNTIF($A:$A,{criterion})"));
+    }
+    assert_shared_matches_alone(ordered_workbook, &formulas);
+}
+
+#[test]
+fn repeated_number_orderings_index_their_range() {
+    let draft = counted_workbook_with("$A$1:$A$40", "\">=1\"");
+    let engine = Engine::evaluate(draft.workbook(), CalculationOptions::default());
+    assert_eq!(criteria_cache_cells(&engine), vec![1]);
 }
 
 #[test]

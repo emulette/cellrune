@@ -7,7 +7,7 @@ use super::super::operators::{broadcast_shape, element_at};
 use super::super::runtime::{Array, Rect, ReferenceValue};
 use super::super::textfmt::{format_number, format_text};
 use super::super::value::{ErrorKind, Value};
-use super::criteria_index::indexed_matches;
+use super::criteria_index::{indexed_matches, indexed_number_count};
 use super::criteria_runtime::{ConditionalScanBound, CriteriaRuntime};
 use super::elementwise::Once;
 use super::kernel::{LegacyArrayFunction, LegacyFunction};
@@ -490,6 +490,12 @@ fn scan_matches(
     matcher: &mut CriteriaRuntime<'_, '_, '_>,
 ) -> Result<u64, ErrorKind> {
     let width = rects[0].width();
+    if let ([rect], [criterion]) = (rects, criteria)
+        && let Some(count) =
+            indexed_number_count(engine, context, rect, criterion, iter_rows, width)
+    {
+        return count;
+    }
     if let Some(matches) = indexed_matches(
         engine,
         context,

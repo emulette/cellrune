@@ -278,10 +278,38 @@ impl CompiledCriteria {
         }
     }
 
+    /// The numbers an ordering criterion against a number matches, all of them number cells, or
+    /// `None` for any other criterion.
+    pub(in crate::calculation) fn number_bound(&self) -> Option<NumberBound> {
+        let CompiledCriteriaRhs::Number(expected) = self.rhs else {
+            return None;
+        };
+        // The numbers equal to the criterion lie between `low` and `high`.
+        let (low, high) = self
+            .equal_numbers
+            .map_or((expected, expected), FifteenDigitBucket::bounds);
+        match self.op {
+            CriteriaOp::Lt => Some(NumberBound::Below(low)),
+            CriteriaOp::Le => Some(NumberBound::AtMost(high)),
+            CriteriaOp::Gt => Some(NumberBound::Above(high)),
+            CriteriaOp::Ge => Some(NumberBound::AtLeast(low)),
+            CriteriaOp::Eq | CriteriaOp::Ne => None,
+        }
+    }
+
     pub fn matches_blank(&self) -> bool {
         self.matches_with_work(&Value::Blank, |_| Ok(()))
             .expect("blank matching does not consume wildcard steps")
     }
+}
+
+/// The numbers an ordering criterion matches; see [`CompiledCriteria::number_bound`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(in crate::calculation) enum NumberBound {
+    Below(f64),
+    AtMost(f64),
+    Above(f64),
+    AtLeast(f64),
 }
 
 /// The value an exact-equality criterion matches; see [`CompiledCriteria::exact_value`].

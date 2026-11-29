@@ -72,6 +72,7 @@ fn formula_for(workload: &str, rows: u32) -> impl Fn(u32) -> String {
         "sumifs" => "SUMIFS({values},{range},A{row})",
         "averageifs" => "AVERAGEIFS({values},{range},A{row})",
         "countif" => "COUNTIF({range},A{row})",
+        "countif-at-least" => "COUNTIF({range},\">=\"&A{row})",
         _ => panic!("unknown workload {workload}"),
     }
     .replace("{range}", &range)
