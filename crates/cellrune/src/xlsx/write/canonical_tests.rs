@@ -1642,7 +1642,29 @@ fn document_backed_writer_preserves_xml_sensitive_existing_sheet_names() {
 
 #[test]
 fn document_backed_writer_escapes_new_workbook_attributes_once() {
-    let draft = WorkbookDraft::new();
+    // No edit gives such a name, which Excel refuses, but a file may hold one.
+    let defined_name = "Input&<\"Name\">";
+    let name_with = |formula: &str| {
+        DefinedName::new(
+            defined_name,
+            DefinedNameScope::Workbook,
+            FormulaText::from_xlsx(formula).expect("formula"),
+            false,
+        )
+        .expect("defined name")
+    };
+    let draft = WorkbookDraft::from_snapshot_for_test(
+        WorkbookSnapshot::new_with_metadata(
+            vec![base_sheet()],
+            vec![name_with("Sheet1!$A$1")],
+            Vec::new(),
+            DateSystem::Excel1900,
+            CalculationHints::default(),
+            WorkbookSource::default(),
+            Provenance::new(ProviderIdentity::writer(), None),
+        )
+        .expect("workbook"),
+    );
     let calculation = calculate_workbook(draft.workbook(), CalculationOptions::default());
     let first = write_xlsx_draft_bytes(&draft, &calculation, RecalculationWriteOptions::default())
         .expect("write canonical draft");
@@ -1653,18 +1675,9 @@ fn document_backed_writer_escapes_new_workbook_attributes_once() {
     let added_sheet = rewritten
         .add_sheet(SheetName::new(added_sheet_name).expect("sheet name"))
         .expect("add sheet");
-    let defined_name = "Input&<\"Name\">";
     rewritten
-        .set_defined_name(
-            DefinedName::new(
-                defined_name,
-                DefinedNameScope::Workbook,
-                FormulaText::from_xlsx("Sheet1!$A$1").expect("formula"),
-                false,
-            )
-            .expect("defined name"),
-        )
-        .expect("set defined name");
+        .set_defined_name(name_with("Sheet1!$A$2"))
+        .expect("set the name the workbook holds");
     let recalculation = calculate_workbook(rewritten.workbook(), CalculationOptions::default());
 
     let second = write_xlsx_draft_bytes(
@@ -1685,10 +1698,9 @@ fn document_backed_writer_escapes_new_workbook_attributes_once() {
             .as_str(),
         added_sheet_name
     );
-    assert_eq!(
-        final_document.workbook().defined_names()[0].name(),
-        defined_name
-    );
+    let names = final_document.workbook().defined_names();
+    assert_eq!(names[0].name(), defined_name);
+    assert_eq!(names[0].formula().as_str(), "Sheet1!$A$2");
 }
 
 #[test]
