@@ -54,6 +54,43 @@ impl DefinedName {
         })
     }
 
+    /// Checks the name an edit gives against Excel's name rules: it starts with a letter, an
+    /// underscore, or a backslash, holds no space, and is no cell reference in A1 or R1C1 form,
+    /// `R`, `C`, or a logical value. A name a formula would read as another expression, such as
+    /// `a-b`, is refused as well, since renaming to it would rewrite uses of the old name into that
+    /// expression. Built-in `_xlnm.` names are accepted.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ValidationError::DefinedNameSyntaxInvalid`] for a name these rules refuse.
+    pub(crate) fn validate_edit_syntax(&self) -> Result<(), ValidationError> {
+        let name = self.name();
+        if name
+            .get(..6)
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("_xlnm."))
+        {
+            return Ok(());
+        }
+        let first = name
+            .chars()
+            .next()
+            .expect("validated defined name is not empty");
+        let invalid = !(first.is_alphabetic() || matches!(first, '_' | '\\'))
+            || name.chars().any(char::is_whitespace)
+            || matches!(name, "R" | "r" | "C" | "c")
+            || name.eq_ignore_ascii_case("TRUE")
+            || name.eq_ignore_ascii_case("FALSE")
+            || crate::CellAddress::from_a1(name).is_ok()
+            || crate::table::is_r1c1_reference(name)
+            || crate::calculation::formula_references::reads_as_other_than_a_name(name);
+        if invalid {
+            return Err(ValidationError::DefinedNameSyntaxInvalid {
+                name: name.to_owned(),
+            });
+        }
+        Ok(())
+    }
+
     /// Returns the original name spelling.
     pub fn name(&self) -> &str {
         &self.name

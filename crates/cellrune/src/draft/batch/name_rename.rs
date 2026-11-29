@@ -47,6 +47,9 @@ pub(super) fn rename_defined_name(
     }
     let renamed = DefinedName::new(new_name, scope, current.formula().clone(), current.hidden())?;
     let new_key = renamed.lookup_key();
+    if new_key != current.lookup_key() {
+        renamed.validate_edit_syntax()?;
+    }
     if defined_names.iter().enumerate().any(|(other, candidate)| {
         other != index && candidate.scope() == scope && candidate.lookup_key() == new_key
     }) {

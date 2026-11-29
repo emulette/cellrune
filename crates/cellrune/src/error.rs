@@ -154,6 +154,7 @@ const MESSAGE_DEFINED_NAME_RENAME_SHADOWED: &str =
     "a defined name in the other scope already uses the new name";
 const MESSAGE_UNKNOWN_DEFINED_NAME: &str =
     "no defined name has the supplied name in the supplied scope";
+const MESSAGE_DEFINED_NAME_SYNTAX_INVALID: &str = "a defined name must start with a letter, underscore, or backslash, hold no space, and not read as a cell reference, R, C, a logical value, or an expression";
 const MESSAGE_SHEET_POSITION_OUT_OF_RANGE: &str = "sheet position is outside the tab order";
 
 /// Stable machine-readable code for a format-neutral validation failure.
@@ -348,6 +349,8 @@ pub enum ValidationErrorCode {
     DefinedNameRenameShadowed,
     /// A defined-name edit names no defined name in the supplied scope.
     UnknownDefinedName,
+    /// A defined-name edit gives a name a formula would read as something else.
+    DefinedNameSyntaxInvalid,
     /// A sheet move or copy names a tab position past the end of the tab order.
     SheetPositionOutOfRange,
     /// A row or column insertion inserts nothing.
@@ -481,6 +484,7 @@ impl ValidationErrorCode {
             }
             Self::DefinedNameRenameShadowed => "validation.defined_name_rename_shadowed",
             Self::UnknownDefinedName => "validation.unknown_defined_name",
+            Self::DefinedNameSyntaxInvalid => "validation.defined_name_syntax_invalid",
             Self::SheetPositionOutOfRange => "validation.sheet_position_out_of_range",
             Self::StructuralEditEmpty => "validation.structural_edit_empty",
             Self::ContentShiftedOffSheet => "validation.content_shifted_off_sheet",
@@ -956,6 +960,11 @@ pub enum ValidationError {
         /// Missing defined name.
         name: String,
     },
+    /// A defined-name edit gives a name a formula would read as something else.
+    DefinedNameSyntaxInvalid {
+        /// Rejected name.
+        name: String,
+    },
     /// A sheet move or copy names a tab position past the end of the tab order.
     SheetPositionOutOfRange {
         /// Rejected zero-based tab position.
@@ -1168,6 +1177,7 @@ impl ValidationError {
                 ValidationErrorCode::DefinedNameRenameShadowed
             }
             Self::UnknownDefinedName { .. } => ValidationErrorCode::UnknownDefinedName,
+            Self::DefinedNameSyntaxInvalid { .. } => ValidationErrorCode::DefinedNameSyntaxInvalid,
             Self::SheetPositionOutOfRange { .. } => ValidationErrorCode::SheetPositionOutOfRange,
             Self::StructuralEditEmpty => ValidationErrorCode::StructuralEditEmpty,
             Self::ContentShiftedOffSheet { .. } => ValidationErrorCode::ContentShiftedOffSheet,
@@ -1544,6 +1554,9 @@ impl fmt::Display for ValidationError {
             }
             Self::UnknownDefinedName { name } => {
                 write!(formatter, "{MESSAGE_UNKNOWN_DEFINED_NAME}: {name}")
+            }
+            Self::DefinedNameSyntaxInvalid { name } => {
+                write!(formatter, "{MESSAGE_DEFINED_NAME_SYNTAX_INVALID}: {name}")
             }
             Self::SheetPositionOutOfRange {
                 position,
@@ -1975,6 +1988,10 @@ mod tests {
             (
                 ValidationErrorCode::UnknownDefinedName,
                 "validation.unknown_defined_name",
+            ),
+            (
+                ValidationErrorCode::DefinedNameSyntaxInvalid,
+                "validation.defined_name_syntax_invalid",
             ),
             (
                 ValidationErrorCode::SheetPositionOutOfRange,

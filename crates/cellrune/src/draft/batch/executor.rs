@@ -711,6 +711,8 @@ impl WorkbookDraft {
                             semantic_changed = true;
                         }
                     } else {
+                        // A name already defined keeps the spelling it was read with.
+                        defined_name.validate_edit_syntax()?;
                         defined_names.push(defined_name.clone());
                         workbook_changed = true;
                         topology_changed = true;

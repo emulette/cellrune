@@ -1178,7 +1178,7 @@ fn range_contains(parent: CellRange, child: CellRange) -> bool {
     parent.contains(child.start()) && parent.contains(child.end())
 }
 
-fn is_r1c1_reference(value: &str) -> bool {
+pub(crate) fn is_r1c1_reference(value: &str) -> bool {
     let value = value.as_bytes();
     if !matches!(value.first(), Some(b'R' | b'r')) {
         return false;

@@ -285,3 +285,100 @@ fn a_rename_that_collides_or_lets_another_scope_take_over_fails_atomically() {
         .expect("case-only rename");
     assert_eq!(formula(&draft, 1, "B5"), "TWICE");
 }
+
+#[test]
+fn set_and_rename_refuse_names_a_formula_would_read_as_something_else() {
+    let invalid = |text: &str| ValidationError::DefinedNameSyntaxInvalid {
+        name: text.to_owned(),
+    };
+    let rename = |name: &str, new_name: &str| {
+        EditBatch::new([WorkbookChange::rename_defined_name(
+            DefinedNameScope::Workbook,
+            name,
+            new_name,
+        )])
+    };
+    let set =
+        |text: &str| EditBatch::new([WorkbookChange::set_defined_name(name(text, None, "1"))]);
+    let mut draft = workbook();
+    let revision = draft.semantic_revision();
+    for text in [
+        "B2",
+        "b2",
+        "XFD1048576",
+        "R1C1",
+        "r2c3",
+        "R",
+        "c",
+        "TRUE",
+        "false",
+        "my name",
+        "a-b",
+        "a+b",
+        "1abc",
+        ".x",
+    ] {
+        assert_eq!(
+            draft.apply_changes(set(text)),
+            Err(invalid(text)),
+            "set {text}"
+        );
+        assert_eq!(
+            draft.apply_changes(rename("Twice", text)),
+            Err(invalid(text)),
+            "rename to {text}"
+        );
+    }
+    assert_eq!(draft.semantic_revision(), revision);
+    assert_eq!(formula(&draft, 1, "B5"), "Twice");
+
+    // Names Excel's rule allows, a built-in name, and characters whose Excel boundary is not
+    // measured.
+    for text in [
+        "Rate2",
+        "_x",
+        "\\back",
+        "a.b",
+        "Été",
+        "_xlnm.Print_Area",
+        "a?b",
+    ] {
+        draft
+            .apply_changes(set(text))
+            .unwrap_or_else(|error| panic!("set {text}: {error:?}"));
+    }
+    draft
+        .apply_changes(rename("Twice", "Doubled"))
+        .expect("a valid rename");
+    assert_eq!(formula(&draft, 1, "B5"), "Doubled");
+}
+
+#[test]
+fn a_name_read_from_a_file_can_be_set_again_under_its_spelling() {
+    let mut draft = workbook();
+    let snapshot = draft.workbook().clone();
+    let mut defined_names = snapshot.defined_names().to_vec();
+    defined_names.push(name("my name", None, "1"));
+    let workbook = WorkbookSnapshot::new_with_input(WorkbookSnapshotInput {
+        sheets: snapshot.sheets().to_vec(),
+        non_worksheet_tabs: crate::workbook::NonWorksheetTabs::default(),
+        defined_names,
+        diagnostics: Vec::new(),
+        date_system: DateSystem::Excel1900,
+        calculation_hints: CalculationHints::default(),
+        source: WorkbookSource::default(),
+        provenance: Provenance::new(crate::ProviderIdentity::writer(), None),
+    })
+    .expect("workbook");
+    draft = WorkbookDraft::from_snapshot_for_test(workbook);
+    draft
+        .apply_changes(EditBatch::new([WorkbookChange::set_defined_name(name(
+            "MY NAME", None, "2",
+        ))]))
+        .expect("the name exists already");
+    assert!(names(&draft).contains(&(
+        "MY NAME".to_owned(),
+        DefinedNameScope::Workbook,
+        "2".to_owned()
+    )));
+}

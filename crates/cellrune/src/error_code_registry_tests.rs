@@ -198,6 +198,7 @@ fn registry() -> Vec<Vec<&'static str>> {
             DataValidationOverlapsUnmodeledRule,
             DefinedNameRenameShadowed,
             UnknownDefinedName,
+            DefinedNameSyntaxInvalid,
             SheetPositionOutOfRange,
             StructuralEditEmpty,
             ContentShiftedOffSheet,

@@ -28,6 +28,13 @@ pub(crate) fn formula_references(text: &str) -> Option<FormulaReferences> {
     Some(expression_references(parsed.root()))
 }
 
+/// Whether `text`, written in a formula, reads as an expression other than a name: a reference,
+/// a value, or an operator between names. Text that does not parse reads as nothing else.
+pub(crate) fn reads_as_other_than_a_name(text: &str) -> bool {
+    parse_formula_with_limits(text, CalculationLimits::default())
+        .is_ok_and(|parsed| !matches!(parsed.root(), Expr::Name(_) | Expr::BuiltinCallable(_)))
+}
+
 /// Returns the references of a parsed formula.
 pub(in crate::calculation) fn expression_references(root: &Expr) -> FormulaReferences {
     let mut references = FormulaReferences::default();
