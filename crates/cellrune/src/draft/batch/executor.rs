@@ -105,6 +105,7 @@ impl WorkbookDraft {
                 sheet_names_changed: Vec::new(),
                 local_table_edits: false,
                 sheet_order_changed: false,
+                defined_names_changed: false,
                 inverse: None,
             });
         }
@@ -155,6 +156,7 @@ impl WorkbookDraft {
         let mut sheet_names_changed = Vec::new();
         let mut local_table_edits = false;
         let mut sheet_order_changed = false;
+        let mut defined_names_changed = false;
         let mut semantic_changed = false;
         // Every ID the workbook or this batch has used stays taken, including those of sheets
         // deleted since, so an added sheet takes the one after the highest.
@@ -707,7 +709,8 @@ impl WorkbookDraft {
                         if existing != defined_name {
                             *existing = defined_name.clone();
                             workbook_changed = true;
-                            topology_changed = true;
+                            cell_formulas_changed = true;
+                            defined_names_changed = true;
                             semantic_changed = true;
                         }
                     } else {
@@ -715,7 +718,8 @@ impl WorkbookDraft {
                         defined_name.validate_edit_syntax()?;
                         defined_names.push(defined_name.clone());
                         workbook_changed = true;
-                        topology_changed = true;
+                        cell_formulas_changed = true;
+                        defined_names_changed = true;
                         semantic_changed = true;
                     }
                 }
@@ -727,7 +731,8 @@ impl WorkbookDraft {
                     });
                     if defined_names.len() != previous_len {
                         workbook_changed = true;
-                        topology_changed = true;
+                        cell_formulas_changed = true;
+                        defined_names_changed = true;
                         semantic_changed = true;
                     }
                 }
@@ -736,6 +741,7 @@ impl WorkbookDraft {
                     name,
                     new_name,
                 } => {
+                    let tables_changed_before = changed_table_ids.len();
                     if let Some(rename) = rename_defined_name(
                         &mut sheets,
                         &mut defined_names,
@@ -762,7 +768,14 @@ impl WorkbookDraft {
                             new_name: new_name.clone(),
                         });
                         workbook_changed = true;
-                        topology_changed = true;
+                        // The formulas the rename rewrote are among the changed cells; a table
+                        // column formula it rewrote changes the table.
+                        if changed_table_ids.len() != tables_changed_before {
+                            topology_changed = true;
+                        } else {
+                            cell_formulas_changed = true;
+                            defined_names_changed = true;
+                        }
                         semantic_changed = true;
                     }
                 }
@@ -1349,6 +1362,7 @@ impl WorkbookDraft {
             sheet_names_changed,
             local_table_edits,
             sheet_order_changed,
+            defined_names_changed,
             inverse,
         })
     }

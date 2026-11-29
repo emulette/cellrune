@@ -4356,6 +4356,98 @@ fn evaluated_and_changed_result_sets_are_reported_independently() {
 }
 
 #[test]
+fn defined_name_edits_recalculate_only_the_formulas_reading_them() {
+    let mut session = WorkbookCalculationSession::create();
+    let sheet_id = SheetId::new(1).expect("constant sheet ID");
+    session
+        .apply_changes(
+            0,
+            EditBatch::new([
+                WorkbookChange::set_cell_value(sheet_id, address("A1"), number(1.0)),
+                WorkbookChange::set_cell_formula(sheet_id, address("B1"), formula("A1+1")),
+                WorkbookChange::set_cell_formula(sheet_id, address("C1"), formula("Foo+1")),
+                WorkbookChange::set_cell_formula(sheet_id, address("D1"), formula("Baz+A1")),
+                WorkbookChange::set_defined_name(defined_name("Bar", "10")),
+                WorkbookChange::set_defined_name(defined_name("Baz", "20")),
+            ]),
+        )
+        .expect("named workbook");
+    session
+        .recalculate(
+            RecalculationMode::Auto,
+            CalculationOptions::default(),
+            CancellationToken::new(),
+        )
+        .expect("initial calculation");
+    let mut edit = |changes: Vec<WorkbookChange>| {
+        let revision = session.workbook().semantic_revision();
+        session
+            .apply_changes(revision, EditBatch::new(changes))
+            .expect("name edit");
+        let delta = session
+            .recalculate(
+                RecalculationMode::Auto,
+                CalculationOptions::default(),
+                CancellationToken::new(),
+            )
+            .expect("recalculation");
+        let calculation = session.calculation().expect("calculation");
+        let value = |cell: &str| {
+            calculation
+                .cell(CalculationCellId::new(sheet_id, address(cell)))
+                .cloned()
+        };
+        (
+            delta.mode(),
+            delta.evaluated_count(),
+            value("C1"),
+            value("D1"),
+        )
+    };
+    let value = |number_value: f64| Some(CalculationCellResult::Value(number(number_value)));
+
+    // A name no formula reads changes nothing.
+    let (mode, evaluated, _, _) = edit(vec![WorkbookChange::set_defined_name(defined_name(
+        "Unread", "3",
+    ))]);
+    assert_eq!(mode, CalculationExecutionMode::Incremental);
+    assert_eq!(evaluated, 0);
+    // A name a formula read while it was undefined calculates that formula alone.
+    let (mode, evaluated, foo, _) = edit(vec![WorkbookChange::set_defined_name(defined_name(
+        "Foo", "5",
+    ))]);
+    assert_eq!(mode, CalculationExecutionMode::Incremental);
+    assert_eq!(evaluated, 1);
+    assert_eq!(foo, value(6.0));
+    // Removing a name moves the names after it; a formula reading one of them reads it still.
+    let (mode, _, _, baz) = edit(vec![
+        WorkbookChange::remove_defined_name(DefinedNameScope::Workbook, "Bar"),
+        WorkbookChange::set_cell_value(sheet_id, address("A1"), number(2.0)),
+    ]);
+    assert_eq!(mode, CalculationExecutionMode::Incremental);
+    assert_eq!(baz, value(22.0));
+    // A rename rewrites the formulas reading the name.
+    let (mode, _, renamed, _) = edit(vec![WorkbookChange::rename_defined_name(
+        DefinedNameScope::Workbook,
+        "Foo",
+        "Qux",
+    )]);
+    assert_eq!(mode, CalculationExecutionMode::Incremental);
+    assert_eq!(renamed, value(6.0));
+    // INDIRECT text can name any name, so a name edit beside it calculates the workbook again.
+    let (mode, _, _, _) = edit(vec![WorkbookChange::set_cell_formula(
+        sheet_id,
+        address("E1"),
+        formula("INDIRECT(\"A1\")"),
+    )]);
+    assert_eq!(mode, CalculationExecutionMode::Incremental);
+    let (mode, _, _, _) = edit(vec![WorkbookChange::set_defined_name(defined_name(
+        "Other", "4",
+    ))]);
+    assert_eq!(mode, CalculationExecutionMode::Full);
+}
+
+#[test]
 fn defined_name_and_cycle_topology_rebuilds_match_the_full_oracle() {
     let mut session = WorkbookCalculationSession::create();
     let sheet_id = SheetId::new(1).expect("constant sheet ID");
@@ -4378,16 +4470,16 @@ fn defined_name_and_cycle_topology_rebuilds_match_the_full_oracle() {
         )
         .expect("initial calculation");
 
-    // A name change compiles the workbook again. Formula edits, even ones that close or open a
-    // cycle, leave the compiled state to the recalculation, which evaluates both formulas in full
-    // because together they are every formula in the workbook.
+    // A name change and formula edits, even ones that close or open a cycle, leave the compiled
+    // state to the recalculation, which recompiles the edited formulas and those reading the name
+    // and evaluates both formulas in full because together they are every formula in the workbook.
     for (changes, mode, reason) in [
         (
             vec![WorkbookChange::set_defined_name(defined_name(
                 "Factor", "A1*3",
             ))],
             CalculationExecutionMode::Full,
-            CalculationDecisionReason::TopologyChanged,
+            CalculationDecisionReason::DirtySetCoversWorkbook,
         ),
         (
             vec![

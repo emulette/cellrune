@@ -347,6 +347,24 @@ pub(super) fn sheet_name_readers(
     ))
 }
 
+/// Returns the formulas whose results editing the defined names of `before` into those of `after`
+/// can change without rewriting them, or `None` when a formula or a definition calls `INDIRECT`.
+pub(super) fn defined_name_readers(
+    before: &WorkbookSnapshot,
+    after: &WorkbookSnapshot,
+    compiled: &CompiledWorkbook,
+    cancelled: &impl Fn() -> bool,
+) -> Result<Option<BTreeSet<CalculationCellId>>, ()> {
+    Ok(compiled
+        .defined_name_readers(before, after, cancelled)?
+        .map(|readers| {
+            readers
+                .into_iter()
+                .filter_map(|cell| internal_to_public(before, cell))
+                .collect()
+        }))
+}
+
 /// Returns the formulas whose results table edits of `tables` can change without rewriting them:
 /// those reading the tables, naming one by its name before or after, calling `INDIRECT`, whose
 /// text can name one, or standing in a table's range before or after, whose structured references

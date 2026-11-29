@@ -8,7 +8,7 @@ use super::functions::descriptor::Volatility;
 use super::functions::{LookupIndexCache, RegexCache};
 use super::graph::{DependencyGraph, DependencyNode, Schedule};
 use super::limits::CalculationLimitKind;
-use super::parser::ParseError;
+use super::parser::{ParseError, parse_formula_for_calculation};
 use super::pipeline::VolatileInputs;
 use super::prepared_arguments::ArgumentOwner;
 use super::random::{RandomDraws, RandomPath};
@@ -190,6 +190,20 @@ impl VolatileFormulas {
 }
 
 impl CompiledWorkbook {
+    /// Returns this state with the defined names of `workbook`, whose formulas are otherwise
+    /// those this state was compiled from.
+    pub(in crate::calculation) fn with_defined_names(&self, workbook: &WorkbookSnapshot) -> Self {
+        let defined_name_asts = workbook
+            .defined_names()
+            .iter()
+            .map(|name| parse_formula_for_calculation(name.formula().as_str(), self.limits).ok())
+            .collect();
+        Self {
+            defined_name_asts: Arc::new(defined_name_asts),
+            ..self.clone()
+        }
+    }
+
     #[cfg(test)]
     pub(super) fn table_topology_matches(
         &self,

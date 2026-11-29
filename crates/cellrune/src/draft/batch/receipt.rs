@@ -31,6 +31,9 @@ pub struct EditReceipt {
     /// Whether a sheet was deleted, copied, imported, or moved without a defined name changing,
     /// which moves the sheets after it.
     pub(super) sheet_order_changed: bool,
+    /// Whether a defined name was set, removed, or renamed, which changes only the formulas
+    /// reading it, directly or through other names.
+    pub(super) defined_names_changed: bool,
     pub(super) inverse: Option<Box<EditInverse>>,
 }
 
@@ -69,6 +72,7 @@ impl EditReceipt {
             sheet_names_changed: self.sheet_names_changed.clone(),
             local_table_edits: self.local_table_edits,
             sheet_order_changed: self.sheet_order_changed,
+            defined_names_changed: self.defined_names_changed,
             inverse: self.inverse.clone(),
         })
     }
@@ -150,6 +154,13 @@ impl EditReceipt {
     /// batch tell which moved.
     pub(crate) const fn sheet_order_changed(&self) -> bool {
         self.sheet_order_changed
+    }
+
+    /// Returns whether defined names were set, removed, or renamed as
+    /// [`Self::cell_formulas_changed_topology_only`] counts them: the workbooks before and after the
+    /// batch tell which names changed.
+    pub(crate) const fn defined_names_changed(&self) -> bool {
+        self.defined_names_changed
     }
 
     pub(crate) const fn number_formats_changed(&self) -> bool {

@@ -196,6 +196,65 @@ pub(crate) fn affected_formulas(
         .collect())
 }
 
+impl super::CompiledWorkbook {
+    /// Returns the formulas whose results editing the defined names of `before` into those of
+    /// `after` can change: those naming a changed name or a name whose definition refers to one,
+    /// before or after, those whose name graph cycled or reached its limit, and those whose calls
+    /// the call contract rejects. Returns `None` when a formula or a definition calls `INDIRECT`,
+    /// whose text can name any of them.
+    pub(in crate::calculation) fn defined_name_readers(
+        &self,
+        before: &WorkbookSnapshot,
+        after: &WorkbookSnapshot,
+        cancelled: &impl Fn() -> bool,
+    ) -> Result<Option<BTreeSet<CellId>>, ()> {
+        let changed = changed_defined_names(before, after);
+        if changed.is_empty() {
+            return Ok(Some(BTreeSet::new()));
+        }
+        for name in before.defined_names().iter().chain(after.defined_names()) {
+            if cancelled() {
+                return Err(());
+            }
+            if parse_formula_for_calculation(name.formula().as_str(), self.limits)
+                .is_ok_and(|parsed| FormulaTokens::of(parsed.root()).calls_indirect)
+            {
+                return Ok(None);
+            }
+        }
+        let no_sheets = BTreeSet::new();
+        let affected = affected_defined_names(
+            before,
+            after,
+            changed,
+            &BTreeSet::new(),
+            SheetListChange {
+                names: &no_sheets,
+                list_changed: false,
+            },
+            cancelled,
+        )?;
+        let mut readers = BTreeSet::new();
+        for (cell, parsed) in self.asts.iter() {
+            if cancelled() {
+                return Err(());
+            }
+            let tokens = FormulaTokens::of(parsed.root());
+            if tokens.calls_indirect {
+                return Ok(None);
+            }
+            if tokens.references(&affected)
+                || self.name_cycle_cells.contains(cell)
+                || self.name_limit_cells.contains(cell)
+                || contains_rejected_call(parsed.root())
+            {
+                readers.insert(*cell);
+            }
+        }
+        Ok(Some(readers))
+    }
+}
+
 fn all_formulas(
     workbook: &WorkbookSnapshot,
     cancelled: &impl Fn() -> bool,
@@ -303,6 +362,8 @@ struct FormulaTokens {
     names: BTreeSet<String>,
     sheet_names: BTreeSet<String>,
     depends_on_sheet_list: bool,
+    /// Whether the formula calls `INDIRECT`, whose text can name anything.
+    calls_indirect: bool,
 }
 
 impl FormulaTokens {
@@ -337,8 +398,10 @@ impl FormulaTokens {
                     if function_evaluator(name).is_none() {
                         tokens.names.insert(case_insensitive_key(name));
                     }
+                    let function = normalize_name(name);
                     tokens.depends_on_sheet_list |=
-                        matches!(normalize_name(name).as_str(), "SHEET" | "SHEETS" | "CELL");
+                        matches!(function.as_str(), "SHEET" | "SHEETS" | "CELL");
+                    tokens.calls_indirect |= function == "INDIRECT";
                     pending.extend(args);
                 }
                 Expr::Invoke { callee, args } => {

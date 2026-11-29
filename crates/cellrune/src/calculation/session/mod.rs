@@ -30,9 +30,10 @@ pub use dependencies::{CellDependents, CellPrecedents, Dependent, Precedent, Pre
 use error::stale_calculation_cursor_detail;
 pub use error::{SessionError, SessionErrorCode};
 use impact::{
-    affected_formulas, formula_cells, formula_cells_from_workbook, moved_cells,
-    number_format_formulas, public_to_internal, sheet_name_readers, sheet_order_change,
-    table_readers, tables_covered_by, value_dependent_formulas, volatile_input_formulas,
+    affected_formulas, defined_name_readers, formula_cells, formula_cells_from_workbook,
+    moved_cells, number_format_formulas, public_to_internal, sheet_name_readers,
+    sheet_order_change, table_readers, tables_covered_by, value_dependent_formulas,
+    volatile_input_formulas,
 };
 pub use limits::{CancellationToken, SessionLimits};
 pub use transaction::{
@@ -391,12 +392,34 @@ impl WorkbookCalculationSession {
                 }
             }
         }
+        // Defined names set, removed, or renamed change the formulas reading them, which recompile
+        // in place with the new names unless a formula or a name calls `INDIRECT`.
+        let names_changed = local_formula_edits && receipt.defined_names_changed();
+        if names_changed && let Some(compiled) = &self.compiled {
+            match defined_name_readers(self.workbook(), draft.workbook(), compiled, &cancelled)
+                .map_err(|()| SessionError::new(SessionErrorCode::Cancelled, None))?
+            {
+                Some(readers) => {
+                    add_readers(
+                        &mut calculation_changed_cells,
+                        &mut edited_formulas,
+                        readers,
+                    );
+                }
+                None => {
+                    local_formula_edits = false;
+                    edited_formulas.clear();
+                }
+            }
+        }
         // Compiling formulas one by one costs more than compiling the workbook once they are
-        // most of it, so a move or a sheet change that reached that many compiles it again.
+        // most of it, so a move, a sheet change, or a name edit that reached that many compiles
+        // it again.
         if (!receipt.moved_cell_sheets().is_empty()
             || !receipt.sheet_names_changed().is_empty()
             || receipt.local_table_edits()
-            || receipt.sheet_order_changed())
+            || receipt.sheet_order_changed()
+            || receipt.defined_names_changed())
             && self.compiled.as_ref().is_some_and(|compiled| {
                 edited_formulas.len().saturating_mul(2) > compiled.formula_count()
             })
@@ -424,6 +447,14 @@ impl WorkbookCalculationSession {
                     edited_formulas.clear();
                 }
             }
+        }
+        // The compiled state takes the new names, whose positions the formulas it keeps resolve
+        // names by.
+        if local_formula_edits
+            && names_changed
+            && let Some(compiled) = next_compiled.as_ref().or(self.compiled.as_ref())
+        {
+            next_compiled = Some(Arc::new(compiled.with_defined_names(draft.workbook())));
         }
         let formulas_edited = !edited_formulas.is_empty();
         let next_requires_full_rebuild =
