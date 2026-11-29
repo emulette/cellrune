@@ -14,11 +14,15 @@ const BYTE_ORDER_MARK: char = '\u{feff}';
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CsvWriteOptions {
     delimiter: u8,
+    max_cells: Option<u64>,
 }
 
 impl Default for CsvWriteOptions {
     fn default() -> Self {
-        Self { delimiter: b',' }
+        Self {
+            delimiter: b',',
+            max_cells: None,
+        }
     }
 }
 
@@ -37,7 +41,23 @@ impl CsvWriteOptions {
     pub fn with_delimiter(self, delimiter: char) -> Result<Self, CsvError> {
         Ok(Self {
             delimiter: validate_delimiter(delimiter)?,
+            ..self
         })
+    }
+
+    /// Returns these options with a limit on the cells the output holds, counted over the
+    /// rectangle from A1 through the last used row and column. Without one the output is
+    /// unlimited.
+    pub fn with_max_cells(self, max_cells: u64) -> Self {
+        Self {
+            max_cells: Some(max_cells),
+            ..self
+        }
+    }
+
+    /// Returns the limit on the cells the output holds, if any.
+    pub const fn max_cells(self) -> Option<u64> {
+        self.max_cells
     }
 }
 
@@ -50,9 +70,10 @@ impl CsvWriteOptions {
 ///
 /// # Errors
 ///
-/// Returns [`CsvErrorCode::UnknownSheet`], [`CsvErrorCode::StaleCalculation`], or
+/// Returns [`CsvErrorCode::UnknownSheet`], [`CsvErrorCode::StaleCalculation`],
 /// [`CsvErrorCode::UnavailableResult`] naming the first formula without a value, which is the
-/// first formula of the sheet when `calculation` is `None`.
+/// first formula of the sheet when `calculation` is `None`, or
+/// [`CsvErrorCode::TooManyOutputCells`] naming the cell count before anything is written.
 pub fn write_csv(
     workbook: &WorkbookSnapshot,
     calculation: Option<&CalculationSnapshot>,
@@ -72,7 +93,7 @@ pub fn write_csv(
             CellContent::Literal(value) => Some((cell.address(), value.clone())),
             CellContent::Formula(_) => None,
         });
-        return Ok(render(values.collect(), options));
+        return render(values.collect(), options);
     };
     if !calculation.matches_workbook(workbook) {
         return Err(CsvError::new(CsvErrorCode::StaleCalculation));
@@ -108,18 +129,25 @@ pub fn write_csv(
             CsvError::new(CsvErrorCode::UnavailableResult).with_detail(cell.address().to_string())
         );
     }
-    Ok(render(values, options))
+    render(values, options)
 }
 
 /// Renders every row from 1 through the last used one with every column from A through the last
-/// used one.
-fn render(values: BTreeMap<CellAddress, CellValue>, options: CsvWriteOptions) -> Vec<u8> {
+/// used one, once their cells are within the limit.
+fn render(
+    values: BTreeMap<CellAddress, CellValue>,
+    options: CsvWriteOptions,
+) -> Result<Vec<u8>, CsvError> {
     let (Some(last_row), Some(last_column)) = (
         values.keys().map(|address| address.row().get()).max(),
         values.keys().map(|address| address.column().get()).max(),
     ) else {
-        return Vec::new();
+        return Ok(Vec::new());
     };
+    let cells = u64::from(last_row) * u64::from(last_column);
+    if options.max_cells.is_some_and(|max_cells| cells > max_cells) {
+        return Err(CsvError::new(CsvErrorCode::TooManyOutputCells).with_detail(cells.to_string()));
+    }
     let delimiter = char::from(options.delimiter);
     let mut output = String::new();
     let mut entries = values.into_iter().peekable();
@@ -136,7 +164,7 @@ fn render(values: BTreeMap<CellAddress, CellValue>, options: CsvWriteOptions) ->
         }
         output.push_str("\r\n");
     }
-    output.into_bytes()
+    Ok(output.into_bytes())
 }
 
 fn push_value(output: &mut String, value: &CellValue, delimiter: char) {

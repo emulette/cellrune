@@ -252,6 +252,7 @@ fn registry() -> Vec<Vec<&'static str>> {
             UnknownSheet,
             StaleCalculation,
             UnavailableResult,
+            TooManyOutputCells,
         ),
         codes!(DefinedNameAnalysisErrorKind::as_str;
             UnknownCurrentSheet,

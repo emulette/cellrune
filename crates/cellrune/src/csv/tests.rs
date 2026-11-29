@@ -356,3 +356,35 @@ fn a_sheet_without_formulas_needs_no_calculation() {
     assert_eq!(error.code(), CsvErrorCode::UnavailableResult);
     assert_eq!(error.detail(), Some("C3"));
 }
+
+#[test]
+fn a_write_limit_refuses_output_with_more_cells_before_writing() {
+    let sheet = SheetId::new(1).expect("sheet");
+    let mut draft = WorkbookDraft::new();
+    for address in ["A1", "J10"] {
+        draft
+            .apply_changes(EditBatch::new([WorkbookChange::set_cell_value(
+                sheet,
+                CellAddress::from_a1(address).expect("a1"),
+                CellValue::number(1.0).expect("number"),
+            )]))
+            .expect("value");
+    }
+    // The output holds every cell of A1:J10.
+    let error = write_csv(
+        draft.workbook(),
+        None,
+        sheet,
+        CsvWriteOptions::default().with_max_cells(99),
+    )
+    .expect_err("past the limit");
+    assert_eq!(error.code(), CsvErrorCode::TooManyOutputCells);
+    assert_eq!(error.detail(), Some("100"));
+    for options in [
+        CsvWriteOptions::default().with_max_cells(100),
+        CsvWriteOptions::default(),
+    ] {
+        let bytes = write_csv(draft.workbook(), None, sheet, options).expect("within the limit");
+        assert_eq!(bytes.iter().filter(|byte| **byte == b'\n').count(), 10);
+    }
+}

@@ -281,6 +281,7 @@ These codes come from the `cellrune` crate. Interop, Python, Node.js, and MCP re
 | `csv.write.unknown_sheet` | The exported sheet is not in the workbook. |
 | `csv.write.stale_calculation` | The calculation belongs to another workbook revision. |
 | `csv.write.unavailable_result` | A formula in the exported sheet has no calculated value. |
+| `csv.write.too_many_cells` | The output has more cells than the write limit allows. |
 
 ### Defined-name analysis (`DefinedNameAnalysisErrorKind`)
 

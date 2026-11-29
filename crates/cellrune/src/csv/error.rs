@@ -15,6 +15,7 @@ const MESSAGE_INVALID_VALUE: &str = "CSV input holds a value the workbook reject
 const MESSAGE_UNKNOWN_SHEET: &str = "workbook does not contain the requested sheet";
 const MESSAGE_STALE_CALCULATION: &str = "calculation does not belong to the current workbook";
 const MESSAGE_UNAVAILABLE_RESULT: &str = "a formula in the exported sheet has no calculated value";
+const MESSAGE_TOO_MANY_OUTPUT_CELLS: &str = "CSV output has more cells than the write limit allows";
 
 /// Stable machine-readable CSV failure classes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -44,6 +45,8 @@ pub enum CsvErrorCode {
     StaleCalculation,
     /// A formula in the exported sheet has no calculated value.
     UnavailableResult,
+    /// The output has more cells than the write limit allows.
+    TooManyOutputCells,
 }
 
 impl CsvErrorCode {
@@ -62,6 +65,7 @@ impl CsvErrorCode {
             Self::UnknownSheet => "csv.write.unknown_sheet",
             Self::StaleCalculation => "csv.write.stale_calculation",
             Self::UnavailableResult => "csv.write.unavailable_result",
+            Self::TooManyOutputCells => "csv.write.too_many_cells",
         }
     }
 
@@ -79,6 +83,7 @@ impl CsvErrorCode {
             Self::UnknownSheet => MESSAGE_UNKNOWN_SHEET,
             Self::StaleCalculation => MESSAGE_STALE_CALCULATION,
             Self::UnavailableResult => MESSAGE_UNAVAILABLE_RESULT,
+            Self::TooManyOutputCells => MESSAGE_TOO_MANY_OUTPUT_CELLS,
         }
     }
 }
