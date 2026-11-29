@@ -121,22 +121,22 @@ pub(super) fn cell(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr])
         Ok(rect) => rect,
         Err(kind) => return Value::Error(kind),
     };
+    // A range reports its upper-left cell, as a single cell reports itself.
     let first = (rect.sheet, rect.row_start, rect.col_start);
-    let single = rect.is_single_cell();
     match info_type.as_str() {
         "address" if rect.sheet == context.sheet() => engine.bounded_text(format!(
             "${}${}",
             column_label(rect.col_start),
             rect.row_start
         )),
-        "col" if single => Value::Number(f64::from(rect.col_start)),
+        "col" => Value::Number(f64::from(rect.col_start)),
         "row" => Value::Number(f64::from(rect.row_start)),
         "contents" => match engine.read_reference_cell(context, first) {
             Ok(Value::Blank) => Value::Number(0.0),
             Ok(value) => value,
             Err(kind) => Value::Error(kind),
         },
-        "type" if single => match engine.read_reference_cell(context, first) {
+        "type" => match engine.read_reference_cell(context, first) {
             Ok(Value::Blank) if engine.cell_has_formula(first) => {
                 Value::Error(ErrorKind::Unsupported)
             }

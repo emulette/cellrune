@@ -60,6 +60,10 @@ fn cell_reports_address_position_contents_and_type_from_the_workbook() {
         ("D14", "=CELL(\"type\",B6)"),
         ("D15", "=CELL(\"ADDRESS\",B3)"),
         ("D16", "=CELL(\"Row\",B3)"),
+        // A range reports its upper-left cell (Mac Excel 16.115.2).
+        ("D17", "=CELL(\"col\",B3:C9)"),
+        ("D18", "=CELL(\"type\",B2:C9)"),
+        ("D19", "=CELL(\"type\",B30:C31)"),
     ]);
     for (address, expected) in [
         ("D1", CellValue::Text("$B$3".to_owned())),
@@ -78,6 +82,9 @@ fn cell_reports_address_position_contents_and_type_from_the_workbook() {
         ("D14", CellValue::Text("l".to_owned())),
         ("D15", CellValue::Text("$B$3".to_owned())),
         ("D16", CellValue::number(3.0).expect("finite")),
+        ("D17", CellValue::number(2.0).expect("finite")),
+        ("D18", CellValue::Text("l".to_owned())),
+        ("D19", CellValue::Text("b".to_owned())),
     ] {
         assert_eq!(
             materialized_result(&calculation, sheet_id, address),
@@ -98,9 +105,6 @@ fn cell_leaves_host_and_format_dependent_information_unsupported() {
         // An omitted or empty reference reads the selection at calculation time.
         ("D5", "=CELL(\"row\")"),
         ("D6", "=CELL(\"row\",)"),
-        // Excel was not measured on a multi-cell "col" or "type".
-        ("D7", "=CELL(\"col\",B3:C9)"),
-        ("D8", "=CELL(\"type\",B3:C9)"),
         ("D9", "=CELL(\"prefix\",B3)"),
         ("D10", "=CELL(\"no such type\",B3)"),
     ];
