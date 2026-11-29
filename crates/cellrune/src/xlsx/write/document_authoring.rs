@@ -17,7 +17,9 @@ use super::phonetic_preservation::ensure_phonetic_edit_preservation;
 use super::saved_result_marker::marked;
 use super::serialization::validate_phonetic_limits;
 use super::sheet_copy_parts::{CopySource, duplicate_sheet_parts, highest_vml_block};
-use super::sheet_deletion::{plan_sheet_deletion, remove_pivot_cache_entries};
+use super::sheet_deletion::{
+    plan_sheet_deletion, remove_pivot_cache_entries, tab_selection_changes,
+};
 use super::sheet_positions::with_explicit_positions;
 use super::sheet_reference_patch::patch_grid_references;
 use super::sheet_reference_patch::rewrite_sheet_references;
@@ -36,11 +38,12 @@ use super::worksheet_edit::{
     read_date_typed_cells,
 };
 use super::worksheet_patch::{WorksheetCacheAction, WorksheetCellUpdate, patch_worksheet};
-use super::worksheet_view_edit::{patch_frozen_pane, without_tab_selection};
+use super::worksheet_view_edit::{patch_frozen_pane, with_tab_selection, without_tab_selection};
 use super::{
     RecalculatedWorkbook, RecalculationWriteOptions, WriteLimits, WriteProvenance, WriteReport,
     XlsxWriteError, XlsxWriteErrorCode,
 };
+use crate::SheetVisibility;
 use crate::calculation::grid_rewrite::GridChange;
 use crate::draft::DraftCellMutation;
 use crate::grid::GridEdit;
@@ -342,6 +345,30 @@ pub(super) fn write_document_package(
         new_content_types.insert(part, CONTENT_WORKSHEET.into());
     }
 
+    // Hiding or deleting a visible tab may hand activity, and with it the tab selection, on.
+    let tab_hidden_or_deleted = document
+        .workbook()
+        .tab_order()
+        .into_iter()
+        .filter(|(_, visibility)| *visibility == SheetVisibility::Visible)
+        .any(|(id, _)| {
+            !draft
+                .workbook()
+                .tab_order()
+                .contains(&(id, SheetVisibility::Visible))
+        });
+    let tab_selection = if tab_hidden_or_deleted {
+        tab_selection_changes(
+            document.workbook(),
+            draft.workbook(),
+            draft.tab_steps(),
+            &source_reader.read_part(workbook_part)?,
+            workbook_part,
+            limits,
+        )?
+    } else {
+        BTreeMap::new()
+    };
     let relevant_existing_sheets = draft
         .cell_mutations()
         .keys()
@@ -359,6 +386,7 @@ pub(super) fn write_document_package(
         .chain(format_edits.keys().copied())
         .chain(layout_changes.keys().copied())
         .chain(copy_parts.keys().copied())
+        .chain(tab_selection.keys().copied())
         .chain(
             draft
                 .grid_histories()
@@ -737,6 +765,18 @@ pub(super) fn write_document_package(
         }
         if let Some(changes) = layout_changes.get(&sheet_id) {
             bytes = patch_sheet_layout(&bytes, &sheet_source.part, changes, limits)?;
+        }
+        match tab_selection.get(&sheet_id) {
+            Some(true) if !copied => {
+                bytes = with_tab_selection(&bytes, &sheet_source.part, limits)?;
+            }
+            Some(false) if !copied => {
+                if let Some(unselected) = without_tab_selection(&bytes, &sheet_source.part, limits)?
+                {
+                    bytes = unselected;
+                }
+            }
+            _ => {}
         }
         if copied {
             additions.insert(sheet_source.output, bytes);

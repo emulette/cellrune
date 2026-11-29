@@ -826,10 +826,12 @@ than guessing a name from a different XLSX crate (`calamine`,
   before them. A deleted first tab hands its role to the tab now at its
   place; a deleted active tab hands activity to the nearest visible tab
   after it, else the nearest visible tab before it, as Excel does, and an
-  `activeTab` of 0 is omitted; `tabSelected` is left as it was. Hiding the
-  active tab hands activity on the same way, adding a `workbookView` where the
-  workbook has none, and a new workbook whose first sheet is hidden activates
-  its first visible sheet.
+  `activeTab` of 0 is omitted. Hiding the active tab hands activity on the
+  same way, adding a `workbookView` where the workbook has none. Either way the
+  sheet that becomes active gets `tabSelected` on its default sheet view and a
+  hidden one loses it, as Excel saves them, since Excel groups a hidden tab left
+  selected with the active one. A new workbook whose first sheet is hidden
+  activates its first visible sheet.
   Conditional formats, data validations, x14 formulas, and chart series that
   name a deleted sheet become `#REF!`; a sparkline whose data names one loses
   its data source and keeps its location, and an internal hyperlink keeps its

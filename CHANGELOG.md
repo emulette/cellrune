@@ -45,7 +45,9 @@ inventories, and measurements belong in the linked documentation rather than in 
 - Template and add-in workbooks open, as XLSX or XLSM by whether they enable macros.
 - Part names match regardless of ASCII case, as OPC defines, so a content type override or
   relationship spelled in another case than its entry is found.
-- Hiding the active sheet activates the nearest visible sheet, as deleting it does, and a new
+- Hiding the active sheet activates the nearest visible sheet, as deleting it does, and the sheet
+  that becomes active after either takes the tab selection, which a hidden sheet gives up, as
+  Excel saves them; Excel grouped a hidden sheet left selected with the active one. A new
   workbook whose first sheet is hidden activates its first visible sheet.
 - A structural edit refused for a formula it cannot parse no longer calls itself a rename.
 

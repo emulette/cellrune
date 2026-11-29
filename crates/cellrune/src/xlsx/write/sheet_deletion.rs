@@ -404,6 +404,80 @@ pub(super) fn patch_workbook_view(
     Ok(patched.into_owned())
 }
 
+/// Returns the sheets whose tab selection moves because the draft hides or deletes the active tab
+/// of the workbook in `workbook_bytes`: the tab that becomes active is selected, and the hidden one
+/// is unselected, as Excel saves both. A hidden tab left selected is grouped with the active one.
+pub(super) fn tab_selection_changes(
+    original: &WorkbookSnapshot,
+    draft: &WorkbookSnapshot,
+    steps: &[TabStep],
+    workbook_bytes: &[u8],
+    source: &PartPath,
+    limits: WriteLimits,
+) -> Result<BTreeMap<SheetId, bool>, XlsxWriteError> {
+    let mut changes = BTreeMap::new();
+    let source_tabs = original.tab_order();
+    let draft_tabs = draft.tab_order();
+    let Some((active, _)) = source_tabs.get(source_active_tab(workbook_bytes, source, limits)?)
+    else {
+        return Ok(changes);
+    };
+    let placement = TabPlacement::between(original, draft, steps);
+    let source_position = source_tabs
+        .iter()
+        .position(|(id, _)| id == active)
+        .expect("the active tab is a source tab");
+    let Some((handed_to, _)) = draft_tabs.get(placement.active(source_position)) else {
+        return Ok(changes);
+    };
+    if handed_to == active {
+        return Ok(changes);
+    }
+    if draft.sheet_by_id(*active).is_some() {
+        changes.insert(*active, false);
+    }
+    if draft.sheet_by_id(*handed_to).is_some() {
+        changes.insert(*handed_to, true);
+    }
+    Ok(changes)
+}
+
+/// Returns the source position of the active tab the first `<workbookView>` names, 0 when it
+/// names none.
+fn source_active_tab(
+    bytes: &[u8],
+    source: &PartPath,
+    limits: WriteLimits,
+) -> Result<usize, XlsxWriteError> {
+    let mut xml = namespace_reader(bytes, limits.max_xml_depth());
+    let mut buffer = Vec::new();
+    loop {
+        let event =
+            read_event(&mut xml, &mut buffer).map_err(|error| invalid_xml(source, error))?;
+        match event {
+            Event::Start(element) | Event::Empty(element)
+                if element.local_name().as_ref() == "workbookView" =>
+            {
+                for attribute in element.attributes().with_checks(true) {
+                    let attribute = attribute.map_err(|error| invalid_xml(source, error))?;
+                    if attribute.key.local_name().as_ref() == "activeTab" {
+                        return Ok(attribute
+                            .normalized_value(XmlVersion::Implicit1_0)
+                            .ok()
+                            .and_then(|value| value.parse::<usize>().ok())
+                            .unwrap_or(0));
+                    }
+                }
+                return Ok(0);
+            }
+            Event::Start(element) if element.local_name().as_ref() == "sheets" => return Ok(0),
+            Event::Eof => return Ok(0),
+            _ => {}
+        }
+        buffer.clear();
+    }
+}
+
 /// Removes the `<pivotCache>` entries whose relationship is in `relationship_ids`, and the
 /// `<pivotCaches>` container once it would be empty.
 pub(super) fn remove_pivot_cache_entries(

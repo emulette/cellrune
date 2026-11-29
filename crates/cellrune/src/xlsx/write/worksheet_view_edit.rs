@@ -249,6 +249,151 @@ pub(super) fn without_tab_selection(
     Ok(Some(output))
 }
 
+/// Returns a worksheet's XML with `tabSelected="1"` on its default sheet view, the one of
+/// `workbookViewId` 0, adding that view, and the `<sheetViews>` holding it, where the worksheet
+/// has none. Excel selects the tab it activates when the active tab is hidden or deleted.
+pub(super) fn with_tab_selection(
+    bytes: &[u8],
+    source: &PartPath,
+    limits: WriteLimits,
+) -> Result<Vec<u8>, XlsxWriteError> {
+    enforce_bytes(bytes.len(), limits, source)?;
+    let mut xml = configured_reader(bytes, limits);
+    let mut writer = Writer::new(Cursor::new(Vec::new()));
+    let mut buffer = Vec::new();
+    let mut depth = 0_u64;
+    let mut worksheet_name = None::<String>;
+    let mut sheet_views_name = None::<String>;
+    let mut saw_sheet_views = false;
+    let mut saw_default_view = false;
+    loop {
+        let event =
+            read_event(&mut xml, &mut buffer).map_err(|error| invalid_xml(source, error))?;
+        match event {
+            Event::Start(element) => {
+                depth = depth.saturating_add(1);
+                enforce_depth(depth, limits, source)?;
+                let local = element.local_name().as_ref().to_owned();
+                let name = element.name().as_ref().to_owned();
+                if depth == 1 {
+                    worksheet_name = Some(name);
+                    write_event(&mut writer, Event::Start(element.into_owned()), source)?;
+                } else if depth == 2 && local == "sheetViews" {
+                    saw_sheet_views = true;
+                    sheet_views_name = Some(name);
+                    write_event(&mut writer, Event::Start(element.into_owned()), source)?;
+                } else if depth == 3
+                    && sheet_views_name.is_some()
+                    && local == "sheetView"
+                    && workbook_view_id(&element, source)? == 0
+                {
+                    saw_default_view = true;
+                    write_event(
+                        &mut writer,
+                        Event::Start(selected_view(&element, source)?),
+                        source,
+                    )?;
+                } else {
+                    if depth == 2 && !saw_sheet_views && !before_sheet_views(&local) {
+                        write_selected_sheet_views(&mut writer, worksheet_name.as_deref(), source)?;
+                        saw_sheet_views = true;
+                    }
+                    write_event(&mut writer, Event::Start(element.into_owned()), source)?;
+                }
+            }
+            Event::Empty(element) => {
+                let element_depth = depth.saturating_add(1);
+                enforce_depth(element_depth, limits, source)?;
+                let local = element.local_name().as_ref().to_owned();
+                if element_depth == 2 && local == "sheetViews" {
+                    saw_sheet_views = true;
+                    let name = element.name().as_ref().to_owned();
+                    write_event(&mut writer, Event::Start(element.into_owned()), source)?;
+                    write_selected_view(&mut writer, &name, source)?;
+                    write_event(&mut writer, Event::End(BytesEnd::new(name)), source)?;
+                } else if element_depth == 3
+                    && sheet_views_name.is_some()
+                    && local == "sheetView"
+                    && workbook_view_id(&element, source)? == 0
+                {
+                    saw_default_view = true;
+                    write_event(
+                        &mut writer,
+                        Event::Empty(selected_view(&element, source)?),
+                        source,
+                    )?;
+                } else {
+                    if element_depth == 2 && !saw_sheet_views && !before_sheet_views(&local) {
+                        write_selected_sheet_views(&mut writer, worksheet_name.as_deref(), source)?;
+                        saw_sheet_views = true;
+                    }
+                    write_event(&mut writer, Event::Empty(element.into_owned()), source)?;
+                }
+            }
+            Event::End(element) => {
+                if depth == 2 && element.local_name().as_ref() == "sheetViews" {
+                    if !saw_default_view {
+                        let name = sheet_views_name.as_deref().unwrap_or("sheetViews");
+                        write_selected_view(&mut writer, name, source)?;
+                    }
+                    sheet_views_name = None;
+                }
+                write_event(&mut writer, Event::End(element.into_owned()), source)?;
+                depth = depth.saturating_sub(1);
+            }
+            Event::Eof => break,
+            other => write_event(&mut writer, other.into_owned(), source)?,
+        }
+        buffer.clear();
+    }
+    let output = writer.into_inner().into_inner();
+    enforce_bytes(output.len(), limits, source)?;
+    Ok(output)
+}
+
+/// Whether a worksheet child named `local` comes before `<sheetViews>` in schema order.
+fn before_sheet_views(local: &str) -> bool {
+    matches!(local, "sheetPr" | "dimension")
+}
+
+/// Returns a sheet view with `tabSelected="1"` in place of any `tabSelected` it held.
+fn selected_view(
+    element: &BytesStart<'_>,
+    source: &PartPath,
+) -> Result<BytesStart<'static>, XlsxWriteError> {
+    let mut output = BytesStart::new(element.name().as_ref().to_owned());
+    output.push_attribute(("tabSelected", "1"));
+    for attribute in element.attributes().with_checks(true) {
+        let attribute = attribute.map_err(|error| invalid_xml(source, error))?;
+        if attribute.key.local_name().as_ref() != "tabSelected" {
+            output.push_attribute(attribute);
+        }
+    }
+    Ok(output.into_owned())
+}
+
+fn write_selected_sheet_views(
+    writer: &mut Writer<Cursor<Vec<u8>>>,
+    worksheet_name: Option<&str>,
+    source: &PartPath,
+) -> Result<(), XlsxWriteError> {
+    let name = qualified_sibling_name(worksheet_name.unwrap_or("worksheet"), "sheetViews");
+    write_event(writer, Event::Start(BytesStart::new(name.as_str())), source)?;
+    write_selected_view(writer, &name, source)?;
+    write_event(writer, Event::End(BytesEnd::new(name)), source)
+}
+
+fn write_selected_view(
+    writer: &mut Writer<Cursor<Vec<u8>>>,
+    sheet_views_name: &str,
+    source: &PartPath,
+) -> Result<(), XlsxWriteError> {
+    let mut view = BytesStart::new(qualified_sibling_name(sheet_views_name, "sheetView"));
+    view.push_attribute(("tabSelected", "1"));
+    view.push_attribute(("workbookViewId", "0"));
+    write_event(writer, Event::Empty(view), source)
+}
+
 /// Returns a `<sheetView>` at `depth` 3, under `<worksheet><sheetViews>`, without `tabSelected`,
 /// and any other element as it is.
 fn unselected_view(
@@ -467,7 +612,7 @@ fn resource_error(
 
 #[cfg(test)]
 mod tests {
-    use super::{patch_frozen_pane, without_tab_selection};
+    use super::{patch_frozen_pane, with_tab_selection, without_tab_selection};
     use crate::xlsx::package::PartPath;
     use crate::{FrozenPane, WriteLimits, XlsxWriteErrorCode};
 
@@ -642,6 +787,37 @@ mod tests {
             without_tab_selection(unselected, &source(), WriteLimits::default())
                 .expect("patch")
                 .is_none()
+        );
+    }
+
+    #[test]
+    fn tab_selection_lands_on_the_default_view_or_a_view_added_for_it() {
+        let select = |xml: &str| {
+            String::from_utf8(
+                with_tab_selection(xml.as_bytes(), &source(), WriteLimits::default())
+                    .expect("selected"),
+            )
+            .expect("UTF-8")
+        };
+        assert_eq!(
+            select(
+                r#"<x:worksheet xmlns:x="m"><x:sheetViews><x:sheetView workbookViewId="1"/><x:sheetView tabSelected="0" zoomScale="90" workbookViewId="0"><x:selection activeCell="B2"/></x:sheetView></x:sheetViews><x:sheetData/></x:worksheet>"#
+            ),
+            r#"<x:worksheet xmlns:x="m"><x:sheetViews><x:sheetView workbookViewId="1"/><x:sheetView tabSelected="1" zoomScale="90" workbookViewId="0"><x:selection activeCell="B2"/></x:sheetView></x:sheetViews><x:sheetData/></x:worksheet>"#
+        );
+        assert_eq!(
+            select(r#"<worksheet><sheetViews/><sheetData/></worksheet>"#),
+            r#"<worksheet><sheetViews><sheetView tabSelected="1" workbookViewId="0"/></sheetViews><sheetData/></worksheet>"#
+        );
+        assert_eq!(
+            select(
+                r#"<worksheet><sheetViews><sheetView workbookViewId="1"/></sheetViews><sheetData/></worksheet>"#
+            ),
+            r#"<worksheet><sheetViews><sheetView workbookViewId="1"/><sheetView tabSelected="1" workbookViewId="0"/></sheetViews><sheetData/></worksheet>"#
+        );
+        assert_eq!(
+            select(r#"<worksheet><sheetPr/><dimension ref="A1"/><sheetData/></worksheet>"#),
+            r#"<worksheet><sheetPr/><dimension ref="A1"/><sheetViews><sheetView tabSelected="1" workbookViewId="0"/></sheetViews><sheetData/></worksheet>"#
         );
     }
 }

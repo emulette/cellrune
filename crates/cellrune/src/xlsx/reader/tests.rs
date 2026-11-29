@@ -1118,6 +1118,96 @@ fn hiding_the_active_sheet_activates_the_next_visible_sheet() {
 }
 
 #[test]
+fn hiding_the_active_sheet_moves_the_tab_selection_as_excel_saves_it() {
+    // As Mac Excel 16.115.2 saves four tabs with B active, then hides B: `activeTab` names C, B's
+    // view loses `tabSelected`, and C's gains it. A hidden tab left selected is grouped with C.
+    let tab_names = ["A", "B", "C", "D"];
+    let workbook = format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <bookViews><workbookView xWindow="0" activeTab="1"/></bookViews>
+  <sheets>{}</sheets>
+</workbook>"#,
+        (1..=4)
+            .map(|index| format!(
+                r#"<sheet name="{}" sheetId="{index}" r:id="rId{index}"/>"#,
+                tab_names[index - 1]
+            ))
+            .collect::<String>()
+    );
+    let relationships = format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{}<Relationship Id="rId9" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>"#,
+        (1..=4)
+            .map(|index| format!(
+                r#"<Relationship Id="rId{index}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet{index}.xml"/>"#
+            ))
+            .collect::<String>()
+    );
+    let content_types = CONTENT_TYPES.replace(
+        "</Types>",
+        r#"<Override PartName="/xl/worksheets/sheet3.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/worksheets/sheet4.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>"#,
+    );
+    let viewed = |selected: bool| {
+        format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><dimension ref="A1"/><sheetViews><sheetView {}workbookViewId="0"/></sheetViews><sheetData/></worksheet>"#,
+            if selected { r#"tabSelected="1" "# } else { "" }
+        )
+    };
+    let unviewed = r#"<?xml version="1.0" encoding="UTF-8"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><dimension ref="A1"/><sheetData/></worksheet>"#;
+    let (sheet1, sheet2, sheet4) = (viewed(false), viewed(true), viewed(false));
+    let mut output = Cursor::new(Vec::new());
+    {
+        let mut writer = ZipWriter::new(&mut output);
+        let options = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+        for (name, contents) in [
+            ("[Content_Types].xml", content_types.as_str()),
+            ("_rels/.rels", ROOT_RELATIONSHIPS),
+            ("xl/workbook.xml", workbook.as_str()),
+            ("xl/_rels/workbook.xml.rels", relationships.as_str()),
+            ("xl/styles.xml", STYLES),
+            ("xl/worksheets/sheet1.xml", sheet1.as_str()),
+            ("xl/worksheets/sheet2.xml", sheet2.as_str()),
+            ("xl/worksheets/sheet3.xml", unviewed),
+            ("xl/worksheets/sheet4.xml", sheet4.as_str()),
+        ] {
+            writer.start_file(name, options).expect("start entry");
+            writer.write_all(contents.as_bytes()).expect("write entry");
+        }
+        writer.finish().expect("finish archive");
+    }
+    let archive = output.into_inner();
+    let document = open_xlsx_document_bytes(&archive, OpenOptions::default()).expect("document");
+    let mut draft = WorkbookDraft::from_document(&document);
+    draft
+        .set_sheet_visibility(SheetId::new(2).expect("B"), SheetVisibility::Hidden)
+        .expect("hide the active sheet");
+    let edits = crate::write_xlsx_draft_edits_bytes(&draft, crate::WriteOptions::default())
+        .expect("minimal write");
+    assert!(archive_text(edits.bytes(), "xl/workbook.xml").contains(r#"activeTab="2""#));
+    let selected = |part: &str| archive_text(edits.bytes(), part).contains(r#"tabSelected="1""#);
+    assert!(
+        !selected("xl/worksheets/sheet2.xml"),
+        "the hidden tab is unselected"
+    );
+    assert!(
+        selected("xl/worksheets/sheet3.xml"),
+        "the activated tab is selected"
+    );
+    assert!(
+        archive_text(edits.bytes(), "xl/worksheets/sheet3.xml").contains(
+            r#"<dimension ref="A1"/><sheetViews><sheetView tabSelected="1" workbookViewId="0"/></sheetViews><sheetData/>"#
+        )
+    );
+    assert_eq!(
+        archive_text(&archive, "xl/worksheets/sheet4.xml"),
+        archive_text(edits.bytes(), "xl/worksheets/sheet4.xml"),
+    );
+}
+
+#[test]
 fn duplicate_self_closing_sheet_data_is_rejected() {
     for worksheet in [
         r#"<?xml version="1.0" encoding="UTF-8"?>
