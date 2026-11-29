@@ -18,7 +18,7 @@ use crate::calculation::graph::{DependencyGraph, DependencyNode};
 use crate::calculation::lambda::{is_local_name, walk_local_scope};
 use crate::calculation::runtime::{Rect, RectSpan, ReferenceArea, ReferenceValue};
 use crate::calculation::scope::{CallableValue, DefinedLambdaId, ScopeValue};
-use crate::{CellAddress, CellContent, DefinedNameScope};
+use crate::{CellAddress, CellContent};
 use crate::{SheetId, Table, TableId, WorkbookSnapshot};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -343,13 +343,7 @@ impl Engine<'_> {
         name: &str,
         visited: &mut VisitedDefinitions,
     ) -> Option<(EvalContext<'scope>, &'engine Expr)> {
-        if sheet.end_name.is_some() {
-            return None;
-        }
-        let sheet_index = self.workbook.sheet_index_by_name(&sheet.name)?;
-        let scope = DefinedNameScope::Sheet(self.workbook.sheets()[sheet_index].id());
-        let (id, named) =
-            self.resolve_name_expr_with_id_for_scope(sheet_index, Some(scope), name)?;
+        let (id, named) = self.resolve_qualified_name_expr(sheet, name)?;
         if !visited.values.insert(id.clone()) {
             return None;
         }

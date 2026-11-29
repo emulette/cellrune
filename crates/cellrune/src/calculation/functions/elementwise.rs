@@ -377,8 +377,9 @@ pub(super) fn value_argument_holds_array_value(
 fn defined_name_holds_array(engine: &Engine<'_>, context: EvalContext<'_>, expr: &Expr) -> bool {
     match expr {
         Expr::Paren(inner) => defined_name_holds_array(engine, context, inner),
-        Expr::Name(name) if context.binding(name).is_none() => engine
-            .resolve_name_expr_with_id_in_context(context, name)
+        Expr::Name(name) if context.binding(name).is_some() => false,
+        Expr::Name(_) | Expr::QualifiedName { .. } => engine
+            .resolve_named_expr(context, expr)
             .is_some_and(|(id, named)| {
                 holds_array_value(
                     context

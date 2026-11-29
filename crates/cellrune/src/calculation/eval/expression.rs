@@ -119,6 +119,10 @@ impl Engine<'_> {
             Expr::Missing => ScopeValue::Missing,
             Expr::Paren(inner) => self.eval_scope_value(context, inner),
             Expr::Name(name) => self.eval_name_scope_value(context, name, None),
+            Expr::QualifiedName { .. } => self.resolve_named_expr(context, expr).map_or_else(
+                || scope_error(ErrorKind::Name),
+                |(id, named)| self.eval_definition_scope_value(context, id, named),
+            ),
             Expr::BuiltinCallable(callable) => {
                 self.eval_name_scope_value(context, callable.canonical_name(), Some(*callable))
             }
@@ -240,7 +244,10 @@ impl Engine<'_> {
                 return self.eval_final_scalar_unparenthesized(context, inner);
             }
             let may_return_callable = match expr {
-                Expr::Name(_) | Expr::BuiltinCallable(_) | Expr::Invoke { .. } => true,
+                Expr::Name(_)
+                | Expr::QualifiedName { .. }
+                | Expr::BuiltinCallable(_)
+                | Expr::Invoke { .. } => true,
                 Expr::Call { name, .. } => {
                     function_result_kind(name).is_some_and(|kind| {
                         matches!(
@@ -306,27 +313,33 @@ impl Engine<'_> {
         if let Some(value) = context.binding(name) {
             return Some(value.clone());
         }
-        match self.resolve_name_expr_with_id_in_context(context, name) {
-            Some((id, named)) if crate::calculation::lambda::definition(named).is_some() => Some(
-                lambda_scope_value(context, &named_lambda_args(named), Some(id)),
-            ),
-            Some((id, named)) => {
-                let _active_name = match context.enter_defined_name(self.calculation_limits()) {
-                    Ok(active) => active,
-                    Err(kind) => return Some(scope_error(kind)),
-                };
-                let context = context
-                    .without_bindings()
-                    .with_defined_name_scope(Some(id.scope()));
-                // A defined name's formula is a root of its own.
-                Some(if is_root_sum(named) {
-                    self.eval_final_array(context, named)
-                        .map_or_else(scope_error, scope_from_array)
-                } else {
-                    self.eval_scope_value(context, named)
-                })
-            }
-            None => None,
+        self.resolve_name_expr_with_id_in_context(context, name)
+            .map(|(id, named)| self.eval_definition_scope_value(context, id, named))
+    }
+
+    /// Evaluates the formula of the defined name `id` in its own scope, or reads its LAMBDA.
+    fn eval_definition_scope_value(
+        &self,
+        context: EvalContext<'_>,
+        id: DefinedLambdaId,
+        named: &Expr,
+    ) -> ScopeValue {
+        if crate::calculation::lambda::definition(named).is_some() {
+            return lambda_scope_value(context, &named_lambda_args(named), Some(id));
+        }
+        let _active_name = match context.enter_defined_name(self.calculation_limits()) {
+            Ok(active) => active,
+            Err(kind) => return scope_error(kind),
+        };
+        let context = context
+            .without_bindings()
+            .with_defined_name_scope(Some(id.scope()));
+        // A defined name's formula is a root of its own.
+        if is_root_sum(named) {
+            self.eval_final_array(context, named)
+                .map_or_else(scope_error, scope_from_array)
+        } else {
+            self.eval_scope_value(context, named)
         }
     }
 
@@ -395,7 +408,9 @@ impl Engine<'_> {
                 .and_then(|rect| self.implicit_intersection_rect(context, rect))
                 .and_then(|rect| self.scalar_reference_cell(context, rect))
                 .map_or_else(Value::Error, |evaluated| evaluated.value),
-            Expr::Name(name) => match self.resolve_name_expr_with_id_in_context(context, name) {
+            Expr::Name(_) | Expr::QualifiedName { .. } => match self
+                .resolve_named_expr(context, expr)
+            {
                 Some((id, named)) => match context.enter_defined_name(self.calculation_limits()) {
                     Ok(_active_name) => self.eval_implicit_intersection(
                         context
@@ -454,7 +469,7 @@ impl Engine<'_> {
             Expr::Text(text) => ScalarEvaluation::new(Value::Text(text.clone())),
             Expr::Logical(logical) => ScalarEvaluation::new(Value::Logical(*logical)),
             Expr::ErrorLit(kind) => ScalarEvaluation::new(Value::Error(*kind)),
-            Expr::ExternalReference(_) | Expr::QualifiedName { .. } => {
+            Expr::ExternalReference(_) => {
                 ScalarEvaluation::new(Value::Error(ErrorKind::Unsupported))
             }
             Expr::Missing => ScalarEvaluation::new(Value::Blank),
@@ -474,22 +489,23 @@ impl Engine<'_> {
                     _ => ScalarEvaluation::new(Value::Error(ErrorKind::Value)),
                 }
             }
-            Expr::Name(name) => match context.binding(name) {
-                Some(value) => self.scalar_from_scope(context, value),
-                None => match self.resolve_name_expr_with_id_in_context(context, name) {
-                    Some((id, named)) => {
-                        match context.enter_defined_name(self.calculation_limits()) {
-                            Ok(_active_name) => self.eval_final_scalar(
-                                context
-                                    .without_bindings()
-                                    .with_defined_name_scope(Some(id.scope())),
-                                named,
-                            ),
-                            Err(kind) => ScalarEvaluation::new(Value::Error(kind)),
-                        }
-                    }
-                    None => ScalarEvaluation::new(Value::Error(ErrorKind::Name)),
+            Expr::Name(name) if context.binding(name).is_some() => self.scalar_from_scope(
+                context,
+                context.binding(name).expect("binding presence checked"),
+            ),
+            Expr::Name(_) | Expr::QualifiedName { .. } => match self
+                .resolve_named_expr(context, expr)
+            {
+                Some((id, named)) => match context.enter_defined_name(self.calculation_limits()) {
+                    Ok(_active_name) => self.eval_final_scalar(
+                        context
+                            .without_bindings()
+                            .with_defined_name_scope(Some(id.scope())),
+                        named,
+                    ),
+                    Err(kind) => ScalarEvaluation::new(Value::Error(kind)),
                 },
+                None => ScalarEvaluation::new(Value::Error(ErrorKind::Name)),
             },
             Expr::BuiltinCallable(_) => {
                 let scoped = self.eval_scope_value(context, expr);
@@ -658,28 +674,30 @@ impl Engine<'_> {
                 context.binding(name).expect("binding presence checked"),
                 evaluation,
             ),
-            Expr::Name(name) => match self.resolve_name_expr_with_id_in_context(context, name) {
-                Some((id, named)) => {
-                    let _active_name = context.enter_defined_name(self.calculation_limits())?;
-                    let context = context
-                        .without_bindings()
-                        .with_defined_name_scope(Some(id.scope()));
-                    // A defined name's formula is a root of its own.
-                    match named {
-                        Expr::Binary { op, left, right } if is_root_sum(named) => self
-                            .binary_array(
-                                context,
-                                *op,
-                                left,
-                                right,
-                                evaluation,
-                                OperatorPlace::Root,
-                            ),
-                        _ => self.eval_array_evaluation_at_extent(context, named, evaluation),
+            Expr::Name(_) | Expr::QualifiedName { .. } => {
+                match self.resolve_named_expr(context, expr) {
+                    Some((id, named)) => {
+                        let _active_name = context.enter_defined_name(self.calculation_limits())?;
+                        let context = context
+                            .without_bindings()
+                            .with_defined_name_scope(Some(id.scope()));
+                        // A defined name's formula is a root of its own.
+                        match named {
+                            Expr::Binary { op, left, right } if is_root_sum(named) => self
+                                .binary_array(
+                                    context,
+                                    *op,
+                                    left,
+                                    right,
+                                    evaluation,
+                                    OperatorPlace::Root,
+                                ),
+                            _ => self.eval_array_evaluation_at_extent(context, named, evaluation),
+                        }
                     }
+                    None => Err(ErrorKind::Name),
                 }
-                None => Err(ErrorKind::Name),
-            },
+            }
             Expr::Ref(_)
             | Expr::StructuredRef(_)
             | Expr::SpillRef(_)
@@ -881,6 +899,7 @@ impl Engine<'_> {
                             .resolve_name_expr_with_id_in_context(context, name)
                             .is_some()
                 }
+                Expr::QualifiedName { .. } => self.resolve_named_expr(context, expr).is_some(),
                 Expr::Call { name, .. } => {
                     function_result_kind(name).is_some_and(|kind| {
                         matches!(
@@ -1017,8 +1036,8 @@ impl Engine<'_> {
                     | ScopeValue::Callable(_) => None,
                 }
             }
-            Expr::Name(name) => {
-                let (id, named) = self.resolve_name_expr_with_id_in_context(context, name)?;
+            Expr::Name(_) | Expr::QualifiedName { .. } => {
+                let (id, named) = self.resolve_named_expr(context, expr)?;
                 if !names.insert(id.clone()) {
                     return None;
                 }
@@ -1071,7 +1090,6 @@ impl Engine<'_> {
             | Expr::Logical(_)
             | Expr::ErrorLit(_)
             | Expr::ExternalReference(_)
-            | Expr::QualifiedName { .. }
             | Expr::Missing
             | Expr::ImplicitIntersection(_)
             | Expr::Array(_)

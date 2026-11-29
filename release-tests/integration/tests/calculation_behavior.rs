@@ -6842,3 +6842,82 @@ fn workbook_with_sheets_and_names(sheets: Vec<Sheet>, names: &[(&str, &str)]) ->
     )
     .expect("valid calculation test workbook")
 }
+
+#[test]
+fn sheet_qualified_names_read_that_sheets_name_else_the_workbooks() {
+    // Mac Excel 16.115.2: `Sheet2!Loc` reads Sheet2's own name, and a sheet without a name of its
+    // own spelled so reads the workbook's (`Sheet1!GlobalName`); a name in neither is #NAME?.
+    let formulas = [
+        (1, 1, "Sheet2!Loc"),
+        (1, 2, "SUM(Sheet2!Loc)"),
+        (1, 3, "Sheet1!GlobalName"),
+        (1, 4, "Sheet2!GlobalName"),
+        (1, 5, "Sheet2!Dup"),
+        (1, 6, "Sheet1!Dup"),
+        (1, 7, "Dup"),
+        (1, 8, "Sheet2!Loc+1"),
+        (1, 9, "SUM(Sheet2!Range2)"),
+        (1, 10, "ROWS(Sheet2!Range2)"),
+        (1, 11, "Sheet1!Loc"),
+    ];
+    let mut first = formula_sheet(1, "Sheet1", &formulas);
+    insert_number(&mut first, "Z1", 7.0);
+    insert_number(&mut first, "Z2", 8.0);
+    let mut second = formula_sheet(2, "Sheet2", &[]);
+    for (address, value) in [("A1", 5.0), ("A2", 6.0), ("A3", 10.0)] {
+        insert_number(&mut second, address, value);
+    }
+    let name = |text: &str, scope: DefinedNameScope, formula: &str| {
+        DefinedName::new(
+            text,
+            scope,
+            FormulaText::from_xlsx(formula).expect("name formula"),
+            false,
+        )
+        .expect("defined name")
+    };
+    let sheet2 = DefinedNameScope::Sheet(SheetId::new(2).expect("Sheet2"));
+    let workbook = WorkbookSnapshot::new_with_metadata(
+        vec![first, second],
+        vec![
+            name("GlobalName", DefinedNameScope::Workbook, "Sheet1!$Z$1"),
+            name("Dup", DefinedNameScope::Workbook, "Sheet1!$Z$2"),
+            name("Loc", sheet2, "Sheet2!$A$1"),
+            name("Dup", sheet2, "Sheet2!$A$2"),
+            name("Range2", sheet2, "Sheet2!$A$1:$A$3"),
+        ],
+        Vec::new(),
+        DateSystem::Excel1900,
+        CalculationHints::default(),
+        WorkbookSource::default(),
+        Provenance::new(
+            ProviderIdentity::new("calculation-test", "1").expect("provider"),
+            None,
+        ),
+    )
+    .expect("workbook");
+    let report = scan_formula_capabilities(&workbook);
+    assert_eq!(report.supported_count(), 10);
+    assert_capability_issue(
+        &report,
+        11,
+        CalculationIssueCode::UnsupportedName,
+        Some("Loc"),
+    );
+    let calculation = calculate_workbook(&workbook, CalculationOptions::default());
+    for (column, expected) in [
+        (1, 5.0),
+        (2, 5.0),
+        (3, 7.0),
+        (4, 7.0),
+        (5, 6.0),
+        (6, 8.0),
+        (7, 8.0),
+        (8, 6.0),
+        (9, 21.0),
+        (10, 3.0),
+    ] {
+        assert_number(&calculation, column, expected, 0.0);
+    }
+    assert_issue(&calculation, 11, CalculationIssueCode::UnsupportedName);
+}

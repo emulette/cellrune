@@ -246,23 +246,24 @@ impl Engine<'_> {
                 Expr::Range { .. } => {
                     ReferenceValue::from_rect(self.resolve_rect_expr(context, expr)?)
                 }
-                Expr::Name(name) => match context.binding(name) {
-                    Some(ScopeValue::Reference(reference)) => reference.clone(),
-                    Some(_) => return Err(ErrorKind::Value),
-                    None => self
-                        .resolve_name_expr_with_id_in_context(context, name)
-                        .ok_or(ErrorKind::Name)
-                        .and_then(|(id, named)| {
-                            let _active_name =
-                                context.enter_defined_name(self.calculation_limits())?;
-                            self.resolve_reference_value_expr(
-                                context
-                                    .without_bindings()
-                                    .with_defined_name_scope(Some(id.scope())),
-                                named,
-                            )
-                        })?,
-                },
+                Expr::Name(name) if context.binding(name).is_some() => {
+                    match context.binding(name) {
+                        Some(ScopeValue::Reference(reference)) => reference.clone(),
+                        _ => return Err(ErrorKind::Value),
+                    }
+                }
+                Expr::Name(_) | Expr::QualifiedName { .. } => self
+                    .resolve_named_expr(context, expr)
+                    .ok_or(ErrorKind::Name)
+                    .and_then(|(id, named)| {
+                        let _active_name = context.enter_defined_name(self.calculation_limits())?;
+                        self.resolve_reference_value_expr(
+                            context
+                                .without_bindings()
+                                .with_defined_name_scope(Some(id.scope())),
+                            named,
+                        )
+                    })?,
                 Expr::BuiltinCallable(callable) => {
                     let name = callable.canonical_name();
                     match context.binding(name) {
@@ -301,7 +302,6 @@ impl Engine<'_> {
                 }
                 Expr::ErrorLit(kind) => return Err(*kind),
                 Expr::ExternalReference(_)
-                | Expr::QualifiedName { .. }
                 | Expr::ImplicitIntersection(_)
                 | Expr::Invoke { .. }
                 | Expr::Number(_)
@@ -386,23 +386,26 @@ impl Engine<'_> {
                     let end = self.resolve_reference_value_expr(context, end)?;
                     range_reference_rect(&start, &end)
                 }
-                Expr::Name(name) => match context.binding(name) {
-                    Some(ScopeValue::Reference(reference)) => reference.clone().into_single_rect(),
-                    Some(_) => Err(ErrorKind::Value),
-                    None => self
-                        .resolve_name_expr_with_id_in_context(context, name)
-                        .ok_or(ErrorKind::Name)
-                        .and_then(|(id, named)| {
-                            let _active_name =
-                                context.enter_defined_name(self.calculation_limits())?;
-                            self.resolve_rect_expr(
-                                context
-                                    .without_bindings()
-                                    .with_defined_name_scope(Some(id.scope())),
-                                named,
-                            )
-                        }),
-                },
+                Expr::Name(name) if context.binding(name).is_some() => {
+                    match context.binding(name) {
+                        Some(ScopeValue::Reference(reference)) => {
+                            reference.clone().into_single_rect()
+                        }
+                        _ => Err(ErrorKind::Value),
+                    }
+                }
+                Expr::Name(_) | Expr::QualifiedName { .. } => self
+                    .resolve_named_expr(context, expr)
+                    .ok_or(ErrorKind::Name)
+                    .and_then(|(id, named)| {
+                        let _active_name = context.enter_defined_name(self.calculation_limits())?;
+                        self.resolve_rect_expr(
+                            context
+                                .without_bindings()
+                                .with_defined_name_scope(Some(id.scope())),
+                            named,
+                        )
+                    }),
                 Expr::Call { name, args } => {
                     if let Some(scoped) = callable_call_scope(self, context, name, args) {
                         return match scoped {

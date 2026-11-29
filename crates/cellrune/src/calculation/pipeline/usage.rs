@@ -244,8 +244,10 @@ impl<'a> Frame<'a> {
             | Expr::Ref(_)
             | Expr::StructuredRef(_)
             | Expr::ExternalReference(_)
-            | Expr::QualifiedName { .. }
             | Expr::Missing => {}
+            Expr::QualifiedName { sheet, name } => {
+                return engine.resolve_qualified_name_expr(sheet, name);
+            }
         }
         None
     }

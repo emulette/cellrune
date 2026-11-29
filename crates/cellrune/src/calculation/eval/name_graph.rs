@@ -252,6 +252,36 @@ impl Engine<'_> {
         )
     }
 
+    /// Resolves a sheet-qualified name such as `Data!Rate` to the name of that sheet's scope,
+    /// else the workbook's, as Excel reads it (Mac Excel 16.115.2). A 3-D or external prefix
+    /// resolves to none.
+    pub(in crate::calculation) fn resolve_qualified_name_expr(
+        &self,
+        sheet: &crate::calculation::ast::SheetPrefix,
+        name: &str,
+    ) -> Option<(DefinedLambdaId, &Expr)> {
+        if sheet.end_name.is_some() || sheet.external_workbook_detail().is_some() {
+            return None;
+        }
+        let index = self.workbook.sheet_index_by_name(&sheet.name)?;
+        let scope = DefinedNameScope::Sheet(self.workbook.sheets()[index].id());
+        self.resolve_name_expr_with_id_for_scope(index, Some(scope), name)
+    }
+
+    /// Resolves the defined name `expr` reaches: an unqualified name in the context's scope and a
+    /// sheet-qualified one in that sheet's. A LET or LAMBDA binding is no defined name.
+    pub(in crate::calculation) fn resolve_named_expr(
+        &self,
+        context: EvalContext<'_>,
+        expr: &Expr,
+    ) -> Option<(DefinedLambdaId, &Expr)> {
+        match expr {
+            Expr::Name(name) => self.resolve_name_expr_with_id_in_context(context, name),
+            Expr::QualifiedName { sheet, name } => self.resolve_qualified_name_expr(sheet, name),
+            _ => None,
+        }
+    }
+
     pub(in crate::calculation) fn resolve_name_expr_with_id_for_scope(
         &self,
         sheet: usize,

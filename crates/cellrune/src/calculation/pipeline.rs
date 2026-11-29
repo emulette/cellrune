@@ -963,8 +963,22 @@ fn expr_volatility(
         | Expr::Ref(_)
         | Expr::StructuredRef(_)
         | Expr::ExternalReference(_)
-        | Expr::QualifiedName { .. }
         | Expr::Missing => VolatileInputs::default(),
+        Expr::QualifiedName {
+            sheet: prefix,
+            name,
+        } => engine
+            .resolve_qualified_name_expr(prefix, name)
+            .filter(|(id, _)| names.insert(id.clone()))
+            .map_or_else(VolatileInputs::default, |(id, named)| {
+                expr_volatility(
+                    engine,
+                    sheet.for_definition(id.scope()),
+                    named,
+                    names,
+                    &mut CapabilityScope::default(),
+                )
+            }),
     })
 }
 
@@ -1488,12 +1502,29 @@ fn inspect_expr(
                     Some(detail),
                 ));
             }
-            Expr::QualifiedName { name, .. } => {
-                issues.push(CalculationIssue::new(
+            Expr::QualifiedName {
+                sheet: prefix,
+                name,
+            } => match engine.resolve_qualified_name_expr(prefix, name) {
+                Some((id, named)) => {
+                    if names.insert((id.clone(), policy)) {
+                        inspect_expr(
+                            engine,
+                            sheet.for_definition(id.scope()),
+                            named,
+                            policy,
+                            names,
+                            &mut CapabilityScope::default(),
+                            issues,
+                        );
+                    }
+                }
+                None if policy.suppress_missing_names => {}
+                None => issues.push(CalculationIssue::new(
                     CalculationIssueCode::UnsupportedName,
                     Some(name.to_string()),
-                ));
-            }
+                )),
+            },
             Expr::Number(_)
             | Expr::Text(_)
             | Expr::Logical(_)

@@ -137,15 +137,21 @@ fn names(draft: &WorkbookDraft) -> Vec<(String, DefinedNameScope, String)> {
 
 fn values(draft: &WorkbookDraft) -> Vec<Option<CalculationCellResult>> {
     let calculation = calculate_workbook(draft.workbook(), CalculationOptions::default());
-    // Sheet-qualified names do not calculate, so only the unqualified uses are compared.
-    [(1, "B1"), (1, "B5"), (2, "B1")]
-        .into_iter()
-        .map(|(sheet_id, cell)| {
-            calculation
-                .cell(CalculationCellId::new(id(sheet_id), address(cell)))
-                .cloned()
-        })
-        .collect()
+    [
+        (1, "B1"),
+        (1, "B2"),
+        (1, "B3"),
+        (1, "B5"),
+        (2, "B1"),
+        (2, "B2"),
+    ]
+    .into_iter()
+    .map(|(sheet_id, cell)| {
+        calculation
+            .cell(CalculationCellId::new(id(sheet_id), address(cell)))
+            .cloned()
+    })
+    .collect()
 }
 
 #[test]
