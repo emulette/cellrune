@@ -50,6 +50,13 @@ inventories, and measurements belong in the linked documentation rather than in 
   Excel saves them; Excel grouped a hidden sheet left selected with the active one. A new
   workbook whose first sheet is hidden activates its first visible sheet.
 - A structural edit refused for a formula it cannot parse no longer calls itself a rename.
+- `HEX2DEC`, `OCT2DEC`, `BIN2DEC`, and the conversions between those bases give `#NUM!` for text
+  with a leading `+`, which they read as a sign.
+- `ACOTH` keeps its precision for large arguments: `ACOTH(1E17)` is `1E-17` where it was `0`.
+- `PROPER` capitalizes a letter after a digit: `PROPER("76BudGet")` is `76Budget`.
+- `ADDRESS` quotes the sheet names Excel quotes, such as `S2`, `R1C1`, `1abc`, and `TRUE`, and
+  leaves bare the ones it leaves bare, such as `a?b`; an empty name is written as `!`.
+- `VLOOKUP` and `HLOOKUP` give `#VALUE!` for an index below 1, which gave `#REF!`.
 
 ## [0.2.1] - 2026-11-27
 
