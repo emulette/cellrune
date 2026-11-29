@@ -1623,6 +1623,189 @@ mod tests {
         assert_eq!(deleted, missing, "deleting the sheet loses the text");
     }
 
+    /// A session over table `T` at H1:I5 (`c` = 20, 30, 40, 50) and I6 = 1000 below it, with
+    /// `C1` = `SUM(INDIRECT("T[c]"))`, and with `name_reader` also `X` = `INDIRECT("T[c]")` read by
+    /// `D1` = `SUM(X)`, calculated once.
+    fn indirect_table_session(name_reader: bool) -> WorkbookCalculationSession {
+        let sheet = SheetId::new(1).expect("valid default sheet ID");
+        let formula = |text: &str| FormulaText::from_xlsx(text).expect("valid test formula");
+        let range = |start: &str, end: &str| {
+            crate::CellRange::new(address(start), address(end)).expect("table range")
+        };
+        let mut changes = vec![
+            WorkbookChange::set_cell_value(sheet, address("H1"), CellValue::Text("k".to_owned())),
+            WorkbookChange::set_cell_value(sheet, address("I1"), CellValue::Text("c".to_owned())),
+        ];
+        for (row, value) in [(2, 20.0), (3, 30.0), (4, 40.0), (5, 50.0), (6, 1000.0)] {
+            changes.push(WorkbookChange::set_cell_value(
+                sheet,
+                CellAddress::from_indices(row, 9).expect("table cell"),
+                number(value),
+            ));
+        }
+        changes.push(WorkbookChange::create_table(
+            sheet,
+            range("H1", "I5"),
+            Some(crate::TableName::new("T").expect("table name")),
+        ));
+        changes.push(WorkbookChange::set_cell_formula(
+            sheet,
+            address("C1"),
+            formula("SUM(INDIRECT(\"T[c]\"))"),
+        ));
+        if name_reader {
+            changes.push(WorkbookChange::set_defined_name(
+                crate::DefinedName::new(
+                    "X",
+                    crate::DefinedNameScope::Workbook,
+                    formula("INDIRECT(\"T[c]\")"),
+                    false,
+                )
+                .expect("defined name"),
+            ));
+            changes.push(WorkbookChange::set_cell_formula(
+                sheet,
+                address("D1"),
+                formula("SUM(X)"),
+            ));
+        }
+        // Unrelated formulas keep the table edits below the share of formulas that compiles the
+        // workbook in full, so the readers are evaluated incrementally.
+        for row in 1..=8 {
+            changes.push(WorkbookChange::set_cell_formula(
+                sheet,
+                CellAddress::from_indices(row, 5).expect("filler cell"),
+                formula(&format!("A{row}+1")),
+            ));
+        }
+        let mut session = WorkbookCalculationSession::create();
+        session
+            .apply_changes(0, EditBatch::new(changes))
+            .expect("initial test workbook");
+        session
+            .recalculate(
+                RecalculationMode::Auto,
+                CalculationOptions::default(),
+                CancellationToken::new(),
+            )
+            .expect("initial calculation");
+        session
+    }
+
+    /// Applies `change`, recalculates in `Auto`, and returns the mode and the results of `cells`
+    /// after checking that a full calculation gives the same results.
+    fn recalculate_against_full(
+        session: &mut WorkbookCalculationSession,
+        change: WorkbookChange,
+        cells: &[&str],
+    ) -> (CalculationExecutionMode, Vec<Option<CalculationCellResult>>) {
+        let sheet = SheetId::new(1).expect("valid default sheet ID");
+        let results = |session: &WorkbookCalculationSession| {
+            cells
+                .iter()
+                .map(|cell| {
+                    session
+                        .calculation()
+                        .and_then(|snapshot| {
+                            snapshot.cell(CalculationCellId::new(sheet, address(cell)))
+                        })
+                        .cloned()
+                })
+                .collect::<Vec<_>>()
+        };
+        let label = format!("{change:?}");
+        session
+            .apply_changes(
+                session.workbook().semantic_revision(),
+                EditBatch::new([change]),
+            )
+            .expect("workbook edit");
+        let mode = session
+            .recalculate(
+                RecalculationMode::Auto,
+                CalculationOptions::default(),
+                CancellationToken::new(),
+            )
+            .expect("automatic calculation")
+            .mode();
+        let automatic = results(session);
+        session
+            .recalculate(
+                RecalculationMode::Full,
+                CalculationOptions::default(),
+                CancellationToken::new(),
+            )
+            .expect("full calculation");
+        assert_eq!(automatic, results(session), "{label}");
+        (mode, automatic)
+    }
+
+    #[test]
+    fn indirect_text_follows_tables_created_renamed_resized_and_converted() {
+        let sheet = SheetId::new(1).expect("valid default sheet ID");
+        let table = crate::TableId::new(1).expect("table ID");
+        let name = |text: &str| crate::TableName::new(text).expect("table name");
+        let range = |start: &str, end: &str| {
+            crate::CellRange::new(address(start), address(end)).expect("table range")
+        };
+        let row = |index: u32| crate::Row::new(index).expect("row");
+        let value = |result: CellValue| Some(CalculationCellResult::Value(result));
+        let missing = vec![value(CellValue::Error(ExcelError::Reference))];
+        let total = |sum: f64| vec![value(number(sum))];
+        let incremental = CalculationExecutionMode::Incremental;
+        let mut session = indirect_table_session(false);
+
+        for (change, expected) in [
+            (
+                WorkbookChange::rename_table(table, name("New")),
+                missing.clone(),
+            ),
+            (WorkbookChange::rename_table(table, name("T")), total(140.0)),
+            (
+                WorkbookChange::set_table_range(table, range("H1", "I6")),
+                total(1140.0),
+            ),
+            (
+                WorkbookChange::resize_table_rows(table, row(2), row(5)).expect("resize"),
+                total(140.0),
+            ),
+            (
+                WorkbookChange::resize_table_rows(table, row(2), row(6)).expect("resize"),
+                total(1140.0),
+            ),
+            (
+                WorkbookChange::convert_table_to_range(table),
+                missing.clone(),
+            ),
+            (
+                WorkbookChange::create_table(sheet, range("H1", "I2"), Some(name("T"))),
+                total(20.0),
+            ),
+        ] {
+            let label = format!("{change:?}");
+            assert_eq!(
+                recalculate_against_full(&mut session, change, &["C1"]),
+                (incremental, expected),
+                "{label}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_defined_name_reading_table_text_follows_table_edits() {
+        let table = crate::TableId::new(1).expect("table ID");
+        let mut session = indirect_table_session(true);
+        let renamed = recalculate_against_full(
+            &mut session,
+            WorkbookChange::rename_table(table, crate::TableName::new("New").expect("table name")),
+            &["C1", "D1"],
+        );
+        let missing = Some(CalculationCellResult::Value(CellValue::Error(
+            ExcelError::Reference,
+        )));
+        assert_eq!(renamed.1, [missing.clone(), missing]);
+    }
+
     #[test]
     fn formula_edits_update_the_impact_index_as_a_rebuild_would() {
         let sheet = SheetId::new(1).expect("valid default sheet ID");

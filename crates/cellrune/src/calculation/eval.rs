@@ -222,8 +222,8 @@ impl CompiledWorkbook {
         Ok(changed)
     }
 
-    /// Returns the formula cells whose formula reads one of `tables` or names a table by one of
-    /// the `names` lookup keys.
+    /// Returns the formula cells whose formula reads one of `tables`, and with `names` those naming
+    /// a table by one of its lookup keys or calling `INDIRECT`, whose text can name it.
     pub(super) fn table_readers(
         &self,
         tables: &BTreeSet<crate::TableId>,
@@ -244,12 +244,7 @@ impl CompiledWorkbook {
             if reads_table
                 || (!names.is_empty()
                     && super::formula_references::expression_references(parsed.root())
-                        .tables
-                        .iter()
-                        .any(|name| {
-                            crate::TableName::new(name.as_str())
-                                .is_ok_and(|name| names.contains(name.lookup_key()))
-                        }))
+                        .reads_table_names(names))
             {
                 readers.push(*cell);
             }

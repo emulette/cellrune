@@ -43,12 +43,22 @@ impl FormulaReferences {
         self.sheets.iter().any(|sheet| {
             crate::SheetName::new(sheet.as_str())
                 .is_ok_and(|name| sheets.contains(name.lookup_key()))
-        }) || self.names.iter().any(|name| {
-            matches!(
-                super::functions::normalize_name(name).as_str(),
-                "SHEET" | "SHEETS" | "CELL" | "INDIRECT"
-            )
-        })
+        }) || self.calls(&["SHEET", "SHEETS", "CELL", "INDIRECT"])
+    }
+
+    /// Whether the formula names a table whose lookup key is in `tables`, or calls `INDIRECT`,
+    /// which names tables in text.
+    pub(crate) fn reads_table_names(&self, tables: &BTreeSet<String>) -> bool {
+        self.tables.iter().any(|table| {
+            crate::TableName::new(table.as_str())
+                .is_ok_and(|name| tables.contains(name.lookup_key()))
+        }) || self.calls(&["INDIRECT"])
+    }
+
+    fn calls(&self, functions: &[&str]) -> bool {
+        self.names
+            .iter()
+            .any(|name| functions.contains(&super::functions::normalize_name(name).as_str()))
     }
 }
 

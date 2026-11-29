@@ -5,7 +5,7 @@ use super::super::functions::descriptor::Volatility;
 use super::super::runtime::CellId;
 use crate::{
     CalculationCellId, CalculationSnapshot, CellContent, MaterializedResultOrigin, SheetId,
-    SheetName, TableId, TableName, WorkbookSnapshot,
+    SheetName, TableId, WorkbookSnapshot,
 };
 
 const CHARGED_WORK_POLL_INTERVAL: u32 = 256;
@@ -348,9 +348,11 @@ pub(super) fn sheet_name_readers(
 }
 
 /// Returns the formulas whose results table edits of `tables` can change without rewriting them:
-/// those reading the tables, naming one by its name before or after, or standing in a table's
-/// range before or after, whose structured references without a table name follow it. Returns
-/// `None` when a defined name names one of the tables.
+/// those reading the tables, naming one by its name before or after, calling `INDIRECT`, whose
+/// text can name one, or standing in a table's range before or after, whose structured references
+/// without a table name follow it. A table of `before` that `after` holds no longer on a sheet it
+/// still holds, as a conversion to a range leaves it, counts among `tables`. Returns `None` when a
+/// defined name names one of the tables or calls `INDIRECT`.
 pub(super) fn table_readers(
     before: &WorkbookSnapshot,
     after: &WorkbookSnapshot,
@@ -358,7 +360,16 @@ pub(super) fn table_readers(
     tables: &[TableId],
     cancelled: &impl Fn() -> bool,
 ) -> Result<Option<BTreeSet<CalculationCellId>>, ()> {
-    let ids = tables.iter().copied().collect::<BTreeSet<_>>();
+    let mut ids = tables.iter().copied().collect::<BTreeSet<_>>();
+    ids.extend(
+        before
+            .sheets()
+            .iter()
+            .filter(|sheet| after.sheet_by_id(sheet.id()).is_some())
+            .flat_map(|sheet| sheet.tables())
+            .map(|table| table.id())
+            .filter(|id| after.table_by_id(*id).is_none()),
+    );
     let mut names = BTreeSet::new();
     let mut ranges = Vec::new();
     for workbook in [before, after] {
@@ -372,11 +383,8 @@ pub(super) fn table_readers(
         }
     }
     let names_table = |text: &str| {
-        crate::calculation::formula_references::formula_references(text).is_some_and(|references| {
-            references.tables.iter().any(|table| {
-                TableName::new(table.as_str()).is_ok_and(|table| names.contains(table.lookup_key()))
-            })
-        })
+        crate::calculation::formula_references::formula_references(text)
+            .is_some_and(|references| references.reads_table_names(&names))
     };
     if after
         .defined_names()
