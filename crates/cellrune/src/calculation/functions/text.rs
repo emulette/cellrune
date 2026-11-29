@@ -347,11 +347,13 @@ fn trim_excel(text: &str) -> String {
         .join(" ")
 }
 
+/// Capitalizes each letter that starts the text or follows a character other than a letter, a
+/// digit included, and lowercases the other letters.
 fn proper(text: &str) -> String {
     let mut capitalize = true;
     text.chars()
         .map(|character| {
-            if character.is_alphanumeric() {
+            if character.is_alphabetic() {
                 let mapped = if capitalize {
                     character.to_uppercase().collect::<String>()
                 } else {

@@ -1381,3 +1381,21 @@ fn acoth_keeps_its_precision_over_the_whole_domain() {
         assert_expected(&calculation, offset as u32 + 1, case);
     }
 }
+
+#[test]
+fn proper_capitalizes_a_letter_after_any_other_character() {
+    // The Microsoft PROPER example and Mac Excel 16.115.2: a digit is no letter, so the letter after
+    // it is capitalized.
+    let cases = [
+        text("PROPER(\"76BudGet\")", "76Budget"),
+        text("PROPER(\"a1b2c3\")", "A1B2C3"),
+        text("PROPER(\"2-way street\")", "2-Way Street"),
+        text("PROPER(\"this is a TITLE\")", "This Is A Title"),
+        text("PROPER(\"x's\")", "X'S"),
+    ];
+    let workbook = workbook_with_formula_cases(&cases);
+    let calculation = calculate_workbook(&workbook, CalculationOptions::default());
+    for (offset, case) in cases.iter().enumerate() {
+        assert_expected(&calculation, offset as u32 + 1, case);
+    }
+}
