@@ -128,6 +128,21 @@ pub(crate) fn patch_workbook_semantics(
     // Deleted and moved tabs move `workbookView` and every sheet-scoped name's `localSheetId`.
     let placement = TabPlacement::between(original, draft, tab_steps);
     let tabs_moved = placement.moved();
+    // Hiding a tab hands activity on from it when it was the active one.
+    let tab_hidden = original
+        .tab_order()
+        .into_iter()
+        .filter(|(_, visibility)| *visibility == SheetVisibility::Visible)
+        .any(|(id, _)| {
+            draft
+                .tab_order()
+                .into_iter()
+                .any(|(tab, visibility)| tab == id && visibility != SheetVisibility::Visible)
+        });
+    let view_changed = tabs_moved || tab_hidden;
+    // A workbook without a view activates its first tab, which may no longer show.
+    let ensure_book_view = ensure_book_view || (view_changed && placement.active(0) != 0);
+    let view_placement = view_changed.then_some(&placement);
     let source_tabs = original
         .tab_order()
         .into_iter()
@@ -170,7 +185,7 @@ pub(crate) fn patch_workbook_semantics(
             continue;
         }
         let book_view = |element: &BytesStart<'_>, depth: u64| {
-            tabs_moved
+            view_changed
                 && book_views_depth.is_some_and(|parent| depth == parent + 1)
                 && element.local_name().as_ref() == "workbookView"
         };
@@ -218,6 +233,7 @@ pub(crate) fn patch_workbook_semantics(
                         write_book_views(
                             &mut writer,
                             workbook_name.as_deref().unwrap_or("workbook"),
+                            view_placement,
                             source,
                         )?;
                         saw_book_views = true;
@@ -287,7 +303,7 @@ pub(crate) fn patch_workbook_semantics(
                         let view_name = qualified_sibling_name(&name, "workbookView");
                         write_event(
                             &mut writer,
-                            Event::Empty(BytesStart::new(view_name)),
+                            Event::Empty(new_workbook_view(view_name, view_placement, source)?),
                             source,
                         )?;
                         write_event(&mut writer, Event::End(BytesEnd::new(name)), source)?;
@@ -441,6 +457,7 @@ pub(crate) fn patch_workbook_semantics(
 fn write_book_views(
     writer: &mut Writer<Cursor<Vec<u8>>>,
     workbook_name: &str,
+    placement: Option<&TabPlacement>,
     source: &PartPath,
 ) -> Result<(), XlsxWriteError> {
     let views_name = qualified_sibling_name(workbook_name, "bookViews");
@@ -450,8 +467,26 @@ fn write_book_views(
         source,
     )?;
     let view_name = qualified_sibling_name(&views_name, "workbookView");
-    write_event(writer, Event::Empty(BytesStart::new(view_name)), source)?;
+    write_event(
+        writer,
+        Event::Empty(new_workbook_view(view_name, placement, source)?),
+        source,
+    )?;
     write_event(writer, Event::End(BytesEnd::new(views_name)), source)
+}
+
+/// Returns a new `<workbookView>`, whose omitted `activeTab` names the first tab, placing that
+/// tab's activity when the tabs moved or one was hidden.
+fn new_workbook_view(
+    name: String,
+    placement: Option<&TabPlacement>,
+    source: &PartPath,
+) -> Result<BytesStart<'static>, XlsxWriteError> {
+    let view = BytesStart::new(name);
+    match placement {
+        Some(placement) => patch_workbook_view(&view, placement, source),
+        None => Ok(view),
+    }
 }
 
 /// The source `<sheets>` entries and the text between them, captured so the draft's tab order

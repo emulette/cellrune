@@ -617,7 +617,17 @@ fn workbook_xml(
     if workbook.date_system() == DateSystem::Excel1904 {
         xml.push_str("<workbookPr date1904=\"1\"/>");
     }
-    if workbook
+    // An omitted `activeTab` activates the first sheet, which does not show when it is hidden.
+    let active = workbook
+        .sheets()
+        .iter()
+        .position(|sheet| sheet.visibility() == SheetVisibility::Visible)
+        .filter(|position| *position > 0);
+    if let Some(active) = active {
+        xml.push_str("<bookViews><workbookView activeTab=\"");
+        xml.push_str(&active.to_string());
+        xml.push_str("\"/></bookViews>");
+    } else if workbook
         .sheets()
         .iter()
         .any(|sheet| presentation.frozen_pane(sheet.id()).is_some())

@@ -325,14 +325,18 @@ impl TabPlacement {
         .min(self.visible.len().saturating_sub(1))
     }
 
-    /// Returns the draft position of the active tab: the same tab, or, for a deleted one, the
-    /// nearest visible tab after its place and else the nearest visible tab before it, as Excel
-    /// 16.114 activates once the active sheet is deleted.
-    fn active(&self, source: usize) -> usize {
-        if let Some(position) = self.positions.get(source).copied().flatten() {
-            return position;
-        }
-        let place = self.successor(source);
+    /// Returns the draft position of the active tab: the same tab while it is visible, or, for a
+    /// deleted one, the nearest visible tab after its place and else the nearest visible tab
+    /// before it, as Excel 16.114 activates once the active sheet is deleted. A hidden one hands
+    /// activity on alike from the place after it.
+    pub(super) fn active(&self, source: usize) -> usize {
+        let place = match self.positions.get(source).copied().flatten() {
+            Some(position) if self.visible.get(position).copied().unwrap_or(true) => {
+                return position;
+            }
+            Some(position) => position + 1,
+            None => self.successor(source),
+        };
         self.visible
             .iter()
             .enumerate()
@@ -677,6 +681,25 @@ mod tests {
         assert_eq!(
             view(r#"<workbookView activeTab="0"/>"#, 3, &[2], &[]),
             r#"<workbookView activeTab="0"/>"#
+        );
+    }
+
+    #[test]
+    fn a_hidden_active_tab_hands_activity_to_the_nearest_visible_tab() {
+        // A, B (active, now hidden), C: the visible tab after B.
+        assert_eq!(
+            view(r#"<workbookView activeTab="1"/>"#, 3, &[], &[1]),
+            r#"<workbookView activeTab="2"/>"#
+        );
+        // A, B, C (active and last, now hidden): the visible tab before C.
+        assert_eq!(
+            view(r#"<workbookView activeTab="2"/>"#, 3, &[], &[2]),
+            r#"<workbookView activeTab="1"/>"#
+        );
+        // The first tab, active when `activeTab` is omitted, hidden with the second.
+        assert_eq!(
+            view(r#"<workbookView/>"#, 3, &[], &[0, 1]),
+            r#"<workbookView activeTab="2"/>"#
         );
     }
 

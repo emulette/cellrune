@@ -910,6 +910,33 @@ fn canonical_output_within_raised_write_limits_passes_verification() {
 }
 
 #[test]
+fn canonical_workbook_activates_the_first_visible_sheet() {
+    let mut draft = WorkbookDraft::new();
+    let first = draft.workbook().sheets()[0].id();
+    draft
+        .add_sheet(SheetName::new("Shown").expect("sheet name"))
+        .expect("second sheet");
+    draft
+        .set_sheet_visibility(first, SheetVisibility::Hidden)
+        .expect("hide the first sheet");
+    let calculation = calculate_workbook(draft.workbook(), CalculationOptions::default());
+    let output = write_xlsx_draft_bytes(&draft, &calculation, RecalculationWriteOptions::default())
+        .expect("canonical workbook");
+    let mut archive =
+        zip::ZipArchive::new(std::io::Cursor::new(output.bytes())).expect("output archive");
+    let mut workbook = String::new();
+    std::io::Read::read_to_string(
+        &mut archive.by_name("xl/workbook.xml").expect("workbook part"),
+        &mut workbook,
+    )
+    .expect("workbook XML");
+    assert!(
+        workbook.contains(r#"<bookViews><workbookView activeTab="1"/></bookViews>"#),
+        "{workbook}"
+    );
+}
+
+#[test]
 fn canonical_frozen_panes_omit_unused_split_axes() {
     let mut rows_only = crate::DocumentPresentation::default();
     let sheet_id = SheetId::new(1).expect("sheet ID");

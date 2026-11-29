@@ -1096,6 +1096,28 @@ fn part_names_match_regardless_of_ascii_case() {
 }
 
 #[test]
+fn hiding_the_active_sheet_activates_the_next_visible_sheet() {
+    // Both tabs visible and no `bookViews`, so the first tab, `Second`, is active.
+    let workbook = WORKBOOK.replace(r#" state="hidden""#, "");
+    let archive = build_table_archive_with_workbook(&workbook, SHEET_ONE, &[]);
+    let document = open_xlsx_document_bytes(&archive, OpenOptions::default()).expect("document");
+    let mut draft = WorkbookDraft::from_document(&document);
+    draft
+        .set_sheet_visibility(
+            SheetId::new(2).expect("second sheet"),
+            SheetVisibility::Hidden,
+        )
+        .expect("hide the active sheet");
+    let edits = crate::write_xlsx_draft_edits_bytes(&draft, crate::WriteOptions::default())
+        .expect("minimal write");
+    let written = archive_text(edits.bytes(), "xl/workbook.xml");
+    assert!(
+        written.contains(r#"<workbookView activeTab="1"/>"#),
+        "{written}"
+    );
+}
+
+#[test]
 fn duplicate_self_closing_sheet_data_is_rejected() {
     for worksheet in [
         r#"<?xml version="1.0" encoding="UTF-8"?>
