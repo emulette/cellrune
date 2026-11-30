@@ -478,7 +478,7 @@ than guessing a name from a different XLSX crate (`calamine`,
   `.containing_table(SheetId, CellAddress)` (unique containing table),
   `.defined_names()`, `.diagnostics()`, `.date_system()`,
   `.calculation_hints()`, `.source()`, `.provenance()`, and
-  `.non_worksheet_tab_ids()` (chartsheet, dialogsheet, and macrosheet IDs,
+  `.non_worksheet_tab_ids()` (chartsheet, dialogsheet, macrosheet, and module sheet IDs,
   which added sheets never reuse), and `.highest_sheet_id() -> Option<SheetId>`
   (the highest ID the workbook has used, including sheets deleted in the
   same draft or session; an added sheet receives the next one, so within a
@@ -610,9 +610,17 @@ than guessing a name from a different XLSX crate (`calamine`,
   are reported as `xlsx.table.*` warning diagnostics and drop only that
   table. A later table whose range overlaps an already accepted table is
   likewise dropped with `xlsx.table.overlap`; merged-range problems use
-  `xlsx.merged_range.*`. Chartsheets, dialogsheets, and macrosheets are not
-  calculation sheets: they are skipped with an `xlsx.sheet.non_worksheet`
-  warning, keep their tab position on save, and count toward `SHEET`/`SHEETS`.
+  `xlsx.merged_range.*`. A filter or sort range reaching outside its owner,
+  which Excel saves (sort conditions starting at the header row or reaching
+  a shrunk table's old last row), keeps the table with an
+  `xlsx.table.metadata_outside_range` warning: such a filter range reads as
+  the table's filter range, and such a sort state is left out of the model
+  while a source-linked write keeps it as written, also when an edit
+  changes the table. Chartsheets, dialogsheets, macrosheets, and the Excel 5
+  module sheets a macro-enabled workbook declares with an empty `r:id` are
+  not calculation sheets: they are skipped with an `xlsx.sheet.non_worksheet`
+  warning, keep their tab position on save, and count toward `SHEET`/`SHEETS`
+  and `localSheetId`.
 - `Cell`: `.address()`, `.content() -> &CellContent`, `.number_format()`.
 - `CellContent::Literal(CellValue) | Formula(FormulaCell)`.
 - `CellValue` (`#[non_exhaustive]`): `Blank | Number(FiniteNumber) | Text(String) | Logical(bool) | Error(ExcelError)`.
@@ -624,7 +632,19 @@ than guessing a name from a different XLSX crate (`calamine`,
   interop, Python, Node.js, and MCP accept every one of them as a written value. A cell or row without the optional `r` follows the previous one;
   a shared formula's relative references wrap past the grid edge as Excel's
   copy does. A document open preserves a view or pane it cannot model with an
-  `xlsx.pane.invalid` presentation diagnostic instead of failing.
+  `xlsx.pane.invalid` presentation diagnostic instead of failing. A `<f>`
+  holding no text inside the range of an array formula read before it, which
+  Excel writes for the other cells of a volatile array formula, is that
+  array's cell. Package parts may bind their namespaces to any prefix
+  (`<ns0:Types xmlns:ns0="…">`). A styles part may hold no cell formats,
+  which leaves cells naming none or the first the default style, and its
+  records may sit in `mc:AlternateContent`, read from the first choice whose
+  required namespaces are SpreadsheetML or Markup Compatibility, else the
+  fallback; a write adding styles to such a part fails with
+  `xlsx.write.unsupported_preservation`. A built-in name a later definition
+  of its scope repeats, as LibreOffice writes `_xlnm._FilterDatabase` and
+  `_xlnm.Print_Area`, reads its last definition, as Excel does, with an
+  `xlsx.defined_name.superseded` warning; a repeated user name still fails.
 - `CellAddress`: `::from_a1(&str)`, `::from_indices(row, column)`, `.row()`,
   `.column()`; `Display` renders `"A1"` style.
 - `Row` / `Column`: 1-based, validated against `1..=1_048_576` /
@@ -1500,11 +1520,12 @@ than guessing a name from a different XLSX crate (`calamine`,
   `i` for `IMTAN("1+400i")` and `0` for `IMSECH("1000")`; before they underflow
   (`IMTAN("1+360i")`, `IMSECH("720")`) it reports
   `calculation.unsupported_expression`.
-- `ENCODEURL(text)` keeps ASCII letters, digits, and `.` and replaces `:`, `/`,
-  and the space with `%` and two uppercase hexadecimal digits, as Microsoft
-  documents. Text with any other character, where percent-encoding conventions
-  disagree and Excel for Windows was not measured, reports
-  `calculation.unsupported_expression`. Authored `ENCODEURL` formulas are
+- `ENCODEURL(text)` keeps ASCII letters, digits, and `.` and replaces the
+  space and `!#$%&'()*+,/:;=?@[]` with `%` and two uppercase hexadecimal
+  digits, as Microsoft documents for `:`, `/`, and the space and workbooks
+  Excel for Windows saved show for the others. Text with any other character,
+  where percent-encoding conventions disagree and no Excel value is known,
+  reports `calculation.unsupported_expression`. Authored `ENCODEURL` formulas are
   stored as `_xlfn.ENCODEURL`.
 - `FILTERXML(xml, xpath)` reads `xml` as XML 1.0 with namespaces and returns
   the string values of the nodes the XPath 1.0 expression `xpath` selects, in
@@ -2090,6 +2111,16 @@ than guessing a name from a different XLSX crate (`calamine`,
   array, where one index picks from a row or column (`INDEX({10,20,30},2)` is
   20) and a two-dimensional array without a column picks a whole row
   (`INDEX({10,20;30,40},2)` is `{30,40}`).
+- `ROW` and `COLUMN` of a range return its row or column numbers as a column
+  or row array in an array context, which a dynamic formula spills and an
+  argument taking an array reads whole (`INDEX(ROW(A1:A3),2)` is 2,
+  `SUMPRODUCT(ROW(A1:A3))` is 6); a formula that is not an array formula
+  ends with the first number, and they stay one number where an argument
+  takes a value. `INDIRECT(ref_text, FALSE)` reads R1C1 text (`R2C2`,
+  `R[-1]C`, `R1C1:R2C3`, `R2`, `C3`, with an optional sheet prefix): a
+  relative row or column counts from the formula cell and wraps around the
+  sheet's edge, and text that is no R1C1 reference reads only as a name or
+  a table reference, else `#REF!`.
 - `ROWS` and `COLUMNS` count an array's or a single value's dimensions
   (`ROWS({1;2;3})` is 3, `ROWS(1)` is 1). `MATCH`, `VLOOKUP`, `HLOOKUP`, and
   `XLOOKUP` search array constants and computed arrays as they search
@@ -2173,9 +2204,10 @@ than guessing a name from a different XLSX crate (`calamine`,
 - Structured table references (`Table1[Amount]`, `[@Amount]`, item selectors,
   column spans, nested/escaped column spellings, a selector list's column
   name without brackets, as in xlsxwriter's `[[#This Row],Qty]`, and a
-  table-qualified column name with `_`, `\ ! ( ) % ? ; ~`, a backtick, or
-  `. - @ & =`, which Excel brackets only in a selector list, as in
-  `Orders[unit_price]`) are typed and resolved against stable table/column
+  table-qualified column name holding any character but `[`, `]`, and `#`
+  without its own brackets, a comma included, which Excel brackets only in a
+  selector list, as in `Orders[unit_price]` and `Table2[Company / Account]`)
+  are typed and resolved against stable table/column
   identities. Empty data or totals bands remain a valid empty reference, while
   `#This Row` uses the formula's actual table row. Dependencies retain table
   identity and topology, so table rename or resize forces a safe graph rebuild

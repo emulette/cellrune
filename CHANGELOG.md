@@ -71,6 +71,12 @@ inventories, and measurements belong in the linked documentation rather than in 
 - `WorkbookCalculationSession::affected_formulas` returns the formulas a change of a cell makes
   recalculate, directly or through other formulas, as a preview finds them; interop, Python,
   Node.js, and the new MCP `workbook_affected_formulas` tool page through them.
+- `INDIRECT(ref_text, FALSE)` reads R1C1 text such as `R2C2`, `R[-1]C`, `R1C1:R2C3`, `R2`, and
+  `C3`, with an optional sheet prefix. A relative row or column counts from the formula cell and
+  wraps around the sheet's edge; text that is no R1C1 reference reads only as a name or a table
+  reference, else `#REF!`. Such formulas were unavailable.
+- `ENCODEURL` encodes `!#$&'()*+,;=?@[]` and `%` as `%` and two hexadecimal digits, as
+  workbooks Excel for Windows saved show. Text holding them was unavailable.
 - `CancellationToken::with_deadline` cancels the operation it is passed to once the deadline
   passes, and `CancellationToken::with_timeout` sets that deadline a duration from now. Python's calculate, recalculate, preview, targeted, and evaluate calls take `timeout` in
   seconds, Node.js's take `timeoutMs`, and the matching MCP tools take `timeout_ms`.
@@ -110,6 +116,47 @@ inventories, and measurements belong in the linked documentation rather than in 
 - `ADDRESS` quotes the sheet names Excel quotes, such as `S2`, `R1C1`, `1abc`, and `TRUE`, and
   leaves bare the ones it leaves bare, such as `a?b`; an empty name is written as `!`.
 - `VLOOKUP` and `HLOOKUP` give `#VALUE!` for an index below 1, which gave `#REF!`.
+- A table whose filter or sort range reaches outside it, as Excel saves sort conditions starting
+  at the header row or reaching a shrunk table's old last row, opens with an
+  `xlsx.table.metadata_outside_range` warning instead of being dropped with every structured
+  reference to it reading `#NAME?`. Such a filter range reads as the table's filter range, and
+  such a sort state is left out of the model while a source-linked write keeps it as written.
+- A `<f>` holding no text inside the range of an array formula, which Excel writes for the other
+  cells of a volatile array formula such as `RANDARRAY` or `OFFSET`, reads as that array's cell;
+  it calculated as `calculation.missing_formula_text` and blocked the anchor with `#SPILL!`.
+- Macro-enabled workbooks holding Excel 5 module sheets, which Excel declares with an empty
+  `r:id`, open with each module sheet as a tab that is not a worksheet; they failed with
+  `xlsx.invalid_workbook`.
+- `[Content_Types].xml` and relationship parts that bind their namespace to a prefix, such as
+  `<ns0:Types xmlns:ns0="…">`, open; they failed with `xlsx.invalid_xml`.
+- A styles part whose records sit in `mc:AlternateContent`, as Hancom Office writes it, reads the
+  first choice whose required namespaces are SpreadsheetML or Markup Compatibility, else the
+  fallback, as Excel does; it failed with `xlsx.invalid_style_index`. A write adding styles to
+  such a part fails with `xlsx.write.unsupported_preservation`.
+- A styles part holding no cell formats, such as `<styleSheet/>`, leaves cells naming none or the
+  first the default style; it failed with `xlsx.invalid_styles`.
+- A built-in name a later definition of its scope repeats, as LibreOffice writes
+  `_xlnm._FilterDatabase` and `_xlnm.Print_Area`, reads its last definition, as Excel does, with
+  an `xlsx.defined_name.superseded` warning; such workbooks failed with `xlsx.invalid_workbook`.
+- A table-qualified reference to one column reads every character but `[`, `]`, and `#` in the
+  column name without its own brackets, as Excel saves `Table2[Company / Account]`; such
+  formulas failed with `formula.parse.invalid_structured_reference`. A column rename writes such
+  names in single brackets.
+- `ROW` and `COLUMN` of a range return its row or column numbers as an array in an array
+  context: `INDEX(ROW(A1:A3),2)` is 2 where it was `#REF!`, and `ROWS(ROW(A1:A3))`,
+  `TAKE(ROW(A1:A3),-1)`, and `SUMPRODUCT(ROW(A1:A3))` are 3, 3, and 6 where they read 1.
+- `YEARFRAC` gives the same fraction whichever date comes first: `YEARFRAC(45000,44000,1)` is
+  2.7379 where it was -2.7379.
+- `ACCRINT` with `calc_method` FALSE accrues from issue when settlement falls in the quasi-coupon
+  period holding the issue date, as TRUE does:
+  `ACCRINT(DATE(2021,6,1),DATE(2021,12,1),DATE(2021,9,1),5%,1000,2,0,FALSE)` is 12.5 where it
+  was 0.
+- `IPMT` and `PPMT` with payments at the start of each period (type 1) charge each period's
+  interest on the balance after the payment before: `IPMT(0.1,3,3,8000,0,1)` is -265.86 where it
+  was -292.45.
+- `ODDFPRICE` and `ODDFYIELD` with a long first period in basis 2 or 3 count each whole
+  quasi-coupon period of it as one, as the documented formula does and Excel prices them.
+- `FLOOR` with a blank significance gives `#DIV/0!`, as for a significance of 0, where it gave 0.
 - Formulas read defined names and sheet names written without quotes that hold `?`, `\`, or a
   non-ASCII symbol after their first character, such as `x?` and `a€b`, as Excel does; such
   formulas failed to parse, and renaming a name a formula used to one of them failed.
