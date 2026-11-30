@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::super::error::detail;
 use super::super::xml::{XmlAttributes, XmlBudget};
@@ -44,6 +44,45 @@ struct SharedFormulaAnchor {
 
 #[derive(Debug, Default)]
 pub(super) struct SharedFormulaTable(BTreeMap<u32, SharedFormulaAnchor>);
+
+/// The ranges of the array formulas read so far that reach the row being read. Excel 16 writes the
+/// other cells of a volatile array formula's range with a `<f>` holding no text.
+#[derive(Debug, Default)]
+pub(super) struct ArrayFormulaRanges {
+    /// Keyed by start column, then start row.
+    by_start: BTreeMap<(u32, u32), CellRange>,
+    /// Each range's end row, start column, and start row.
+    by_end_row: BTreeSet<(u32, u32, u32)>,
+}
+
+impl ArrayFormulaRanges {
+    pub(super) fn insert(&mut self, range: CellRange) {
+        if range.start() == range.end() {
+            return;
+        }
+        let (row, column) = (range.start().row().get(), range.start().column().get());
+        self.by_start.insert((column, row), range);
+        self.by_end_row
+            .insert((range.end().row().get(), column, row));
+    }
+
+    /// Reports whether `address` lies in the range of an array formula read before it. Rows are
+    /// read in ascending order, so ranges ending above the row of `address` are dropped, and the
+    /// ranges left reaching that row do not share columns.
+    pub(super) fn contains(&mut self, address: CellAddress) -> bool {
+        let row = address.row().get();
+        while let Some(&(end_row, column, start_row)) = self.by_end_row.first()
+            && end_row < row
+        {
+            self.by_end_row.pop_first();
+            self.by_start.remove(&(column, start_row));
+        }
+        self.by_start
+            .range(..=(address.column().get(), u32::MAX))
+            .next_back()
+            .is_some_and(|(_, range)| range.contains(address))
+    }
+}
 
 impl RawFormula {
     pub(super) fn parse(
@@ -110,6 +149,12 @@ impl RawFormula {
         }
         self.text.push_str(&text);
         Ok(())
+    }
+
+    /// Reports whether this is a `<f>` of an ordinary formula holding no text, which Excel writes
+    /// in the other cells of a volatile array formula's range.
+    pub(super) fn is_textless_normal(&self) -> bool {
+        self.kind == FormulaKind::Normal && self.text.is_empty()
     }
 
     fn validate_attributes(&self, budget: &XmlBudget) -> Result<(), XlsxReadError> {

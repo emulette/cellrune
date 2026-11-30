@@ -6,14 +6,16 @@ use super::super::xstring::XstringDecoder;
 use super::super::{XlsxErrorCode, XlsxReadError};
 use super::PresentationCapture;
 use super::cell_value::{parse_cell_reference, parse_literal_value, parse_shared_string_cell};
-use super::formula_cell::{FormulaResultInput, RawFormula, SharedFormulaTable, finish_formula};
+use super::formula_cell::{
+    ArrayFormulaRanges, FormulaResultInput, RawFormula, SharedFormulaTable, finish_formula,
+};
 use super::metadata::CellMetadata;
 use super::phonetic::{PhoneticItemBuilder, PhoneticReadBudget, parse_bool};
 use super::worksheet::WorksheetResources;
 use crate::workbook::SheetBuilder;
 use crate::{
     CellAddress, CellContent, CellValue, Diagnostic, DiagnosticCode, DiagnosticSeverity,
-    DocumentPresentation, SavedResult, SheetId, SourceLocation,
+    DocumentPresentation, FormulaMetadata, SavedResult, SheetId, SourceLocation,
 };
 
 const FORMULA: &[u8] = b"f";
@@ -49,6 +51,7 @@ pub(super) struct CellBuilder {
 pub(super) struct CellFinishContext<'resource, 'state> {
     pub(super) resources: WorksheetResources<'resource>,
     pub(super) shared_formulas: &'state mut SharedFormulaTable,
+    pub(super) array_ranges: &'state mut ArrayFormulaRanges,
     pub(super) total_formula_bytes: &'state mut u64,
     pub(super) total_cell_text_bytes: &'state mut u64,
     pub(super) sheet: &'state mut SheetBuilder,
@@ -293,6 +296,7 @@ impl CellBuilder {
         let CellFinishContext {
             resources,
             shared_formulas,
+            array_ranges,
             total_formula_bytes,
             total_cell_text_bytes,
             sheet,
@@ -301,14 +305,20 @@ impl CellBuilder {
             budget,
         } = context;
         let sheet_id = sheet.id();
-        let had_formula = self.formula.is_some();
+        // A textless `<f>` inside an array formula's range is that formula's cell, which holds its
+        // saved value like any cell of the range without a `<f>`.
+        let address = self.address;
+        let formula = self
+            .formula
+            .filter(|formula| !(formula.is_textless_normal() && array_ranges.contains(address)));
+        let had_formula = formula.is_some();
         let inline_text = self.inline_present.then_some(self.inline_text.as_str());
         // `<v/>` holds an empty `ST_Xstring`, which leaves a literal cell of a type other than text
         // without a value.
         let literal_value = self.value.as_deref().filter(|value| {
             !value.is_empty() || matches!(self.cell_type.as_ref(), "str" | "inlineStr")
         });
-        let content = match self.formula {
+        let content = match formula {
             Some(formula) => {
                 let dynamic_array =
                     resolve_dynamic_array(self.metadata_index, resources.cell_metadata, budget)?;
@@ -327,6 +337,13 @@ impl CellBuilder {
                     budget,
                 )?;
                 charge_formula_bytes(&formula, total_formula_bytes, budget)?;
+                match formula.metadata() {
+                    FormulaMetadata::Array { range, .. }
+                    | FormulaMetadata::DynamicArray {
+                        range: Some(range), ..
+                    } => array_ranges.insert(*range),
+                    _ => {}
+                }
                 Some(Arc::new(CellContent::Formula(formula)))
             }
             None => {

@@ -261,6 +261,96 @@ fn accepts_excel_shared_anchors_inside_ranges_and_empty_normal_formulas() {
 }
 
 #[test]
+fn textless_formulas_inside_an_array_range_are_cells_of_that_array() {
+    // Excel 16.115.2 writes the other cells of a volatile array formula's range with `<f ca="1"/>`.
+    let sheet = r#"<?xml version="1.0" encoding="UTF-8"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <sheetData>
+    <row r="1">
+      <c r="A1" cm="1"><f t="array" aca="1" ref="A1:A3" ca="1">_xlfn.RANDARRAY(3)</f><v>0.25</v></c>
+      <c r="C1" cm="1"><f t="array" aca="1" ref="C1:C2" ca="1">OFFSET(E1,0,0,2,1)</f><v>0</v></c>
+      <c r="G1"><f t="array" ref="G1:H2" ca="1">{1,1;2,2}*NOW()^0</f><v>1</v></c>
+      <c r="H1"><f ca="1"/><v>1</v></c>
+    </row>
+    <row r="2">
+      <c r="A2"><f ca="1"/><v>0.5</v></c>
+      <c r="C2"><f ca="1"/><v>0</v></c>
+      <c r="G2"><f ca="1"/><v>2</v></c>
+      <c r="H2"><f ca="1"/><v>2</v></c>
+    </row>
+    <row r="3">
+      <c r="A3"><f ca="1"/><v>0.75</v></c>
+      <c r="C3" t="e"><f ca="1"/><v>#VALUE!</v></c>
+    </row>
+  </sheetData>
+</worksheet>"#;
+    let snapshot = read_xlsx_bytes(
+        &build_archive(sheet, Some(METADATA), false),
+        ReadOptions::default(),
+    )
+    .expect("volatile array formulas");
+    let sheet = snapshot.sheet_by_name("Sheet1").expect("fixture sheet");
+    for (address, value) in [
+        ("A2", 0.5),
+        ("A3", 0.75),
+        ("C2", 0.0),
+        ("H1", 1.0),
+        ("G2", 2.0),
+        ("H2", 2.0),
+    ] {
+        assert_eq!(
+            sheet
+                .cell(parse_address(address))
+                .expect("array cell")
+                .content(),
+            &CellContent::Literal(CellValue::number(value).expect("finite")),
+            "{address}"
+        );
+    }
+    let outside = formula(sheet, "C3");
+    assert!(outside.text().is_none());
+    assert!(matches!(outside.metadata(), FormulaMetadata::Normal));
+
+    let calculation = crate::calculate_workbook(
+        &snapshot,
+        crate::CalculationOptions::default()
+            .with_random_seed(7)
+            .with_now_serial(crate::FiniteNumber::new(45000.5).expect("finite")),
+    );
+    let sheet_id = sheet.id();
+    for address in ["A1", "A2", "A3"] {
+        let result = calculation
+            .materialized_cell(crate::CalculationCellId::new(
+                sheet_id,
+                parse_address(address),
+            ))
+            .map(|cell| cell.result());
+        assert!(
+            matches!(
+                result,
+                Some(crate::CalculationCellResult::Value(CellValue::Number(value)))
+                    if (0.0..1.0).contains(&value.get())
+            ),
+            "{address}: {result:?}"
+        );
+    }
+    for (address, value) in [("G1", 1.0), ("H1", 1.0), ("G2", 2.0), ("H2", 2.0)] {
+        assert_eq!(
+            calculation
+                .materialized_cell(crate::CalculationCellId::new(
+                    sheet_id,
+                    parse_address(address),
+                ))
+                .map(|cell| cell.result()),
+            Some(&crate::CalculationCellResult::Value(
+                CellValue::number(value).expect("finite")
+            )),
+            "{address}"
+        );
+    }
+}
+
+#[test]
 fn ignores_the_array_recalculation_flag_on_formulas_that_are_not_arrays() {
     // LibreOffice 26.8 writes `aca` on every formula it saves, `true` on volatile ones, though the
     // flag only applies to array formulas.

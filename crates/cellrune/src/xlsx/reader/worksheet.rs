@@ -11,7 +11,7 @@ use super::super::{ReadLimits, XlsxErrorCode, XlsxReadError};
 use super::PresentationCapture;
 use super::auto_filter::SheetAutoFilterCollector;
 use super::data_validation::{self, DataValidationCollector};
-use super::formula_cell::SharedFormulaTable;
+use super::formula_cell::{ArrayFormulaRanges, SharedFormulaTable};
 use super::hyperlink::{HyperlinkCollector, PendingHyperlink};
 use super::merge::MergedRangeCollector;
 use super::metadata::CellMetadata;
@@ -70,6 +70,7 @@ struct WorksheetParseState {
     current_cell: Option<CellBuilder>,
     sheet_cells: u64,
     shared_formulas: SharedFormulaTable,
+    array_ranges: ArrayFormulaRanges,
     merge_cells_depth: Option<u64>,
     saw_merge_cells: bool,
     merged_ranges: MergedRangeCollector,
@@ -422,6 +423,7 @@ pub(super) fn parse(
                         builder.finish(CellFinishContext {
                             resources,
                             shared_formulas: &mut state.shared_formulas,
+                            array_ranges: &mut state.array_ranges,
                             total_formula_bytes: &mut *total_formula_bytes,
                             total_cell_text_bytes: &mut *total_cell_text_bytes,
                             sheet: &mut *sheet,
@@ -478,6 +480,7 @@ pub(super) fn parse(
                     builder.finish(CellFinishContext {
                         resources,
                         shared_formulas: &mut state.shared_formulas,
+                        array_ranges: &mut state.array_ranges,
                         total_formula_bytes: &mut *total_formula_bytes,
                         total_cell_text_bytes: &mut *total_cell_text_bytes,
                         sheet: &mut *sheet,
