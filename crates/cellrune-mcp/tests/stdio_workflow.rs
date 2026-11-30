@@ -2827,3 +2827,39 @@ fn formulas_are_evaluated_over_stdio_without_writing() {
     let (status, _, _) = mcp.finish();
     assert!(status.success());
 }
+
+#[test]
+fn a_timeout_cancels_a_calculation_over_stdio() {
+    let root = TestDirectory::new("timeout");
+    let mut mcp = McpProcess::start(&root.path, &[]);
+    mcp.initialize();
+    let session_id = successful_tool(mcp.call_tool("workbook_create", json!({})))["session_id"]
+        .as_str()
+        .expect("create must return a session ID")
+        .to_owned();
+    successful_tool(mcp.call_tool(
+        "workbook_apply_changes",
+        json!({
+            "session_id": session_id,
+            "expected_revision": 0,
+            "changes": [{"kind": "set_formula", "sheet": "Sheet1", "address": "A1",
+                         "formula": "=SUM(IFERROR(MATCH(SEQUENCE(30000),SEQUENCE(30000),0),0))",
+                         "dynamic_range": null}]
+        }),
+    ));
+    let started = std::time::Instant::now();
+    let cancelled = failed_tool(mcp.call_tool(
+        "workbook_recalculate",
+        json!({"session_id": session_id, "mode": "full", "timeout_ms": 50}),
+    ));
+    assert_eq!(cancelled["code"], "session.cancelled");
+    assert!(started.elapsed() < std::time::Duration::from_secs(5));
+    let evaluated = failed_tool(mcp.call_tool(
+        "workbook_evaluate_formula",
+        json!({"session_id": session_id, "sheet": "Sheet1", "address": "B1",
+               "formula": "=A1", "timeout_ms": 50}),
+    ));
+    assert_eq!(evaluated["code"], "calculation.target.cancelled");
+    let (status, _, _) = mcp.finish();
+    assert!(status.success());
+}

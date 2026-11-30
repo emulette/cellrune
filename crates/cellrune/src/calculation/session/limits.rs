@@ -1,5 +1,6 @@
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::time::Instant;
 
 use super::{SessionError, SessionErrorCode};
 
@@ -201,10 +202,20 @@ impl Default for SessionLimits {
     }
 }
 
+/// How many cancellation checks a token with a deadline answers between readings of the clock.
+const DEADLINE_POLL_INTERVAL: u32 = 256;
+
 /// Thread-safe cooperative cancellation signal for one bounded operation.
 #[derive(Debug, Clone, Default)]
 pub struct CancellationToken {
-    cancelled: Arc<AtomicBool>,
+    state: Arc<CancellationState>,
+}
+
+#[derive(Debug, Default)]
+struct CancellationState {
+    cancelled: AtomicBool,
+    deadline: Option<Instant>,
+    polls: AtomicU32,
 }
 
 impl CancellationToken {
@@ -213,13 +224,43 @@ impl CancellationToken {
         Self::default()
     }
 
-    /// Requests cancellation. Already completed or installed results are not modified.
-    pub fn cancel(&self) {
-        self.cancelled.store(true, Ordering::Release);
+    /// Creates a token that cancels itself once `deadline` passes, as [`Self::cancel`] would, so
+    /// an operation running past it fails as cancelled. The operation notices on one of its
+    /// cooperative checks: the clock is read on the first check and every 256th after it.
+    pub fn with_deadline(deadline: Instant) -> Self {
+        Self {
+            state: Arc::new(CancellationState {
+                deadline: Some(deadline),
+                ..CancellationState::default()
+            }),
+        }
     }
 
-    /// Returns whether cancellation was requested.
+    /// Requests cancellation. Already completed or installed results are not modified.
+    pub fn cancel(&self) {
+        self.state.cancelled.store(true, Ordering::Release);
+    }
+
+    /// Returns whether cancellation was requested or the deadline was found to have passed.
     pub fn is_cancelled(&self) -> bool {
-        self.cancelled.load(Ordering::Acquire)
+        if self.state.cancelled.load(Ordering::Acquire) {
+            return true;
+        }
+        let Some(deadline) = self.state.deadline else {
+            return false;
+        };
+        if !self
+            .state
+            .polls
+            .fetch_add(1, Ordering::Relaxed)
+            .is_multiple_of(DEADLINE_POLL_INTERVAL)
+        {
+            return false;
+        }
+        if Instant::now() < deadline {
+            return false;
+        }
+        self.cancel();
+        true
     }
 }

@@ -262,6 +262,40 @@ async function assertAffectedFormulas() {
   );
 }
 
+async function assertTimeouts() {
+  const workbook = Workbook.create();
+  workbook.setFormula("Sheet1", "A1", "=1+1");
+  for (const [operation, code] of [
+    [() => workbook.calculate({ timeoutMs: 0 }), "session.cancelled"],
+    [() => workbook.recalculate({ timeoutMs: 0 }), "session.cancelled"],
+    [
+      () => workbook.calculateTargets([{ sheet: "Sheet1", start: "A1" }], { timeoutMs: 0 }),
+      "calculation.target.cancelled",
+    ],
+    [
+      () => workbook.evaluateFormula("Sheet1", "B1", "=A1", { timeoutMs: 0 }),
+      "calculation.target.cancelled",
+    ],
+    [
+      () =>
+        workbook.previewChanges(
+          workbook.summary().semanticRevision,
+          [{ kind: "setFormula", sheet: "Sheet1", address: "A1", formula: "=2" }],
+          { timeoutMs: 0 },
+        ),
+      "session.cancelled",
+    ],
+    [() => workbook.calculate({ timeoutMs: -1 }), "interop.input.invalid"],
+  ]) {
+    await assert.rejects(operation(), (error) => {
+      assert.ok(error instanceof CellRuneError);
+      assert.equal(error.code, code);
+      return true;
+    });
+  }
+  assert.equal((await workbook.calculate({ timeoutMs: 60_000 })).formulaCount, 1);
+}
+
 async function assertEditsSave() {
   const source = Workbook.create();
   source.setNumber("Sheet1", "A1", 2);
@@ -1460,6 +1494,7 @@ async function main() {
   await assertIssueCells();
   await assertDisplayText();
   await assertAffectedFormulas();
+  await assertTimeouts();
   await assertCapabilityScan();
   await assertLimits();
   await assertWriteLimits();

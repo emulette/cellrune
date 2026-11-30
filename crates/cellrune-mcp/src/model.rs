@@ -130,6 +130,11 @@ pub(crate) struct EvaluateFormulaArgs {
     pub(crate) address: String,
     /// User formula text with a leading `=`.
     pub(crate) formula: String,
+    /// Milliseconds after which the calculation stops and the tool fails as cancelled; omitted
+    /// leaves it unbounded.
+    #[serde(default)]
+    #[schemars(range(min = 1))]
+    pub(crate) timeout_ms: Option<u64>,
 }
 
 /// Input for inspecting one defined name.
@@ -333,6 +338,11 @@ pub(crate) struct RecalculateArgs {
     /// Financial convergence policy; omitted selects Microsoft's function-specific budgets.
     #[serde(default)]
     pub(crate) financial_solver_semantics: FinancialSolverSemanticsDto,
+    /// Milliseconds after which the calculation stops and the tool fails as cancelled; omitted
+    /// leaves it unbounded.
+    #[serde(default)]
+    #[schemars(range(min = 1))]
+    pub(crate) timeout_ms: Option<u64>,
 }
 
 /// Input for bounded calculation of explicitly requested cells.
@@ -356,6 +366,11 @@ pub(crate) struct CalculateTargetsArgs {
     /// current.
     #[serde(default)]
     pub(crate) uncalculable_precedents: cellrune_interop::UncalculablePrecedentsDto,
+    /// Milliseconds after which the calculation stops and the tool fails as cancelled; omitted
+    /// leaves it unbounded.
+    #[serde(default)]
+    #[schemars(range(min = 1))]
+    pub(crate) timeout_ms: Option<u64>,
 }
 
 /// Deterministic inputs for a target calculation. Calculation limits are absent because raising
@@ -426,6 +441,11 @@ pub(crate) struct PreviewChangesArgs {
     /// Financial convergence policy; omitted selects Microsoft's function-specific budgets.
     #[serde(default)]
     pub(crate) financial_solver_semantics: FinancialSolverSemanticsDto,
+    /// Milliseconds after which the calculation stops and the tool fails as cancelled; omitted
+    /// leaves it unbounded.
+    #[serde(default)]
+    #[schemars(range(min = 1))]
+    pub(crate) timeout_ms: Option<u64>,
 }
 
 /// Input for one opaque-cursor page of a retained preview report section.

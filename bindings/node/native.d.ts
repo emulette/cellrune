@@ -11,7 +11,11 @@ export declare const __napiBindingTarget: 'native' | 'wasm32-wasi' | 'wasm32-was
 
 /** Cancels the one calculation it is passed to, through the session's cooperative cancellation. */
 export declare class NativeCancellation {
-  constructor()
+  /**
+   * Creates a handle whose calculation is also cancelled `timeout_ms` milliseconds from now,
+   * when given.
+   */
+  constructor(timeoutMs?: number | undefined | null)
   /** Requests cancellation of the calculation this handle was passed to. */
   cancel(): void
 }

@@ -76,6 +76,7 @@ class Workbook:
         financial_solver_semantics: Literal["excel_iteration_budget", "extended_search"] = "excel_iteration_budget",
         limits: TargetCalculationLimitOptions | None = None,
         uncalculable_precedents: Literal["unavailable", "saved_result"] = "unavailable",
+        timeout: float | None = None,
     ) -> TargetCalculationResult: ...
     @staticmethod
     def create() -> Workbook: ...
@@ -139,7 +140,9 @@ class Workbook:
         current_sheet: str | None = None,
     ) -> DefinedNameInspection: ...
     def check_formula(self, sheet: str, formula: str) -> FormulaCheck: ...
-    def evaluate_formula(self, sheet: str, address: str, formula: str) -> FormulaEvaluation: ...
+    def evaluate_formula(
+        self, sheet: str, address: str, formula: str, *, timeout: float | None = None
+    ) -> FormulaEvaluation: ...
     def function_usage(self) -> FunctionUsageReport: ...
     def data_validations(
         self,
@@ -232,6 +235,7 @@ class Workbook:
             "excel_iteration_budget", "extended_search"
         ] = "excel_iteration_budget",
         calculation_limits: CalculationLimitOptions | None = None,
+        timeout: float | None = None,
     ) -> CalculationReport: ...
     def recalculate(
         self,
@@ -246,6 +250,7 @@ class Workbook:
             "excel_iteration_budget", "extended_search"
         ] = "excel_iteration_budget",
         calculation_limits: CalculationLimitOptions | None = None,
+        timeout: float | None = None,
     ) -> CalculationDelta: ...
     def preview_changes(
         self,
@@ -262,6 +267,7 @@ class Workbook:
             "excel_iteration_budget", "extended_search"
         ] = "excel_iteration_budget",
         calculation_limits: CalculationLimitOptions | None = None,
+        timeout: float | None = None,
     ) -> PreviewChanges: ...
     def preview_changes_page(
         self,

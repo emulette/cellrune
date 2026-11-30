@@ -2389,6 +2389,67 @@ fn lookups_over_arrays_stop_soon_after_cancellation() {
 }
 
 #[test]
+fn a_deadline_cancels_a_calculation_that_runs_past_it() {
+    let mut session = WorkbookCalculationSession::create();
+    session
+        .apply_changes(
+            0,
+            EditBatch::new([WorkbookChange::set_cell_formula(
+                SheetId::new(1).expect("constant sheet ID"),
+                address("A1"),
+                formula("SUM(IFERROR(MATCH(SEQUENCE(30000),SEQUENCE(30000),0),0))"),
+            )]),
+        )
+        .expect("lookup workbook");
+    let passed = CancellationToken::with_deadline(std::time::Instant::now());
+    let error = session
+        .prepare_recalculation(
+            RecalculationMode::Full,
+            CalculationOptions::default(),
+            passed,
+        )
+        .expect_err("a passed deadline stops before calculating");
+    assert_eq!(error.code(), SessionErrorCode::Cancelled);
+
+    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(100);
+    let prepared = session
+        .prepare_recalculation(
+            RecalculationMode::Full,
+            CalculationOptions::default(),
+            CancellationToken::with_deadline(deadline),
+        )
+        .expect("prepared calculation");
+    let error = prepared.run().expect_err("the deadline stops the lookup");
+    assert_eq!(error.code(), SessionErrorCode::Cancelled);
+    let after_deadline = std::time::Instant::now().saturating_duration_since(deadline);
+    assert!(
+        after_deadline < std::time::Duration::from_secs(2),
+        "ran {after_deadline:?} past the deadline"
+    );
+
+    let mut small = WorkbookCalculationSession::create();
+    small
+        .apply_changes(
+            0,
+            EditBatch::new([WorkbookChange::set_cell_formula(
+                SheetId::new(1).expect("constant sheet ID"),
+                address("A1"),
+                formula("1+1"),
+            )]),
+        )
+        .expect("small workbook");
+    small
+        .recalculate(
+            RecalculationMode::Full,
+            CalculationOptions::default(),
+            CancellationToken::with_deadline(
+                std::time::Instant::now() + std::time::Duration::from_secs(60),
+            ),
+        )
+        .expect("a calculation within its deadline completes");
+}
+
+#[test]
 fn same_revision_older_job_cannot_replace_a_newer_calculation() {
     let mut session = WorkbookCalculationSession::create();
     let sheet_id = SheetId::new(1).expect("constant sheet ID");

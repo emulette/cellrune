@@ -565,6 +565,43 @@ def assert_affected_formulas() -> None:
     assert workbook.affected_formulas("Sheet1", "A1", offset=1)["entries"][0]["cell"]["address"] == "C1"
 
 
+def assert_timeouts() -> None:
+    workbook = Workbook.create()
+    workbook.set_formula("Sheet1", "A1", "=1+1")
+    for operation, code in [
+        (lambda: workbook.calculate(timeout=0), "session.cancelled"),
+        (lambda: workbook.recalculate(timeout=0), "session.cancelled"),
+        (
+            lambda: workbook.calculate_targets([{"sheet": "Sheet1", "start": "A1"}], timeout=0),
+            "calculation.target.cancelled",
+        ),
+        (lambda: workbook.evaluate_formula("Sheet1", "B1", "=A1", timeout=0), "calculation.target.cancelled"),
+    ]:
+        try:
+            operation()
+        except CellRuneError as error:
+            assert error.code == code, error.code
+        else:
+            raise AssertionError(f"{code} was not raised")
+    assert workbook.calculate(timeout=60)["formula_count"] == 1
+    try:
+        workbook.preview_changes(
+            workbook.summary()["semantic_revision"],
+            [{"kind": "set_formula", "sheet": "Sheet1", "address": "A1", "formula": "=2"}],
+            timeout=0,
+        )
+    except CellRuneError as error:
+        assert error.code == "session.cancelled", error.code
+    else:
+        raise AssertionError("a passed timeout did not cancel the preview")
+    try:
+        workbook.calculate(timeout=-1)
+    except CellRuneError as error:
+        assert error.kind == "input", error.code
+    else:
+        raise AssertionError("a negative timeout was accepted")
+
+
 def assert_edits_save() -> None:
     source = Workbook.create()
     source.set_number("Sheet1", "A1", 2.0)
@@ -1414,6 +1451,7 @@ def main() -> None:
     assert_issue_cells()
     assert_display_text()
     assert_affected_formulas()
+    assert_timeouts()
     assert_capability_scan()
     assert_limits()
     assert_edits_save()

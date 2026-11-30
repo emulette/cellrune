@@ -10,15 +10,19 @@ function requireOptionalAbortSignal(signal) {
 }
 
 /**
- * Starts a native calculation with a cancellation handle that `signal` aborts. An aborted signal
- * cancels the calculation cooperatively, so the Promise rejects with the calculation's own
- * cancellation error, and a signal aborted before the call cancels it before it calculates.
+ * Starts a native calculation with a cancellation handle that `signal` aborts and that cancels
+ * itself `timeoutMs` milliseconds after the call. An aborted signal or a passed timeout cancels the
+ * calculation cooperatively, so the Promise rejects with the calculation's own cancellation error,
+ * and a signal aborted before the call cancels it before it calculates.
  */
-async function runAbortable(signal, start) {
-  if (signal === undefined) {
+async function runAbortable(signal, start, timeoutMs) {
+  if (signal === undefined && timeoutMs === undefined) {
     return withErrors(withSyncErrors(() => start(null)));
   }
-  const cancellation = new native.NativeCancellation();
+  const cancellation = new native.NativeCancellation(timeoutMs ?? null);
+  if (signal === undefined) {
+    return withErrors(withSyncErrors(() => start(cancellation)));
+  }
   const abort = () => cancellation.cancel();
   if (signal.aborted) {
     abort();
@@ -32,4 +36,10 @@ async function runAbortable(signal, start) {
   }
 }
 
-module.exports = { requireOptionalAbortSignal, runAbortable };
+function requireOptionalTimeout(timeoutMs) {
+  if (timeoutMs !== undefined && (typeof timeoutMs !== "number" || !Number.isFinite(timeoutMs) || timeoutMs < 0)) {
+    throw inputError("timeoutMs must be a non-negative finite number");
+  }
+}
+
+module.exports = { requireOptionalAbortSignal, requireOptionalTimeout, runAbortable };

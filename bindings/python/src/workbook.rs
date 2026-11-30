@@ -31,9 +31,26 @@ impl Workbook {
         targets: &Bound<'_, PyAny>,
         options: Option<&Bound<'_, PyDict>>,
     ) -> PyResult<Bound<'py, PyDict>> {
+        let timeout = options
+            .map(|options| -> PyResult<_> {
+                let timeout = options.get_item("timeout")?;
+                if timeout.is_some() {
+                    options.del_item("timeout")?;
+                }
+                Ok(timeout)
+            })
+            .transpose()?
+            .flatten();
+        let token = timeout_token(timeout.as_ref()).map_err(|error| into_py_error(py, error))?;
         let request = crate::targeted::request_from_python(py, targets, options)?;
         let response = py
-            .detach(|| cellrune_binding_support::calculate_targets(&self.session, &request))
+            .detach(|| {
+                cellrune_binding_support::calculate_targets_cancellable(
+                    &self.session,
+                    &request,
+                    token,
+                )
+            })
             .map_err(|error| into_py_error(py, error))?;
         conversion::json_dict(py, &response)
     }
@@ -467,24 +484,23 @@ impl Workbook {
         conversion::json_dict(py, &check)
     }
 
+    #[pyo3(signature = (sheet, address, formula, *, timeout=None))]
     pub fn evaluate_formula<'py>(
         &self,
         py: Python<'py>,
         sheet: String,
         address: String,
         formula: String,
+        timeout: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<Bound<'py, PyDict>> {
+        let token = timeout_token(timeout).map_err(|error| into_py_error(py, error))?;
         let request = FormulaEvaluationRequestDto {
             sheet,
             address,
             formula,
         };
         let result = py.detach(move || {
-            cellrune_binding_support::evaluate_formula(
-                &self.session,
-                &request,
-                CancellationToken::new(),
-            )
+            cellrune_binding_support::evaluate_formula(&self.session, &request, token)
         });
         let evaluation = result.map_err(|error| into_py_error(py, error))?;
         conversion::json_dict(py, &evaluation)
@@ -507,7 +523,8 @@ impl Workbook {
         locale_profile=None,
         arithmetic_semantics="excel_near_zero",
         financial_solver_semantics="excel_iteration_budget",
-        calculation_limits=None
+        calculation_limits=None,
+        timeout=None
     ))]
     // One parameter per Python keyword argument.
     #[allow(clippy::too_many_arguments)]
@@ -521,7 +538,9 @@ impl Workbook {
         arithmetic_semantics: &str,
         financial_solver_semantics: &str,
         calculation_limits: Option<&Bound<'_, PyAny>>,
+        timeout: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<Bound<'py, PyDict>> {
+        let token = timeout_token(timeout).map_err(|error| into_py_error(py, error))?;
         let calculation_limits =
             limits_from_python::<CalculationLimitOptionsDto>(py, calculation_limits)?;
         let today_serial =
@@ -539,7 +558,7 @@ impl Workbook {
                 .map_err(|error| into_py_error(py, error))?;
         let prepared = py
             .detach(|| {
-                self.lock_interop_wait()?.prepare_recalculation(
+                self.lock_interop_wait()?.prepare_recalculation_cancellable(
                     RecalculationModeDto::Auto,
                     CalculationOptionsDto {
                         today_serial,
@@ -550,6 +569,7 @@ impl Workbook {
                         financial_solver_semantics,
                         calculation_limits,
                     },
+                    token,
                 )
             })
             .map_err(|error| into_py_error(py, error))?;
@@ -584,7 +604,8 @@ impl Workbook {
         locale_profile=None,
         arithmetic_semantics="excel_near_zero",
         financial_solver_semantics="excel_iteration_budget",
-        calculation_limits=None
+        calculation_limits=None,
+        timeout=None
     ))]
     // One parameter per Python keyword argument.
     #[allow(clippy::too_many_arguments)]
@@ -598,8 +619,10 @@ impl Workbook {
         arithmetic_semantics: &str,
         financial_solver_semantics: &str,
         calculation_limits: Option<&Bound<'_, PyAny>>,
+        timeout: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<Bound<'py, PyDict>> {
         let py = slf.py();
+        let token = timeout_token(timeout).map_err(|error| into_py_error(py, error))?;
         let workbook: &Self = &slf;
         let calculation_limits =
             limits_from_python::<CalculationLimitOptionsDto>(py, calculation_limits)?;
@@ -619,18 +642,21 @@ impl Workbook {
                 .map_err(|error| into_py_error(py, error))?;
         let prepared = py
             .detach(|| {
-                workbook.lock_interop_wait()?.prepare_recalculation(
-                    mode,
-                    CalculationOptionsDto {
-                        today_serial,
-                        now_serial,
-                        random_seed,
-                        locale_profile,
-                        arithmetic_semantics,
-                        financial_solver_semantics,
-                        calculation_limits,
-                    },
-                )
+                workbook
+                    .lock_interop_wait()?
+                    .prepare_recalculation_cancellable(
+                        mode,
+                        CalculationOptionsDto {
+                            today_serial,
+                            now_serial,
+                            random_seed,
+                            locale_profile,
+                            arithmetic_semantics,
+                            financial_solver_semantics,
+                            calculation_limits,
+                        },
+                        token,
+                    )
             })
             .map_err(|error| into_py_error(py, error))?;
         let request_id = prepared.request_id();
@@ -729,7 +755,7 @@ impl Workbook {
         let options = preview_options_from_python(py, options)?;
         let operation = self
             .session
-            .cancellable_operation()
+            .cancellable_operation_with(options.cancellation.clone())
             .map_err(|error| into_py_error(py, error))?;
         let cancellation = operation.token().clone();
         let prepared = py.detach(move || {
@@ -1057,6 +1083,7 @@ impl Workbook {
 struct PreviewOptionsInput {
     mode: RecalculationModeDto,
     calculation_options: CalculationOptionsDto,
+    cancellation: CancellationToken,
 }
 
 fn dependency_request(
@@ -1215,6 +1242,20 @@ fn optional_seed_from_python(
         .transpose()
 }
 
+/// Reads a timeout in seconds, a non-negative finite `int` or `float`, as a token that cancels
+/// itself once that much time passes; `None` gives a token without a deadline.
+fn timeout_token(value: Option<&Bound<'_, PyAny>>) -> Result<CancellationToken, InteropError> {
+    let Some(value) = value.filter(|value| !value.is_none()) else {
+        return Ok(CancellationToken::new());
+    };
+    let seconds = number_from_python(value)?;
+    let timeout = std::time::Duration::try_from_secs_f64(seconds)
+        .map_err(|_| InteropError::invalid_number())?;
+    Ok(CancellationToken::with_deadline(
+        std::time::Instant::now() + timeout,
+    ))
+}
+
 fn number_from_python(value: &Bound<'_, PyAny>) -> Result<f64, InteropError> {
     if value.is_instance_of::<PyBool>() {
         return Err(InteropError::invalid_number());
@@ -1267,6 +1308,7 @@ fn preview_options_from_python(
         return Ok(PreviewOptionsInput {
             mode: RecalculationModeDto::Auto,
             calculation_options: CalculationOptionsDto::default(),
+            cancellation: CancellationToken::new(),
         });
     };
     const ALLOWED: &[&str] = &[
@@ -1278,6 +1320,7 @@ fn preview_options_from_python(
         "arithmetic_semantics",
         "financial_solver_semantics",
         "calculation_limits",
+        "timeout",
     ];
     for key in options.keys().iter() {
         let key = key
@@ -1317,7 +1360,9 @@ fn preview_options_from_python(
         py,
         calculation_limits.as_ref().filter(|value| !value.is_none()),
     )?;
+    let timeout = options.get_item("timeout")?;
     Ok(PreviewOptionsInput {
+        cancellation: timeout_token(timeout.as_ref()).map_err(|error| into_py_error(py, error))?,
         mode: parse_recalculation_mode(&mode).map_err(|error| into_py_error(py, error))?,
         calculation_options: CalculationOptionsDto {
             today_serial: optional_number_from_python(

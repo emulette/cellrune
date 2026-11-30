@@ -851,6 +851,11 @@ export interface CalculationOptions {
    * `calculation.target.cancelled`. An already aborted signal cancels before calculating.
    */
   readonly signal?: AbortSignal;
+  /**
+   * Milliseconds after which the calculation stops and the Promise rejects with its cancellation
+   * error, as an aborted `signal` does.
+   */
+  readonly timeoutMs?: number;
 }
 
 export interface CalculationReport {
@@ -1652,7 +1657,7 @@ export class Workbook {
     sheet: string,
     address: string,
     formula: string,
-    options?: { readonly signal?: AbortSignal },
+    options?: { readonly signal?: AbortSignal; readonly timeoutMs?: number },
   ): Promise<FormulaEvaluation>;
   recalculate(options?: RecalculationOptions): Promise<CalculationDelta>;
   previewChanges(

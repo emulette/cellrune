@@ -7,7 +7,11 @@ const {
   normalizeDataValidationPage,
   normalizeHyperlinkPage,
 } = require("./lib/sheet_metadata.js");
-const { requireOptionalAbortSignal, runAbortable } = require("./lib/abort.js");
+const {
+  requireOptionalAbortSignal,
+  requireOptionalTimeout,
+  runAbortable,
+} = require("./lib/abort.js");
 const { normalizeDiagnosticPage } = require("./lib/diagnostics.js");
 const {
   normalizeDependentPage,
@@ -374,23 +378,29 @@ class Workbook {
       "financialSolverSemantics",
     );
     requireOptionalAbortSignal(options.signal);
+    requireOptionalTimeout(options.timeoutMs);
     const calculation = calculationOptions(options);
     const limits = limitsJson(options.calculationLimits, "calculationLimits");
     const session = this.#session();
-    const report = await runAbortable(options.signal, (cancellation) =>
-      session.calculate(calculation, limits, cancellation),
+    const report = await runAbortable(
+      options.signal,
+      (cancellation) => session.calculate(calculation, limits, cancellation),
+      options.timeoutMs,
     );
     return normalizeCalculationReport(report);
   }
 
   async calculateTargets(targets, options = {}) {
     requireOptions(options);
-    const { signal, ...targetOptions } = options;
+    const { signal, timeoutMs, ...targetOptions } = options;
     requireOptionalAbortSignal(signal);
+    requireOptionalTimeout(timeoutMs);
     const request = targetRequest(targets, targetOptions);
     const session = this.#session();
-    const response = await runAbortable(signal, (cancellation) =>
-      session.calculateTargets(request, cancellation),
+    const response = await runAbortable(
+      signal,
+      (cancellation) => session.calculateTargets(request, cancellation),
+      timeoutMs,
     );
     return normalizeTargetCalculation(parsePreviewJson(response));
   }
@@ -400,11 +410,14 @@ class Workbook {
     requireString(address, "address");
     requireString(formula, "formula");
     requireOptions(options);
-    requireOptionKeys(options, ["signal"]);
+    requireOptionKeys(options, ["signal", "timeoutMs"]);
     requireOptionalAbortSignal(options.signal);
+    requireOptionalTimeout(options.timeoutMs);
     const session = this.#session();
-    const evaluation = await runAbortable(options.signal, (cancellation) =>
-      session.evaluateFormula(sheet, address, formula, cancellation),
+    const evaluation = await runAbortable(
+      options.signal,
+      (cancellation) => session.evaluateFormula(sheet, address, formula, cancellation),
+      options.timeoutMs,
     );
     return normalizeFormulaEvaluation(parsePreviewJson(evaluation));
   }
@@ -425,11 +438,14 @@ class Workbook {
       "financialSolverSemantics",
     );
     requireOptionalAbortSignal(options.signal);
+    requireOptionalTimeout(options.timeoutMs);
     const calculation = calculationOptions(options);
     const limits = limitsJson(options.calculationLimits, "calculationLimits");
     const session = this.#session();
-    const delta = await runAbortable(options.signal, (cancellation) =>
-      session.recalculate(mode, calculation, limits, cancellation),
+    const delta = await runAbortable(
+      options.signal,
+      (cancellation) => session.recalculate(mode, calculation, limits, cancellation),
+      options.timeoutMs,
     );
     return normalizeCalculationDelta(delta);
   }
@@ -450,8 +466,10 @@ class Workbook {
       "financialSolverSemantics",
       "calculationLimits",
       "signal",
+      "timeoutMs",
     ]);
     requireOptionalAbortSignal(options.signal);
+    requireOptionalTimeout(options.timeoutMs);
     const mode = options.mode ?? "auto";
     if (!["auto", "incremental", "full"].includes(mode)) {
       throw inputError("mode must be auto, incremental, or full");
@@ -482,14 +500,17 @@ class Workbook {
     });
     const limits = limitsJson(options.calculationLimits, "calculationLimits");
     const session = this.#session();
-    const preview = await runAbortable(options.signal, (cancellation) =>
-      session.previewChanges(
-        expectedRevision.toString(),
-        JSON.stringify(payload),
-        previewOptions,
-        limits,
-        cancellation,
-      ),
+    const preview = await runAbortable(
+      options.signal,
+      (cancellation) =>
+        session.previewChanges(
+          expectedRevision.toString(),
+          JSON.stringify(payload),
+          previewOptions,
+          limits,
+          cancellation,
+        ),
+      options.timeoutMs,
     );
     return normalizePreviewChanges(parsePreviewJson(preview));
   }

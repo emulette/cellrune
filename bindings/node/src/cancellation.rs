@@ -12,9 +12,18 @@ pub struct NativeCancellation {
 
 #[napi]
 impl NativeCancellation {
+    /// Creates a handle whose calculation is also cancelled `timeout_ms` milliseconds from now,
+    /// when given.
     #[napi(constructor)]
-    pub fn new() -> Self {
-        Self::default()
+    pub fn new(timeout_ms: Option<f64>) -> Self {
+        let token = timeout_ms
+            .and_then(|milliseconds| {
+                std::time::Duration::try_from_secs_f64(milliseconds / 1000.0).ok()
+            })
+            .map_or_else(CancellationToken::new, |timeout| {
+                CancellationToken::with_deadline(std::time::Instant::now() + timeout)
+            });
+        Self { token }
     }
 
     /// Requests cancellation of the calculation this handle was passed to.
