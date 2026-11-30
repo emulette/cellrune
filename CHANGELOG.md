@@ -55,7 +55,7 @@ inventories, and measurements belong in the linked documentation rather than in 
   failing the open.
 - Archive entries whose names are no part names, content type overrides naming them, and
   relationships of types the reader does not read whose targets it cannot resolve no longer fail
-  the open; a minimal write keeps such entries.
+  the open; a write keeps such entries and overrides, including entries with an empty name.
 - Template and add-in workbooks open, as XLSX or XLSM by whether they enable macros.
 - Part names match regardless of ASCII case, as OPC defines, so a content type override or
   relationship spelled in another case than its entry is found.
@@ -71,6 +71,9 @@ inventories, and measurements belong in the linked documentation rather than in 
 - `ADDRESS` quotes the sheet names Excel quotes, such as `S2`, `R1C1`, `1abc`, and `TRUE`, and
   leaves bare the ones it leaves bare, such as `a?b`; an empty name is written as `!`.
 - `VLOOKUP` and `HLOOKUP` give `#VALUE!` for an index below 1, which gave `#REF!`.
+- Formulas read defined names and sheet names written without quotes that hold `?`, `\`, or a
+  non-ASCII symbol after their first character, such as `x?` and `a€b`, as Excel does; such
+  formulas failed to parse, and renaming a name a formula used to one of them failed.
 
 ### Changed
 
@@ -86,8 +89,9 @@ inventories, and measurements belong in the linked documentation rather than in 
   formula result once, which lowers the memory a session retains and shortens a full
   recalculation.
 - In a session, setting, removing, or renaming a defined name recompiles only the formulas reading
-  it, directly or through other names, and the next recalculation is incremental, unless a formula
-  or a definition calls `INDIRECT`. Such an edit reported a full `TopologyChanged` pass.
+  it, directly, through other names, or as a call to a built-in function the name shadows, so the
+  next recalculation can stay incremental; a formula or a definition calling `INDIRECT` still
+  compiles the workbook again. Such an edit reported a full `TopologyChanged` pass.
 - The Python binding converts format pages and range writes without writing JSON text.
 
 ## [0.2.1] - 2026-11-27
