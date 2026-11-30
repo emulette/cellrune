@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use super::ast::{
     BinaryOp, CellRef, ColRef, Expr, ExternalReferenceTarget, ExternalWorkbookReference,
     NumberLiteral, RefBody, Reference, RowRef, SheetPrefix, UnaryOp, column_number,
@@ -112,7 +110,7 @@ fn parse_formula(
     }
     validate_ast_limits(&root.expr, root.span, limits)?;
     let Some(token_spans) = token_spans else {
-        return Ok((ParsedFormula::new(Arc::from(input), root.expr), None));
+        return Ok((ParsedFormula::new(root.expr), None));
     };
     let mut node_sources = parser.node_sources.into_iter().rev();
     let node_tree =
@@ -129,10 +127,7 @@ fn parse_formula(
         });
     }
     let source_map = FormulaSourceMap::new(token_spans, lexed.trivia_spans, node_tree);
-    Ok((
-        ParsedFormula::new(Arc::from(input), root.expr),
-        Some(source_map),
-    ))
+    Ok((ParsedFormula::new(root.expr), Some(source_map)))
 }
 
 /// Whether `expr` continues a chain of left-associative operators of one precedence, as the second
@@ -1494,14 +1489,8 @@ mod tests {
     }
 
     #[test]
-    fn keeps_original_and_utf8_source_map() {
+    fn keeps_a_utf8_source_map() {
         let parsed = parse("표[금액] \t B1");
-        assert_eq!(
-            parse_formula_for_calculation("표[금액] \t B1", CalculationLimits::default())
-                .expect("parses")
-                .original(),
-            "표[금액] \t B1"
-        );
         assert_eq!(
             parsed.source_map().trivia_spans(),
             [SourceSpan::new(11, 14)]

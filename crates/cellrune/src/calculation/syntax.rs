@@ -245,7 +245,6 @@ impl FormulaSourceMap {
 /// A formula parsed for calculation, which keeps no source spans.
 #[derive(Debug, PartialEq)]
 pub struct ParsedFormula {
-    original: Arc<str>,
     root: Expr,
     prepared_arguments: PreparedArguments,
 }
@@ -253,7 +252,6 @@ pub struct ParsedFormula {
 impl Clone for ParsedFormula {
     fn clone(&self) -> Self {
         crate::calculation::stack::grow(|| Self {
-            original: Arc::clone(&self.original),
             root: self.root.clone(),
             prepared_arguments: PreparedArguments::default(),
         })
@@ -286,9 +284,8 @@ impl MappedFormula {
 }
 
 impl ParsedFormula {
-    pub(super) fn new(original: Arc<str>, root: Expr) -> Self {
+    pub(super) fn new(root: Expr) -> Self {
         Self {
-            original,
             root,
             prepared_arguments: PreparedArguments::default(),
         }
@@ -297,11 +294,6 @@ impl ParsedFormula {
     /// The formula's root with the prepared arguments it keeps.
     pub(super) fn argument_owner(&self) -> ArgumentOwner<'_> {
         ArgumentOwner::new(&self.root, &self.prepared_arguments)
-    }
-
-    #[allow(dead_code)]
-    pub fn original(&self) -> &str {
-        &self.original
     }
 
     pub fn root(&self) -> &Expr {
