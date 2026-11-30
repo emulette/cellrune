@@ -94,6 +94,8 @@ fn parse_formula(
         input_len: input.len(),
         node_sources: Vec::new(),
         map_sources,
+        open_subtrees: Vec::new(),
+        node_count: 0,
         pending_trim: None,
         pending_items: Vec::new(),
     };
@@ -245,14 +247,26 @@ struct Parser<'a> {
     max_ast_depth: u64,
     max_ast_nodes: u64,
     input_len: usize,
+    /// Each node's source, in post-order, kept only for a source map.
     node_sources: Vec<PendingNodeSource>,
     /// Whether the parse keeps each node's source components for its source map.
     map_sources: bool,
+    /// The depth and size of each finished subtree whose parent is not yet built, innermost last.
+    open_subtrees: Vec<Subtree>,
+    /// The nodes built so far.
+    node_count: usize,
     /// The trim mode of the reference body just parsed, which the reference it makes takes.
     pending_trim: Option<TrimMode>,
     /// The call arguments and array elements still being parsed, innermost last, which a
     /// finished list leaves as a list of exactly its length.
     pending_items: Vec<Expr>,
+}
+
+/// The depth and node count of a parsed subtree.
+#[derive(Debug, Clone, Copy)]
+struct Subtree {
+    depth: u64,
+    nodes: usize,
 }
 
 /// The function a trim reference stands for.
@@ -350,56 +364,46 @@ impl Parser<'_> {
         span: SourceSpan,
         components: Vec<SourceComponent>,
     ) -> Result<SpannedExpr, ParseError> {
-        if self.node_sources.len() as u64 >= self.max_ast_nodes {
+        if self.node_count as u64 >= self.max_ast_nodes {
             return Err(limit_error(span, CalculationLimitKind::FormulaAstNodes));
         }
-        let child_count = direct_child_count(&expr);
-        let mut remaining = self.node_sources.len();
+        let Some(first_child) = self
+            .open_subtrees
+            .len()
+            .checked_sub(direct_child_count(&expr))
+        else {
+            return Err(ParseError {
+                code: ParseErrorCode::UnexpectedToken,
+                span,
+                limit: None,
+            });
+        };
         let mut child_nodes = 0_usize;
         let mut max_child_depth = 0_u64;
-        // The children are popped last first, so a binary operator's left operand comes second.
+        // A binary operator's left operand is its second child from the last.
         let chain = continues_operator_chain(&expr);
         let mut chain_depth = 0_u64;
-        for child_index in 0..child_count {
-            let Some(root_index) = remaining.checked_sub(1) else {
-                return Err(ParseError {
-                    code: ParseErrorCode::UnexpectedToken,
-                    span,
-                    limit: None,
-                });
-            };
-            let child = &self.node_sources[root_index];
+        for (child_index, child) in self.open_subtrees[first_child..].iter().rev().enumerate() {
             if chain && child_index == 1 {
                 chain_depth = child.depth;
             } else {
                 max_child_depth = max_child_depth.max(child.depth);
             }
-            let Some(next_remaining) = remaining.checked_sub(child.subtree_nodes) else {
-                return Err(ParseError {
-                    code: ParseErrorCode::UnexpectedToken,
-                    span,
-                    limit: None,
-                });
-            };
-            remaining = next_remaining;
-            child_nodes = child_nodes.saturating_add(child.subtree_nodes);
+            child_nodes = child_nodes.saturating_add(child.nodes);
         }
         let depth = max_child_depth.saturating_add(1).max(chain_depth);
         if depth > self.max_ast_depth {
             return Err(limit_error(span, CalculationLimitKind::FormulaNestingDepth));
         }
         // A node's depth and size bound the parse whether or not its source map is kept.
-        let components = if self.map_sources {
-            components
-        } else {
-            Vec::new()
-        };
-        self.node_sources.push(PendingNodeSource::new(
-            span,
-            components,
-            depth,
-            child_nodes.saturating_add(1),
-        ));
+        self.open_subtrees.truncate(first_child);
+        let nodes = child_nodes.saturating_add(1);
+        self.open_subtrees.push(Subtree { depth, nodes });
+        self.node_count += 1;
+        if self.map_sources {
+            self.node_sources
+                .push(PendingNodeSource::new(span, components, depth, nodes));
+        }
         if matches!(expr, Expr::Ref(_))
             && let Some(mode) = self.pending_trim.take()
         {
@@ -431,8 +435,20 @@ impl Parser<'_> {
 
     fn strip_parens(&mut self, mut expr: Expr) -> Expr {
         while let Expr::Paren(inner) = &mut expr {
-            let removed = self.node_sources.pop();
+            // The parentheses' node gives way to its one child, a level shallower and a node
+            // smaller.
+            let removed = self.open_subtrees.pop();
             debug_assert!(removed.is_some());
+            if let Some(Subtree { depth, nodes }) = removed {
+                self.open_subtrees.push(Subtree {
+                    depth: depth - 1,
+                    nodes: nodes - 1,
+                });
+            }
+            self.node_count -= 1;
+            if self.map_sources {
+                self.node_sources.pop();
+            }
             expr = inner.take();
         }
         expr
