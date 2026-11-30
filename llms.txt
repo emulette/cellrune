@@ -1279,7 +1279,8 @@ than guessing a name from a different XLSX crate (`calamine`,
   provides cooperative cancellation; `CancellationToken::with_deadline(Instant)`
   also cancels itself once the deadline passes, reading the clock on the first
   cooperative check and every 256th after it, so the operation fails as
-  cancelled. Python `calculate`, `recalculate`, `preview_changes`,
+  cancelled; `CancellationToken::with_timeout(Duration)` sets that deadline the
+  timeout from now, or none when the clock cannot reach it. Python `calculate`, `recalculate`, `preview_changes`,
   `calculate_targets`, and `evaluate_formula` take `timeout` (seconds) and the
   Node.js methods `timeoutMs`. Running a prepared calculation returns
   `CompletedCalculation`; cancellation or a newer workbook revision never

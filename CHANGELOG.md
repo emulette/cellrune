@@ -72,7 +72,7 @@ inventories, and measurements belong in the linked documentation rather than in 
   recalculate, directly or through other formulas, as a preview finds them; interop, Python,
   Node.js, and the new MCP `workbook_affected_formulas` tool page through them.
 - `CancellationToken::with_deadline` cancels the operation it is passed to once the deadline
-  passes. Python's calculate, recalculate, preview, targeted, and evaluate calls take `timeout` in
+  passes, and `CancellationToken::with_timeout` sets that deadline a duration from now. Python's calculate, recalculate, preview, targeted, and evaluate calls take `timeout` in
   seconds, Node.js's take `timeoutMs`, and the matching MCP tools take `timeout_ms`.
 
 ### Fixed
