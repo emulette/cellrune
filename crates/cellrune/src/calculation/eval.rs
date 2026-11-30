@@ -496,32 +496,46 @@ fn interleave_u32(left: u32, right: u32) -> u64 {
     (spread(left) << 1) | spread(right)
 }
 
+/// Sorts `values` stably by `key`, a byte at a time from the last: each pass counts the values of
+/// each byte and places them in one output buffer, and a byte all values share is passed over.
 fn radix_sort_by_bytes<const N: usize>(
     values: &mut Vec<IndexedAreaDependency>,
     key: impl Fn(&IndexedAreaDependency) -> [u8; N],
     cancelled: &impl Fn() -> bool,
 ) -> Result<(), ()> {
+    let Some(first) = values.first() else {
+        return Ok(());
+    };
+    let mut sorted = vec![first.clone(); values.len()];
     for byte_index in (0..N).rev() {
         if cancelled() {
             return Err(());
         }
-        let mut buckets = std::array::from_fn::<Vec<IndexedAreaDependency>, 256, _>(|_| Vec::new());
-        for (index, value) in values.drain(..).enumerate() {
+        let mut offsets = [0_usize; 256];
+        for (index, value) in values.iter().enumerate() {
             if index % 256 == 0 && cancelled() {
                 return Err(());
             }
-            buckets[usize::from(key(&value)[byte_index])].push(value);
+            offsets[usize::from(key(value)[byte_index])] += 1;
         }
-        let mut appended = 0_usize;
-        for bucket in buckets {
-            for value in bucket {
-                if appended.is_multiple_of(256) && cancelled() {
-                    return Err(());
-                }
-                values.push(value);
-                appended += 1;
+        if offsets.contains(&values.len()) {
+            continue;
+        }
+        let mut start = 0;
+        for offset in &mut offsets {
+            let count = *offset;
+            *offset = start;
+            start += count;
+        }
+        for (index, value) in values.iter().enumerate() {
+            if index % 256 == 0 && cancelled() {
+                return Err(());
             }
+            let slot = &mut offsets[usize::from(key(value)[byte_index])];
+            sorted[*slot] = value.clone();
+            *slot += 1;
         }
+        std::mem::swap(values, &mut sorted);
     }
     Ok(())
 }
@@ -2544,7 +2558,10 @@ mod tests {
 #[cfg(test)]
 mod area_bvh_tests {
     use super::super::runtime::{CellId, Rect};
-    use super::{AreaSpatialIndex, IndexedAreaDependency, area_rect_contains};
+    use super::{
+        AreaSpatialIndex, IndexedAreaDependency, area_rect_contains, canonical_area_key,
+        radix_sort_by_bytes, spatial_area_key,
+    };
     use std::collections::BTreeSet;
 
     const QUERY_SHEET: usize = 0;
@@ -2703,6 +2720,45 @@ mod area_bvh_tests {
             .formulas_for_cell(500_000, 3, &mut got, &mut || Ok(()))
             .expect("disjoint whole-row query completes");
         assert!(got.is_empty());
+    }
+
+    #[test]
+    fn radix_sort_matches_a_stable_sort_by_its_key() {
+        // A fixed pseudo-random spread of rectangles with repeated keys, so equal keys must keep
+        // their order and some key bytes are shared by every value.
+        let mut state = 0x2545_f491_u32;
+        let mut next = |bound: u32| {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            state % bound + 1
+        };
+        let areas = (0..3_000)
+            .map(|id| {
+                let (row, column) = (next(2_000), next(300));
+                dependency(rect(row, column, row + next(5), column, false), formula(id))
+            })
+            .collect::<Vec<_>>();
+        let ids = |areas: &[IndexedAreaDependency]| {
+            areas.iter().map(|area| area.formula).collect::<Vec<_>>()
+        };
+
+        let mut expected = areas.clone();
+        expected.sort_by_key(canonical_area_key);
+        let mut sorted = areas.clone();
+        radix_sort_by_bytes(&mut sorted, canonical_area_key, &|| false).expect("not cancelled");
+        assert_eq!(ids(&sorted), ids(&expected));
+
+        let mut expected = areas.clone();
+        expected.sort_by_key(spatial_area_key);
+        let mut sorted = areas;
+        radix_sort_by_bytes(
+            &mut sorted,
+            |area| spatial_area_key(area).to_be_bytes(),
+            &|| false,
+        )
+        .expect("not cancelled");
+        assert_eq!(ids(&sorted), ids(&expected));
     }
 
     #[test]
