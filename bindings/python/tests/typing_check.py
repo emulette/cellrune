@@ -10,6 +10,7 @@ from cellrune import (
     DiagnosticPage,
     DefinedNamePage,
     FormulaCheck,
+    FormulaEvaluation,
     SetCellFormatChange,
     DataValidationPage,
     SetDataValidationChange,
@@ -166,6 +167,9 @@ def check() -> None:
     for reference in checked["references"]:
         if reference["kind"] == "area" and reference["sheet"] is not None:
             reference["sheet"].upper()
+    evaluated: FormulaEvaluation = reopened.evaluate_formula("Sheet1", "C1", "=SEQUENCE(2)")
+    if evaluated["spill"] is not None:
+        evaluated["spill"]["range"].upper()
     names: DefinedNamePage = reopened.defined_names(offset=0)
     for defined in names["entries"]:
         defined["formula"].upper()

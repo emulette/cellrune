@@ -148,6 +148,37 @@ function assertFormulaCheck() {
   );
 }
 
+async function assertFormulaEvaluation() {
+  const workbook = Workbook.create();
+  workbook.setNumber("Sheet1", "A1", 2);
+  workbook.setFormula("Sheet1", "B1", "=A1*2");
+  const revision = workbook.summary().semanticRevision;
+  assert.deepEqual(await workbook.evaluateFormula("Sheet1", "C1", "=B1+1"), {
+    schemaVersion: 2,
+    semanticRevision: revision,
+    result: { kind: "value", value: { kind: "number", value: 5 } },
+    spill: null,
+  });
+  const spilled = await workbook.evaluateFormula("Sheet1", "D1", "=SEQUENCE(1,2)");
+  assert.deepEqual(spilled.spill, {
+    range: "D1:E1",
+    rows: [[{ kind: "number", value: 1 }, { kind: "number", value: 2 }]],
+  });
+  const circular = await workbook.evaluateFormula("Sheet1", "C1", "=C1");
+  assert.equal(circular.result.code, "calculation.circular_reference");
+  assert.equal(workbook.summary().semanticRevision, revision);
+  const aborted = new AbortController();
+  aborted.abort();
+  await assert.rejects(
+    workbook.evaluateFormula("Sheet1", "C1", "=B1", { signal: aborted.signal }),
+    (error) => error.code === "calculation.target.cancelled",
+  );
+  await assert.rejects(
+    workbook.evaluateFormula("Sheet1", "C1", "B1"),
+    (error) => error.code === "validation.user_formula_missing_leading_equals",
+  );
+}
+
 async function assertEditsSave() {
   const source = Workbook.create();
   source.setNumber("Sheet1", "A1", 2);
@@ -1342,6 +1373,7 @@ async function main() {
   await assertIncompleteSaveNamesCells();
   await assertDiagnostics();
   assertFormulaCheck();
+  await assertFormulaEvaluation();
   await assertCapabilityScan();
   await assertLimits();
   await assertWriteLimits();

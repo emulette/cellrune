@@ -1515,6 +1515,21 @@ export interface TargetCalculationResult {
   readonly reusedCount: number;
 }
 
+/** One formula's result at a cell, calculated without writing it. */
+export interface FormulaEvaluation {
+  readonly schemaVersion: number;
+  /** Revision the formula was calculated against, which the evaluation leaves as is. */
+  readonly semanticRevision: bigint;
+  /** The cell's result: a value, the top-left value of an array, or why it is unavailable. */
+  readonly result: CalculationResult;
+  /** The array a result of more than one cell spills from the cell, when it spills. */
+  readonly spill: {
+    /** The A1 range spilled over, the evaluated cell at its top left. */
+    readonly range: string;
+    readonly rows: readonly (readonly CellValue[])[];
+  } | null;
+}
+
 export class Workbook {
   private constructor();
   static create(): Workbook;
@@ -1593,6 +1608,17 @@ export class Workbook {
   scanCapabilities(options?: CapabilityScanOptions): Promise<CapabilityPage>;
   calculate(options?: CalculationOptions): Promise<CalculationReport>;
   calculateTargets(targets: readonly CalculationTarget[], options?: TargetCalculationOptions): Promise<TargetCalculationResult>;
+  /**
+   * Calculates one formula as if entered in a cell, with the precedents it needs, using the options
+   * of the last calculation, and changes nothing. A formula reading its own cell is circular, and
+   * an array result spills as it would in the cell.
+   */
+  evaluateFormula(
+    sheet: string,
+    address: string,
+    formula: string,
+    options?: { readonly signal?: AbortSignal },
+  ): Promise<FormulaEvaluation>;
   recalculate(options?: RecalculationOptions): Promise<CalculationDelta>;
   previewChanges(
     expectedRevision: bigint,

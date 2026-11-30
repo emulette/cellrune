@@ -618,6 +618,20 @@ function normalizeTargetCalculation(value) {
   };
 }
 
+function normalizeFormulaEvaluation(value) {
+  requireObject(value, "formula evaluation");
+  requireProtocolVersion(value.schema_version, "formula evaluation");
+  return {
+    schemaVersion: value.schema_version,
+    semanticRevision: BigInt(value.semantic_revision),
+    result: normalizeTransactionResult(value.result),
+    spill:
+      value.spill === null
+        ? null
+        : { range: value.spill.range, rows: value.spill.rows },
+  };
+}
+
 function normalizePreviewChanges(value) {
   requireObject(value, "preview changes");
   requireProtocolVersion(value.schema_version, "preview changes");
@@ -876,6 +890,7 @@ function normalizeTransactionCalculationDelta(delta) {
 
 module.exports = {
   normalizeTargetCalculation,
+  normalizeFormulaEvaluation,
   normalizeCalculationDelta,
   normalizeCalculationDeltaPage,
   normalizeCalculationReport,

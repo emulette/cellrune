@@ -30,6 +30,7 @@ from ._types import (
     EditWriteReport,
     ErrorDetails,
     FormulaCheck,
+    FormulaEvaluation,
     FunctionCatalogReport,
     FunctionUsageReport,
     PreviewChanges,
@@ -136,6 +137,7 @@ class Workbook:
         current_sheet: str | None = None,
     ) -> DefinedNameInspection: ...
     def check_formula(self, sheet: str, formula: str) -> FormulaCheck: ...
+    def evaluate_formula(self, sheet: str, address: str, formula: str) -> FormulaEvaluation: ...
     def function_usage(self) -> FunctionUsageReport: ...
     def data_validations(
         self,

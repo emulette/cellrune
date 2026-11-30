@@ -1,13 +1,59 @@
 use super::WorkbookSession;
+use crate::formula_evaluation::formula_evaluation_dto;
 use crate::{
-    CancellationToken, InteropError, TargetCalculationRequestDto, TargetCalculationResultDto,
+    CancellationToken, FormulaEvaluationDto, FormulaEvaluationRequestDto, InteropError,
+    TargetCalculationRequestDto, TargetCalculationResultDto,
 };
 use cellrune::{
-    CalculationTarget, CellAddress, CellRange, CompletedTargetCalculation,
-    PreparedTargetCalculation, TargetCalculationLimits, UncalculablePrecedents,
+    CalculationCellId, CalculationTarget, CellAddress, CellRange, CompletedTargetCalculation,
+    FormulaText, PreparedTargetCalculation, TargetCalculationLimits, UncalculablePrecedents,
+    evaluate_formula,
 };
 
 impl WorkbookSession {
+    /// Calculates one formula as if entered in a cell of the current revision, with the
+    /// precedents it needs, and changes nothing: the revision, the installed calculation, and the
+    /// change history stay as they are. The formula takes the options of the session's last
+    /// calculation, or the defaults before any, so volatile inputs and calculation limits follow
+    /// it. It stands in for what the cell holds, so a formula reading its own cell is circular,
+    /// and an array result spills as it would there.
+    ///
+    /// # Errors
+    ///
+    /// Returns `interop.sheet.not_found`, an address or formula validation error, a targeted
+    /// calculation error when the work or the spilled cells exceed the default targeted limits,
+    /// or `calculation.target.cancelled` when `cancellation` is cancelled.
+    pub fn evaluate_formula(
+        &self,
+        request: &FormulaEvaluationRequestDto,
+        cancellation: CancellationToken,
+    ) -> Result<FormulaEvaluationDto, InteropError> {
+        let sheet = self
+            .engine
+            .workbook()
+            .sheet_by_name(&request.sheet)
+            .ok_or_else(InteropError::sheet_not_found)?;
+        let cell = CalculationCellId::new(sheet.id(), CellAddress::from_a1(&request.address)?);
+        let formula = FormulaText::from_user_input(request.formula.as_str())?;
+        let options = self
+            .engine
+            .calculation()
+            .map(|calculation| calculation.options())
+            .unwrap_or_default();
+        let evaluation = evaluate_formula(
+            self.engine.draft(),
+            cell,
+            formula,
+            options,
+            TargetCalculationLimits::default(),
+            cancellation,
+        )?;
+        Ok(formula_evaluation_dto(
+            self.engine.workbook().semantic_revision(),
+            &evaluation,
+        ))
+    }
+
     /// Prepares a partial request and supersedes the previous active calculation.
     ///
     /// # Errors

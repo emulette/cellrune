@@ -11,6 +11,7 @@ import {
   type DiagnosticPage,
   type DefinedNamePage,
   type FormulaCheck,
+  type FormulaEvaluation,
   type DataValidationPage,
   type CalculationLimitOptions,
   type ReadLimitOptions,
@@ -181,6 +182,8 @@ async function check(): Promise<void> {
   const checked: FormulaCheck = reopened.checkFormula("Sheet1", "=SUM(A1:A2)");
   checked.parseError?.code.toUpperCase();
   checked.references[0]?.endSheet?.toUpperCase();
+  const evaluated: FormulaEvaluation = await reopened.evaluateFormula("Sheet1", "C1", "=SEQUENCE(2)");
+  evaluated.spill?.range.toUpperCase();
   const names: DefinedNamePage = reopened.definedNames({ offset: 0 });
   names.entries[0]?.scopeSheet?.toUpperCase();
   const diagnostics: DiagnosticPage = reopened.diagnostics({ limit: 10 });

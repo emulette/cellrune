@@ -172,6 +172,7 @@ impl PreparedTargetCalculation {
                 self.options,
                 self.limits,
                 self.saved.as_ref(),
+                false,
                 &self.cancellation,
             )?
         };
@@ -223,6 +224,7 @@ impl PreparedTargetCalculation {
             parsed_formula_count: 0,
             reused_count,
             saved_precedents: BTreeMap::new(),
+            spills: BTreeMap::new(),
         })
     }
 }

@@ -421,6 +421,18 @@ class HyperlinkPage(TypedDict):
     entries: list[Hyperlink]
 
 
+class FormulaSpill(TypedDict):
+    range: str
+    rows: list[list[CellValue]]
+
+
+class FormulaEvaluation(TypedDict):
+    schema_version: int
+    semantic_revision: int
+    result: CalculationResult
+    spill: FormulaSpill | None
+
+
 class FormulaParseError(TypedDict):
     code: str
     message: str

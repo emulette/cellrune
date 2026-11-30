@@ -8,7 +8,12 @@ use crate::{
 use std::collections::{BTreeMap, BTreeSet};
 
 mod errors;
+#[cfg(test)]
+mod formula_evaluation_tests;
 pub use errors::{TargetCalculationError, TargetCalculationErrorCode};
+
+/// Rows and columns of an array region the engine laid out on the grid.
+pub(super) const VALIDATED_RANGE: &str = "an array region lies on the grid";
 
 /// A rectangular set of requested cells on one sheet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -189,6 +194,8 @@ pub struct TargetCalculationResult {
     pub(super) parsed_formula_count: usize,
     pub(super) reused_count: usize,
     pub(super) saved_precedents: BTreeMap<CalculationCellId, Vec<CalculationCellId>>,
+    /// The array each requested anchor spills, when the request collects them.
+    pub(super) spills: BTreeMap<CalculationCellId, (CellRange, Vec<CellValue>)>,
 }
 
 impl TargetCalculationResult {
@@ -264,7 +271,107 @@ pub fn calculate_targets(
     cancellation: CancellationToken,
 ) -> Result<TargetCalculationResult, TargetCalculationError> {
     let cells = normalize_targets(workbook, targets, limits, &cancellation)?;
-    super::eval::Engine::calculate_targets(workbook, &cells, options, limits, None, &cancellation)
+    super::eval::Engine::calculate_targets(
+        workbook,
+        &cells,
+        options,
+        limits,
+        None,
+        false,
+        &cancellation,
+    )
+}
+
+/// One formula calculated as if entered in a cell, without writing it to the workbook.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FormulaEvaluation {
+    result: CalculationCellResult,
+    spill: Option<(CellRange, Vec<CellValue>)>,
+}
+
+impl FormulaEvaluation {
+    /// Returns the cell's result: its value, the top-left value of an array, or why it is
+    /// unavailable.
+    pub const fn result(&self) -> &CalculationCellResult {
+        &self.result
+    }
+
+    /// Returns the range an array result spills over from the cell and its values in row-major
+    /// order, when the result is an array of more than one cell that spills.
+    pub fn spill(&self) -> Option<(CellRange, &[CellValue])> {
+        self.spill
+            .as_ref()
+            .map(|(range, values)| (*range, values.as_slice()))
+    }
+}
+
+/// Why a formula could not be evaluated.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FormulaEvaluationError {
+    /// The formula cannot be entered in the cell.
+    Validation(crate::ValidationError),
+    /// The calculation exceeded a request limit or was cancelled.
+    Calculation(TargetCalculationError),
+}
+
+impl std::fmt::Display for FormulaEvaluationError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Validation(error) => error.fmt(formatter),
+            Self::Calculation(error) => error.fmt(formatter),
+        }
+    }
+}
+
+impl std::error::Error for FormulaEvaluationError {}
+
+/// Calculates `formula` as if entered as a dynamic-array formula in `cell` of `draft`, with the
+/// precedents it needs, and changes nothing. The formula replaces what the cell holds for this
+/// calculation only, so a formula that reads its own cell is circular, and an array result spills
+/// as it would there: blocked by cells holding content, it is `#SPILL!`. Precedents are
+/// calculated as a targeted calculation calculates them.
+///
+/// # Errors
+///
+/// Returns a validation error when the formula cannot be entered in the cell, or a targeted
+/// calculation error when the work, the spilled cells, or the request exceeds `limits` or the
+/// calculation is cancelled.
+pub fn evaluate_formula(
+    draft: &WorkbookDraft,
+    cell: CalculationCellId,
+    formula: crate::FormulaText,
+    options: CalculationOptions,
+    limits: TargetCalculationLimits,
+    cancellation: CancellationToken,
+) -> Result<FormulaEvaluation, FormulaEvaluationError> {
+    let mut scratch = draft.clone();
+    scratch
+        .set_cell_dynamic_formula(cell.sheet_id(), cell.address(), formula, None)
+        .map_err(FormulaEvaluationError::Validation)?;
+    let mut result = super::eval::Engine::calculate_targets(
+        scratch.workbook(),
+        &BTreeSet::from([cell]),
+        options,
+        limits,
+        None,
+        true,
+        &cancellation,
+    )
+    .map_err(FormulaEvaluationError::Calculation)?;
+    let spill = result.spills.remove(&cell);
+    if let Some((range, _)) = &spill {
+        let count = u64::from(range.height()) * u64::from(range.width());
+        if count > limits.max_result_cells() as u64 {
+            return Err(FormulaEvaluationError::Calculation(
+                TargetCalculationError::result_limit(count),
+            ));
+        }
+    }
+    let result = result
+        .cells
+        .remove(&cell)
+        .expect("the evaluated cell is requested");
+    Ok(FormulaEvaluation { result, spill })
 }
 
 pub(super) fn normalize_targets(

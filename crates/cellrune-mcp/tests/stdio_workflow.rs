@@ -2733,18 +2733,69 @@ fn formulas_are_checked_over_stdio_without_writing() {
     let direct = WorkbookSession::create()
         .check_formula(&request)
         .expect("direct check");
-    assert_eq!(checked, serde_json::to_value(direct).expect("check serializes"));
+    assert_eq!(
+        checked,
+        serde_json::to_value(direct).expect("check serializes")
+    );
     assert_eq!(checked["references"][1]["kind"], "external");
     let failed = successful_tool(mcp.call_tool(
         "workbook_check_formula",
         json!({"session_id": session_id, "sheet": "Sheet1", "formula": "=SUM("}),
     ));
-    assert_eq!(failed["parse_error"]["code"], "formula.parse.unexpected_end");
-    let summary = successful_tool(mcp.call_tool(
-        "workbook_summary",
-        json!({"session_id": session_id}),
-    ));
+    assert_eq!(
+        failed["parse_error"]["code"],
+        "formula.parse.unexpected_end"
+    );
+    let summary =
+        successful_tool(mcp.call_tool("workbook_summary", json!({"session_id": session_id})));
     assert_eq!(summary["summary"]["semantic_revision"], 0);
+    let (status, _, _) = mcp.finish();
+    assert!(status.success());
+}
+
+#[test]
+fn formulas_are_evaluated_over_stdio_without_writing() {
+    let root = TestDirectory::new("evaluate-formula");
+    let mut mcp = McpProcess::start(&root.path, &[]);
+    mcp.initialize();
+    let session_id = successful_tool(mcp.call_tool("workbook_create", json!({})))["session_id"]
+        .as_str()
+        .expect("create must return a session ID")
+        .to_owned();
+    successful_tool(mcp.call_tool(
+        "workbook_apply_changes",
+        json!({
+            "session_id": session_id,
+            "expected_revision": 0,
+            "changes": [{"kind": "set_value", "sheet": "Sheet1", "address": "A1",
+                         "value": {"kind": "number", "value": 4.0}}]
+        }),
+    ));
+    let evaluated = successful_tool(mcp.call_tool(
+        "workbook_evaluate_formula",
+        json!({"session_id": session_id, "sheet": "Sheet1", "address": "B1",
+               "formula": "=SEQUENCE(2)*A1"}),
+    ));
+    assert_eq!(evaluated["semantic_revision"], 1);
+    assert_eq!(
+        evaluated["result"],
+        json!({"kind": "value", "value": {"kind": "number", "value": 4.0}})
+    );
+    assert_eq!(
+        evaluated["spill"],
+        json!({"range": "B1:B2", "rows": [[{"kind": "number", "value": 4.0}],
+                                           [{"kind": "number", "value": 8.0}]]})
+    );
+    let deltas = successful_tool(mcp.call_tool(
+        "workbook_changes_since",
+        json!({"session_id": session_id, "cursor": 0}),
+    ));
+    assert_eq!(deltas["deltas"], json!([]));
+    let invalid = failed_tool(mcp.call_tool(
+        "workbook_evaluate_formula",
+        json!({"session_id": session_id, "sheet": "Sheet1", "address": "B1", "formula": "A1"}),
+    ));
+    assert_eq!(invalid["code"], "validation.user_formula_missing_leading_equals");
     let (status, _, _) = mcp.finish();
     assert!(status.success());
 }

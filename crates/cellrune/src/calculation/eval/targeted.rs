@@ -47,6 +47,7 @@ impl<'workbook> Engine<'workbook> {
         options: CalculationOptions,
         limits: TargetCalculationLimits,
         saved: Option<&SavedResultTrust>,
+        collect_spills: bool,
         cancellation: &CancellationToken,
     ) -> Result<TargetCalculationResult, TargetCalculationError> {
         let cancelled = || cancellation.is_cancelled();
@@ -99,6 +100,7 @@ impl<'workbook> Engine<'workbook> {
         engine.blocked_cells = Arc::new(schedule.blocked_cells);
         let mut cells = BTreeMap::new();
         let mut saved_precedents = BTreeMap::new();
+        let mut spills = BTreeMap::new();
         for target in targets {
             if cancelled() {
                 return Err(cancelled_error());
@@ -130,6 +132,12 @@ impl<'workbook> Engine<'workbook> {
                         saved_precedents.insert(*target, reached);
                     }
                 }
+                if collect_spills
+                    && owner == Some(cell)
+                    && let Some(spill) = spill_values(&engine, cell, &cancelled)?
+                {
+                    spills.insert(*target, spill);
+                }
                 cells.insert(*target, result);
             }
         }
@@ -147,8 +155,42 @@ impl<'workbook> Engine<'workbook> {
             parsed_formula_count: planner.loaded.len(),
             reused_count: 0,
             saved_precedents,
+            spills,
         })
     }
+}
+
+/// The range and row-major values of the array `anchor` spills, when it spills more than itself.
+fn spill_values(
+    engine: &Engine<'_>,
+    anchor: CellId,
+    cancelled: &impl Fn() -> bool,
+) -> Result<Option<(crate::CellRange, Vec<crate::CellValue>)>, TargetCalculationError> {
+    let Some(rect) = engine.dynamic_spill(anchor) else {
+        return Ok(None);
+    };
+    if rect.row_start == rect.row_end && rect.col_start == rect.col_end {
+        return Ok(None);
+    }
+    let corner = |row, column| {
+        CellAddress::from_indices(row, column).expect(super::super::targeted::VALIDATED_RANGE)
+    };
+    let range = crate::CellRange::from_ordered(
+        corner(rect.row_start, rect.col_start),
+        corner(rect.row_end, rect.col_end),
+    );
+    let mut values = Vec::new();
+    for row in rect.row_start..=rect.row_end {
+        if cancelled() {
+            return Err(cancelled_error());
+        }
+        for column in rect.col_start..=rect.col_end {
+            values.push(crate::calculation::convert::cell_from_value(
+                engine.cell_value((rect.sheet, row, column)),
+            ));
+        }
+    }
+    Ok(Some((range, values)))
 }
 
 /// Whether the formula at `cell`, or one it reads directly or through other formulas, calls a

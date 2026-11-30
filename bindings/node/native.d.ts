@@ -18,6 +18,7 @@ export declare class NativeCancellation {
 
 export declare class NativeWorkbook {
   calculateTargets(requestJson: string, cancellation?: NativeCancellation | undefined | null): Promise<string>
+  evaluateFormula(sheet: string, address: string, formula: string, cancellation?: NativeCancellation | undefined | null): Promise<string>
   get closed(): boolean
   close(): void
   summary(): NativeWorkbookSummary

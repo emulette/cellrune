@@ -53,6 +53,25 @@ impl NativeWorkbook {
         }))
     }
 
+    #[napi(ts_return_type = "Promise<string>", catch_unwind)]
+    pub fn evaluate_formula(
+        &self,
+        sheet: String,
+        address: String,
+        formula: String,
+        cancellation: Option<&NativeCancellation>,
+    ) -> AsyncTask<crate::targeted::FormulaEvaluationTask> {
+        AsyncTask::new(crate::targeted::FormulaEvaluationTask {
+            session: Arc::clone(&self.session),
+            request: cellrune_interop::FormulaEvaluationRequestDto {
+                sheet,
+                address,
+                formula,
+            },
+            cancellation: crate::cancellation::token(cancellation),
+        })
+    }
+
     #[napi(getter, catch_unwind)]
     pub fn closed(&self) -> bool {
         self.session.is_closed()

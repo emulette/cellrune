@@ -118,6 +118,20 @@ pub(crate) struct CheckFormulaArgs {
     pub(crate) formula: String,
 }
 
+/// Input for calculating one formula at a cell without writing it.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct EvaluateFormulaArgs {
+    /// Opaque resident workbook session identifier.
+    pub(crate) session_id: String,
+    /// Case-insensitive sheet name.
+    pub(crate) sheet: String,
+    /// Unqualified A1 address of the cell the formula is calculated in.
+    pub(crate) address: String,
+    /// User formula text with a leading `=`.
+    pub(crate) formula: String,
+}
+
 /// Input for inspecting one defined name.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

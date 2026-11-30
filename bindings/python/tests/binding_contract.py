@@ -467,6 +467,35 @@ def assert_formula_check() -> None:
         raise AssertionError("an unknown sheet was accepted")
 
 
+def assert_formula_evaluation() -> None:
+    workbook = Workbook.create()
+    workbook.set_number("Sheet1", "A1", 2.0)
+    workbook.set_formula("Sheet1", "B1", "=A1*2")
+    revision = workbook.summary()["semantic_revision"]
+    evaluation = workbook.evaluate_formula("Sheet1", "C1", "=B1+1")
+    assert evaluation == {
+        "schema_version": 2,
+        "semantic_revision": revision,
+        "result": {"kind": "value", "value": {"kind": "number", "value": 5.0}},
+        "spill": None,
+    }
+    spilled = workbook.evaluate_formula("Sheet1", "D1", "=SEQUENCE(1,2)")
+    assert spilled["spill"] == {
+        "range": "D1:E1",
+        "rows": [[{"kind": "number", "value": 1.0}, {"kind": "number", "value": 2.0}]],
+    }
+    circular = workbook.evaluate_formula("Sheet1", "C1", "=C1")
+    assert circular["result"]["kind"] == "unavailable"
+    assert circular["result"]["code"] == "calculation.circular_reference"
+    assert workbook.summary()["semantic_revision"] == revision
+    try:
+        workbook.evaluate_formula("Sheet1", "C1", "B1")
+    except CellRuneError as error:
+        assert error.code == "validation.user_formula_missing_leading_equals"
+    else:
+        raise AssertionError("a formula without = was accepted")
+
+
 def assert_edits_save() -> None:
     source = Workbook.create()
     source.set_number("Sheet1", "A1", 2.0)
@@ -1312,6 +1341,7 @@ def main() -> None:
     assert_incomplete_save_names_cells()
     assert_diagnostics()
     assert_formula_check()
+    assert_formula_evaluation()
     assert_capability_scan()
     assert_limits()
     assert_edits_save()

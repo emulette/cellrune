@@ -99,8 +99,9 @@ pub use session::{
     WorkbookTransactionReport,
 };
 pub use targeted::{
-    CalculationTarget, TargetCalculationError, TargetCalculationErrorCode, TargetCalculationLimits,
-    TargetCalculationResult, UncalculablePrecedents, calculate_targets,
+    CalculationTarget, FormulaEvaluation, FormulaEvaluationError, TargetCalculationError,
+    TargetCalculationErrorCode, TargetCalculationLimits, TargetCalculationResult,
+    UncalculablePrecedents, calculate_targets, evaluate_formula,
 };
 
 /// Stable identity of a formula cell within one workbook snapshot.

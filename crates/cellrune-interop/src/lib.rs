@@ -17,6 +17,7 @@ mod error_code;
 mod format_convert;
 mod format_dto;
 mod formula_check;
+mod formula_evaluation;
 mod json_object;
 mod phonetic;
 mod service;
@@ -73,6 +74,7 @@ pub use formula_check::{
     FormulaCheckDto, FormulaCheckFunctionDto, FormulaCheckReferenceDto, FormulaCheckRequestDto,
     FormulaParseErrorDto,
 };
+pub use formula_evaluation::{FormulaEvaluationDto, FormulaEvaluationRequestDto, FormulaSpillDto};
 pub use json_object::{deserialize_object, deserialize_objects, deserialize_optional_object};
 pub use phonetic::{
     FrozenPaneDto, PhoneticCellDto, PhoneticPageDto, PhoneticPropertiesDto, PhoneticRunDto,

@@ -134,9 +134,9 @@ pub use calculation::{
 };
 pub use calculation::{
     CalculationTarget, CellDependents, CellPrecedents, CompletedTargetCalculation, Dependent,
-    Precedent, PrecedentKind, PreparedTargetCalculation, TargetCalculationError,
-    TargetCalculationErrorCode, TargetCalculationLimits, TargetCalculationResult,
-    UncalculablePrecedents, calculate_targets,
+    FormulaEvaluation, FormulaEvaluationError, Precedent, PrecedentKind, PreparedTargetCalculation,
+    TargetCalculationError, TargetCalculationErrorCode, TargetCalculationLimits,
+    TargetCalculationResult, UncalculablePrecedents, calculate_targets, evaluate_formula,
 };
 pub use cell::{
     Cell, CellContent, CellValue, ExcelError, FiniteNumber, NumberFormat, NumberFormatKind,

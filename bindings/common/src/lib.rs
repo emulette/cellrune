@@ -46,6 +46,22 @@ pub fn calculate_targets_cancellable(
     session.lock()?.finish_target_calculation(completed)
 }
 
+/// Calculates one formula at a cell without writing it, cancellable by `cancellation` and by
+/// closing the session.
+///
+/// # Errors
+/// Returns the errors of [`WorkbookSession::evaluate_formula`] or a closed-session error.
+pub fn evaluate_formula(
+    session: &SharedWorkbookSession,
+    request: &cellrune_interop::FormulaEvaluationRequestDto,
+    cancellation: CancellationToken,
+) -> Result<cellrune_interop::FormulaEvaluationDto, InteropError> {
+    let operation = session.cancellable_operation_with(cancellation)?;
+    session
+        .lock()?
+        .evaluate_formula(request, operation.token().clone())
+}
+
 /// Owns a workbook session shared by one language-binding object and its background tasks.
 pub struct SharedWorkbookSession {
     closed: AtomicBool,

@@ -33,6 +33,7 @@ const {
   normalizeCalculationDeltaPage,
   normalizeCalculationReport,
   normalizeTargetCalculation,
+  normalizeFormulaEvaluation,
   normalizeDefinedNameInspection,
   normalizeEditReceipt,
   normalizeEditReceiptV2,
@@ -381,6 +382,20 @@ class Workbook {
       session.calculateTargets(request, cancellation),
     );
     return normalizeTargetCalculation(parsePreviewJson(response));
+  }
+
+  async evaluateFormula(sheet, address, formula, options = {}) {
+    requireString(sheet, "sheet");
+    requireString(address, "address");
+    requireString(formula, "formula");
+    requireOptions(options);
+    requireOptionKeys(options, ["signal"]);
+    requireOptionalAbortSignal(options.signal);
+    const session = this.#session();
+    const evaluation = await runAbortable(options.signal, (cancellation) =>
+      session.evaluateFormula(sheet, address, formula, cancellation),
+    );
+    return normalizeFormulaEvaluation(parsePreviewJson(evaluation));
   }
 
   async recalculate(options = {}) {
