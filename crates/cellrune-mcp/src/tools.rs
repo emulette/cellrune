@@ -1646,9 +1646,7 @@ const fn sheet_page_request(sheet: String, offset: u64, limit: u32) -> SheetPage
 /// never without one.
 fn timeout_token(timeout_ms: Option<u64>) -> WorkbookCancellationToken {
     timeout_ms.map_or_else(WorkbookCancellationToken::new, |milliseconds| {
-        WorkbookCancellationToken::with_deadline(
-            std::time::Instant::now() + std::time::Duration::from_millis(milliseconds),
-        )
+        WorkbookCancellationToken::with_timeout(std::time::Duration::from_millis(milliseconds))
     })
 }
 

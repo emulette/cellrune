@@ -2447,6 +2447,14 @@ fn a_deadline_cancels_a_calculation_that_runs_past_it() {
             ),
         )
         .expect("a calculation within its deadline completes");
+    // A timeout the clock cannot reach sets no deadline instead of overflowing.
+    small
+        .recalculate(
+            RecalculationMode::Full,
+            CalculationOptions::default(),
+            CancellationToken::with_timeout(std::time::Duration::MAX),
+        )
+        .expect("an unreachable timeout never cancels");
 }
 
 #[test]
@@ -5502,6 +5510,8 @@ fn blocked_and_circular_issues_name_their_cause_and_cycle_in_every_mode() {
         &[
             CalculationTarget::cell(cell("C1")),
             CalculationTarget::cell(cell("A1")),
+            CalculationTarget::cell(cell("F1")),
+            CalculationTarget::cell(cell("G1")),
         ],
         CalculationOptions::default(),
         TargetCalculationLimits::default(),
@@ -5516,4 +5526,11 @@ fn blocked_and_circular_issues_name_their_cause_and_cycle_in_every_mode() {
         targeted.cell(cell("A1")),
         Some(&CalculationCellResult::Unavailable(a1))
     );
+    for text in ["F1", "G1"] {
+        assert_eq!(
+            targeted.cell(cell(text)),
+            Some(&CalculationCellResult::Unavailable(issue(&full, text))),
+            "{text}"
+        );
+    }
 }

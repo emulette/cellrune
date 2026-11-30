@@ -1,6 +1,6 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use super::{SessionError, SessionErrorCode};
 
@@ -234,6 +234,14 @@ impl CancellationToken {
                 ..CancellationState::default()
             }),
         }
+    }
+
+    /// Creates a token with the deadline `timeout` from now, as [`Self::with_deadline`]; a timeout
+    /// too long for the clock to reach sets no deadline.
+    pub fn with_timeout(timeout: Duration) -> Self {
+        Instant::now()
+            .checked_add(timeout)
+            .map_or_else(Self::new, Self::with_deadline)
     }
 
     /// Requests cancellation. Already completed or installed results are not modified.

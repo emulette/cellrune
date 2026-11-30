@@ -1243,17 +1243,20 @@ fn optional_seed_from_python(
 }
 
 /// Reads a timeout in seconds, a non-negative finite `int` or `float`, as a token that cancels
-/// itself once that much time passes; `None` gives a token without a deadline.
+/// itself once that much time passes; `None`, or a timeout too long for the clock, gives a token
+/// without a deadline.
 fn timeout_token(value: Option<&Bound<'_, PyAny>>) -> Result<CancellationToken, InteropError> {
     let Some(value) = value.filter(|value| !value.is_none()) else {
         return Ok(CancellationToken::new());
     };
     let seconds = number_from_python(value)?;
-    let timeout = std::time::Duration::try_from_secs_f64(seconds)
-        .map_err(|_| InteropError::invalid_number())?;
-    Ok(CancellationToken::with_deadline(
-        std::time::Instant::now() + timeout,
-    ))
+    if !seconds.is_finite() || seconds < 0.0 {
+        return Err(InteropError::invalid_number());
+    }
+    // A finite timeout past the longest `Duration` is as unbounded as one the clock cannot reach.
+    let timeout =
+        std::time::Duration::try_from_secs_f64(seconds).unwrap_or(std::time::Duration::MAX);
+    Ok(CancellationToken::with_timeout(timeout))
 }
 
 fn number_from_python(value: &Bound<'_, PyAny>) -> Result<f64, InteropError> {

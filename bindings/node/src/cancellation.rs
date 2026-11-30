@@ -16,13 +16,14 @@ impl NativeCancellation {
     /// when given.
     #[napi(constructor)]
     pub fn new(timeout_ms: Option<f64>) -> Self {
-        let token = timeout_ms
-            .and_then(|milliseconds| {
-                std::time::Duration::try_from_secs_f64(milliseconds / 1000.0).ok()
-            })
-            .map_or_else(CancellationToken::new, |timeout| {
-                CancellationToken::with_deadline(std::time::Instant::now() + timeout)
-            });
+        // The wrapper passes a non-negative finite timeout; one past the longest `Duration` is as
+        // unbounded as one the clock cannot reach.
+        let token = timeout_ms.map_or_else(CancellationToken::new, |milliseconds| {
+            CancellationToken::with_timeout(
+                std::time::Duration::try_from_secs_f64(milliseconds / 1000.0)
+                    .unwrap_or(std::time::Duration::MAX),
+            )
+        });
         Self { token }
     }
 
