@@ -6,7 +6,7 @@ use quick_xml::Writer;
 use quick_xml::XmlVersion;
 use quick_xml::events::attributes::Attribute;
 use quick_xml::events::{BytesEnd, BytesStart, Event};
-use quick_xml::name::QName;
+use quick_xml::name::{QName, ResolveResult};
 use quick_xml::reader::NsReader;
 
 use super::canonical::StyleRegistry;
@@ -22,6 +22,9 @@ use crate::{
 };
 
 const DETAIL_MISSING_CELL_XFS: &str = "styles part does not contain cellXfs";
+const DETAIL_ALTERNATE_CONTENT: &str =
+    "styles part holding markup-compatibility alternate content cannot take new styles";
+const MARKUP_COMPATIBILITY: &str = "http://schemas.openxmlformats.org/markup-compatibility/2006";
 const DETAIL_BASE_STYLE: &str = "cell references an unavailable base style";
 const DETAIL_CUSTOM_CONFLICT: &str =
     "one custom number-format ID is associated with multiple format codes";
@@ -491,6 +494,20 @@ fn analyze_styles(
                 if let Some((_, _, _, events)) = &mut capture {
                     events.push(event.clone().into_owned());
                 } else if element_depth == 2 {
+                    // The reader reads the records of one branch of an `mc:AlternateContent`, and
+                    // records added to that branch alone would leave the others behind.
+                    if element.local_name().as_ref() == "AlternateContent"
+                        && matches!(
+                            xml.resolver().resolve_element(element.name()).0,
+                            ResolveResult::Bound(namespace)
+                                if namespace.as_ref() == MARKUP_COMPATIBILITY
+                        )
+                    {
+                        return Err(XlsxWriteError::new(
+                            XlsxWriteErrorCode::UnsupportedPreservation,
+                        )
+                        .with_detail(DETAIL_ALTERNATE_CONTENT));
+                    }
                     section = SECTION_ORDER
                         .iter()
                         .find(|name| element.local_name().as_ref() == **name)

@@ -1025,6 +1025,109 @@ fn package_parts_spelling_their_namespaces_with_prefixes_open_and_write() {
     assert_eq!(names(&reopened), ["Second", "First", "Added"]);
 }
 
+/// Styles whose cell formats sit in the branches of an `mc:AlternateContent`, as Hancom Office
+/// writes them: `choice` requires the namespace prefix `requires`, and only the fallback gives the
+/// second format percent (ID 10) in place of `yyyy-mm-dd` (ID 164).
+fn styles_with_alternate_content(requires: &str) -> String {
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+            xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+            xmlns:m="http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+            xmlns:x99="urn:example:unknown">
+  <numFmts count="1"><numFmt numFmtId="164" formatCode="yyyy-mm-dd"/></numFmts>
+  <mc:AlternateContent>
+    <mc:Choice Requires="{requires}">
+      <cellXfs count="3"><xf numFmtId="0"/><xf numFmtId="164" applyNumberFormat="1"/><xf numFmtId="46" applyNumberFormat="1"/></cellXfs>
+    </mc:Choice>
+    <mc:Fallback>
+      <cellXfs count="3"><xf numFmtId="0"/><xf numFmtId="10" applyNumberFormat="1"/><xf numFmtId="46" applyNumberFormat="1"/></cellXfs>
+    </mc:Fallback>
+  </mc:AlternateContent>
+</styleSheet>"#
+    )
+}
+
+fn archive_with_styles(styles: &str) -> Vec<u8> {
+    let mut output = Cursor::new(Vec::new());
+    {
+        let mut writer = ZipWriter::new(&mut output);
+        let options = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+        for (name, contents) in [
+            ("[Content_Types].xml", CONTENT_TYPES),
+            ("_rels/.rels", ROOT_RELATIONSHIPS),
+            ("xl/workbook.xml", WORKBOOK),
+            ("xl/_rels/workbook.xml.rels", WORKBOOK_RELATIONSHIPS),
+            ("xl/styles.xml", styles),
+            ("xl/sharedStrings.xml", SHARED_STRINGS),
+            ("xl/worksheets/sheet1.xml", SHEET_ONE),
+            ("xl/worksheets/sheet2.xml", SHEET_TWO),
+        ] {
+            writer.start_file(name, options).expect("start entry");
+            writer.write_all(contents.as_bytes()).expect("write entry");
+        }
+        writer.finish().expect("finish archive");
+    }
+    output.into_inner()
+}
+
+#[test]
+fn styles_read_the_branch_of_alternate_content_they_understand() {
+    // ECMA-376 Part 3 and Excel 16.115.2: a choice requiring a namespace the consumer does not
+    // understand is skipped for the fallback, and one requiring only understood namespaces wins.
+    for (requires, format_id) in [("x99", 10), ("x99 m", 10), ("m", 164), ("mc", 164)] {
+        let styles = styles_with_alternate_content(requires);
+        let snapshot = read_xlsx_bytes(
+            &archive_with_styles(&styles),
+            ReadOptions::default(),
+        )
+        .expect(requires);
+        let first = snapshot.sheet_by_name("First").expect("sheet");
+        assert_eq!(
+            cell(first, "E1").number_format().id(),
+            format_id,
+            "{requires}"
+        );
+        assert_eq!(cell(first, "F1").number_format().id(), 46, "{requires}");
+    }
+}
+
+#[test]
+fn minimal_writes_keep_alternate_content_styles_and_refuse_new_styles_there() {
+    let styles = styles_with_alternate_content("x99");
+    let archive = archive_with_styles(&styles);
+    let document = open_xlsx_document_bytes(&archive, OpenOptions::default()).expect("document");
+    let first = document
+        .workbook()
+        .sheet_by_name("First")
+        .expect("sheet")
+        .id();
+
+    let mut draft = WorkbookDraft::from_document(&document);
+    draft
+        .set_cell_value(
+            first,
+            address("G1"),
+            CellValue::number(7.0).expect("finite"),
+        )
+        .expect("value edit");
+    let edits = crate::write_xlsx_draft_edits_bytes(&draft, crate::WriteOptions::default())
+        .expect("minimal write");
+    assert_eq!(archive_text(edits.bytes(), "xl/styles.xml"), styles);
+
+    let mut draft = WorkbookDraft::from_document(&document);
+    draft
+        .set_cell_number_format(
+            first,
+            address("G1"),
+            NumberFormat::built_in(9, NumberFormatKind::General).expect("format"),
+        )
+        .expect("format edit");
+    let error = crate::write_xlsx_draft_edits_bytes(&draft, crate::WriteOptions::default())
+        .expect_err("new style");
+    assert_eq!(error.code(), XlsxWriteErrorCode::UnsupportedPreservation);
+}
+
 #[test]
 fn entries_and_relationships_the_reader_does_not_follow_do_not_fail_the_read() {
     let relationships = WORKBOOK_RELATIONSHIPS.replace(

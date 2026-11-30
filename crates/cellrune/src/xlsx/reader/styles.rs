@@ -10,6 +10,7 @@ use super::super::xml::{
     require_spreadsheet_element,
 };
 use super::super::{ReadLimits, XlsxErrorCode, XlsxReadError};
+use super::alternate_content::AlternateContentSelector;
 use super::style_formats::StyleFormatCollector;
 use crate::presentation::canonical_default_format;
 use crate::{CellFormat, NumberFormat, NumberFormatKind};
@@ -78,10 +79,15 @@ pub(super) fn parse(
     let mut buffer = Vec::new();
     let mut budget = XmlBudget::new(limits, source.source_id(), XlsxErrorCode::InvalidStyles);
     let mut state = StyleParseState::default();
+    let mut alternate_content = AlternateContentSelector::default();
 
     loop {
         let event = read_event(&mut xml, &mut buffer)
             .map_err(|error| budget.error(XlsxErrorCode::InvalidStyles).with_cause(error))?;
+        if !alternate_content.keeps(&event, &xml, &budget)? {
+            buffer.clear();
+            continue;
+        }
         match event {
             Event::Start(element) => {
                 let depth = budget.start()?;
