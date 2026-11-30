@@ -4753,6 +4753,10 @@ fn real_workbook_regressions_follow_excel_argument_and_lookup_semantics() {
         (1, 19, "CEILING(1,T2)"),
         (1, 20, "CEILING(1,0)"),
         (1, 21, "MODE(2,2,U2)"),
+        // A blank significance is 0: Excel 16.115.2 gives FLOOR #DIV/0! and CEILING 0 for it.
+        (1, 22, "FLOOR(1,V2)"),
+        (1, 23, "FLOOR(0,V2)"),
+        (1, 24, "FLOOR(-10,V2)"),
     ]);
     let calculation = calculate_workbook(&workbook, CalculationOptions::default());
 
@@ -4767,6 +4771,8 @@ fn real_workbook_regressions_follow_excel_argument_and_lookup_semantics() {
         (17, ExcelError::Value),
         (20, ExcelError::DivisionByZero),
         (21, ExcelError::Value),
+        (22, ExcelError::DivisionByZero),
+        (24, ExcelError::DivisionByZero),
     ] {
         assert_eq!(
             calculation.cell(cell_id(column)),
@@ -4785,6 +4791,7 @@ fn real_workbook_regressions_follow_excel_argument_and_lookup_semantics() {
         Some(&CalculationCellResult::Value(CellValue::Logical(false)))
     );
     assert_number(&calculation, 19, 0.0, 0.0);
+    assert_number(&calculation, 23, 0.0, 0.0);
 }
 
 #[test]
