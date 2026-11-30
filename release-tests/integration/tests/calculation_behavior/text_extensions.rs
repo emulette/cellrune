@@ -148,6 +148,13 @@ fn encodeurl_percent_encodes_the_documented_characters() {
         ("ENCODEURL(12.5)", "12.5"),
         ("ENCODEURL(TRUE)", "TRUE"),
         ("ENCODEURL(\"\")", ""),
+        // Values workbooks Excel for Windows saved hold.
+        ("ENCODEURL(\"!*'()\")", "%21%2A%27%28%29"),
+        (
+            "ENCODEURL(\";:@&=+$,/?#[]%\")",
+            "%3B%3A%40%26%3D%2B%24%2C%2F%3F%23%5B%5D%25",
+        ),
+        ("ENCODEURL(\"a (b)!\")", "a%20%28b%29%21"),
     ] {
         let workbook = workbook_with_formulas(&[(1, 1, formula)]);
         assert!(scan_formula_capabilities(&workbook).is_supported());
@@ -160,11 +167,11 @@ fn encodeurl_percent_encodes_the_documented_characters() {
         );
     }
     assert_error("ENCODEURL(#N/A)", ExcelError::NotAvailable);
-    // Percent-encoding conventions disagree on these, and Excel cannot be measured.
+    // Percent-encoding conventions disagree on these, and no Excel value for them is known.
     for formula in [
         "ENCODEURL(\"a~b\")",
         "ENCODEURL(\"a-b_c\")",
-        "ENCODEURL(\"a+b=c&d?e#f%\")",
+        "ENCODEURL(\"a|b\")",
         "ENCODEURL(\"é 한\")",
     ] {
         let result = calculate_workbook(
