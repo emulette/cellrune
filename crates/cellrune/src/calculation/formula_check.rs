@@ -264,10 +264,24 @@ pub fn check_formula(
             references: Vec::new(),
         });
     }
-    // Stored text marks the locals of LET and LAMBDA, which are not references.
+    // Stored text marks the locals of LET and LAMBDA, which are not references. Its added
+    // prefixes can take it past a token or node limit the authored text fits; calculation would
+    // then refuse the stored formula, so the check reports that over the whole formula.
     let stored = storage_formula_text(authored);
-    let parsed = parse_formula_with_limits(&stored, CalculationLimits::default())
-        .expect("the stored spelling of a parsed formula parses");
+    let parsed = match parse_formula_with_limits(&stored, CalculationLimits::default()) {
+        Ok(parsed) => parsed,
+        Err(error) => {
+            return Ok(FormulaCheck {
+                parse_error: Some(FormulaParseError {
+                    code: FormulaParseErrorCode::from_parse_error(&error),
+                    span: 1..formula.len(),
+                    limit: error.limit,
+                }),
+                functions: Vec::new(),
+                references: Vec::new(),
+            });
+        }
+    };
     let mut collector = Collector {
         workbook,
         sheet,
@@ -535,6 +549,14 @@ mod tests {
             assert_eq!((error.code(), error.span()), (code, span), "{formula}");
             assert!(check.functions().is_empty() && check.references().is_empty());
         }
+        // Each `A1#` stores as `_xlfn.ANCHORARRAY(A1)`, past the token limit the authored text fits.
+        let spills = format!("={}A1#", "A1#+".repeat(2_000));
+        let check = check_formula(draft.workbook(), sheet, &spills).expect("checkable");
+        let error = check
+            .parse_error()
+            .expect("its stored spelling is too long");
+        assert_eq!(error.code(), FormulaParseErrorCode::ResourceLimitExceeded);
+        assert_eq!(error.span(), 1..spills.len());
         let deep = format!("={}1{}", "(".repeat(300), ")".repeat(300));
         let check = check_formula(draft.workbook(), sheet, &deep).expect("checkable");
         let error = check.parse_error().expect("too deep");
