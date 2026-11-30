@@ -412,14 +412,20 @@ reaches every surface:
 | Cell formats, column widths, and row heights (read and edit) | yes | yes | yes | yes |
 | CSV import and export of one sheet | yes | yes | yes | yes |
 | Adjustable read and calculation limits | yes | yes | yes | defaults only |
-| Defined-name inspection | yes | yes | yes | no |
+| Adjustable write limits | yes | yes | yes | up to `--write-limit-multiplier` |
+| CSV read and write cell limits | yes | yes | yes | yes |
+| Defined-name listing and inspection | yes | yes | yes | yes |
+| Read and save diagnostics | yes | yes | yes | yes |
+| Formula check and formula evaluation without writing | yes | yes | yes | yes |
+| Cause cell of a blocked formula and cells of a cycle | yes | yes | yes | yes |
+| Calculation deadlines (Python `timeout`, Node.js `timeoutMs`, MCP `timeout_ms`) | yes | yes | yes | yes |
 | Sheet autoFilter and table column widening edits | yes | yes | yes | yes |
 | Phonetic annotations and frozen panes (read and edit) | yes | yes | yes | yes |
 | Typed limit diagnostics (`observed`, limit kinds, evaluation counts) | yes | yes | yes | yes |
 | Rectangle value read and write as rows (interop `read_values`/`write_values`) | yes | yes | yes | no |
-| Precedent and dependent queries | yes | yes | yes | yes |
-| Range reads without empty cells, as values only, compact rows, or within a byte limit | yes | yes | yes | yes |
-| Function catalog (names, canonical names, aliases, array results; MCP pages it with `function_catalog`) | yes | yes | yes | yes |
+| Precedent, dependent, and affected-formula queries | yes | yes | yes | yes |
+| Range reads without empty cells, as values only, compact rows, within a byte limit, or with display text | yes | yes | yes | yes |
+| Function catalog (names, canonical names, aliases, array results, argument counts; MCP pages it with `function_catalog`) | yes | yes | yes | yes |
 
 Native package availability remains platform-specific; package managers must select a wheel or
 exact-version npm platform package compatible with the current runtime.
@@ -438,11 +444,13 @@ The existing `apply_changes`/`applyChanges` v1 shapes are unchanged; the separat
 `apply_changes_v2`/`applyChangesV2` methods add stable-ID table rename, table-column rename, and
 table-row resize plus `changed_table_ids`/`changedTableIds` receipts.
 
-Node.js `calculate`, `recalculate`, `calculateTargets`, and `previewChanges` take an optional
-`signal` (`AbortSignal`). Aborting it cancels that call's calculation through the session's
-cooperative cancellation, so the Promise rejects with `session.cancelled`, or
-`calculation.target.cancelled` for `calculateTargets`, and nothing is installed or published; an
-already aborted signal cancels the call before it calculates.
+Node.js `calculate`, `recalculate`, `calculateTargets`, `previewChanges`, and `evaluateFormula`
+take an optional `signal` (`AbortSignal`). Aborting it cancels that call's calculation through the
+session's cooperative cancellation, so the Promise rejects with `session.cancelled`, or
+`calculation.target.cancelled` for `calculateTargets` and `evaluateFormula`, and nothing is
+installed or published; an already aborted signal cancels the call before it calculates. Their
+`timeoutMs` option, and Python's `timeout` in seconds, cancel the call the same way once that
+much time passes.
 
 In the current bindings, Python exposes synchronous
 `preview_changes`, `preview_changes_page`, `commit_preview`, and `discard_preview`; the long
@@ -610,16 +618,18 @@ cargo run --locked -p cellrune-mcp -- \
   --root /absolute/path/to/approved/workbooks
 ```
 
-Its 30 tools are `workbook_create`, `workbook_open`, `workbook_open_csv`, `workbook_close`,
-`workbook_summary`, `workbook_export_csv`, `workbook_read_range`, `workbook_read_formats`,
-`workbook_data_validations`, `workbook_hyperlinks`, `workbook_comments`, `workbook_phonetics`,
-`workbook_precedents`, `workbook_dependents`, `workbook_function_usage`,
+Its 36 tools are `workbook_create`, `workbook_open`, `workbook_open_csv`, `workbook_close`,
+`workbook_summary`, `workbook_diagnostics`, `workbook_export_csv`, `workbook_read_range`,
+`workbook_read_formats`, `workbook_data_validations`, `workbook_hyperlinks`, `workbook_comments`,
+`workbook_phonetics`, `workbook_defined_names`, `workbook_inspect_defined_name`,
+`workbook_check_formula`, `workbook_evaluate_formula`, `workbook_precedents`,
+`workbook_dependents`, `workbook_affected_formulas`, `workbook_function_usage`,
 `workbook_scan_capabilities`, `workbook_apply_changes`, `workbook_apply_changes_v2`,
 `workbook_import_sheet`, `workbook_recalculate`, `workbook_calculate_targets`, `workbook_changes_since`, `workbook_save_as`,
 `workbook_save_edits_as`, `workbook_preview_changes`, `workbook_preview_changes_page`,
 `workbook_commit_preview`, `workbook_discard_preview`, and the sessionless `format_display_text`
 and `function_catalog`, which pages through the calculated functions with their canonical name,
-alias, array-result, and official-list flags.
+alias, array-result, and official-list flags and their argument counts.
 The v2 edit tool adds stable-ID table rename, table-column rename, and table-row resize while
 retaining the v1 edit shapes. The four preview tools are the retained immutable transaction
 workflow: preview returns a summary and ID, page returns a byte-bounded core-cursor page, and
@@ -627,15 +637,17 @@ commit or discard consumes the interop-owned preview. `workbook_save_as` returns
 report, including its lowercase `output_sha256` output identity. `workbook_save_edits_as` writes a
 session's edits into the file it was opened from without calculating, under the same root and
 overwrite rules, and returns the edit report. MCP clients always use the default read and
-calculation limits; raising them is left to the operator.
+calculation limits. The save tools take `write_limits`, each at most `--write-limit-multiplier`
+times its default; a larger one fails with `mcp.output.write_limit_above_maximum`.
 
 `workbook_read_range` also takes optional forms that save response bytes: `omit_empty` leaves
 out empty cells, `values_only` returns address and value pairs in `values`, `compact` returns
 `rows` of values without addresses, and `max_bytes` returns the longest prefix of the page that
-fits, continued from `next_offset`. Offset and limit always count positions of the range, and a
-read without these options returns exactly the page it did before. Python `read_range` and
-Node.js `readRange` take the same options (`omitEmpty`, `valuesOnly`, `compact`, `maxBytes` in
-Node.js).
+fits, continued from `next_offset`. `display_text` adds the text each cell's number format
+shows, as `format_display_text` renders it. Offset and limit always count positions of the
+range, and a read without these options returns exactly the page it did before. Python
+`read_range` and Node.js `readRange` take the same options (`omitEmpty`, `valuesOnly`,
+`compact`, `maxBytes`, `displayText` in Node.js).
 
 `workbook_calculate_targets` accepts `session_id`, `targets`, optional `options`, and optional
 `limits`. Its limits are capped at the defaults above. The entire partial response must fit
@@ -652,8 +664,8 @@ installed `result_revision` and `delta_cursor`; range reads and Save As use the 
 
 The server also publishes read-only JSON resources at `cellrune://support/functions` and the
 `cellrune://sessions/{session_id}/summary` resource template. Operators can set
-`--max-sessions`, `--session-ttl-seconds`, `--max-response-bytes`, `--max-workbook-bytes`, and
-`--log-level`; run `cellrune-mcp --help` for their defaults. Values outside the server's compiled
+`--max-sessions`, `--session-ttl-seconds`, `--max-response-bytes`, `--max-workbook-bytes`,
+`--write-limit-multiplier`, and `--log-level`; run `cellrune-mcp --help` for their defaults. Values outside the server's compiled
 policy limits are rejected at startup.
 
 `cellrune-mcp` is not published to a package registry. Prebuilt bundles for Linux, macOS, and

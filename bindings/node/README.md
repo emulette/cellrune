@@ -127,7 +127,12 @@ The 0.1.14 calculation surface adds `CONVERT`, the four `BESSEL*` functions, and
 `COMPLEX`/`IM*` functions. They return scalar numbers or Excel-compatible complex text and expose
 the same catalog and calculation contract as Rust and Python.
 `inspectDefinedName` returns typed static, dynamic, empty, external, invalid, and unsupported
-defined-name results. `applyChangesV2` retains every v1 edit shape and adds stable-ID table rename,
+defined-name results, and `definedNames({ offset, limit })` pages through every name in the shape
+`setDefinedName` takes. `diagnostics({ offset, limit })` pages through what opening the workbook
+reported, and a `WriteReport` lists its first 100 write `diagnostics`.
+`checkFormula(sheet, formula)` parses a formula without writing it and reports where it fails or
+what it calls and refers to, and `evaluateFormula(sheet, address, formula)` calculates it as if
+entered in a cell without changing the workbook. `applyChangesV2` retains every v1 edit shape and adds stable-ID table rename,
 table-column rename, and table-row resize operations with `changedTableIds` in its receipt.
 `save()` returns a `WriteReport` whose `outputSha256` is the SHA-256 of the exact verified output
 archive bytes. It is an output identity, not the input document hash.
@@ -136,8 +141,9 @@ calculating: formulas the edits can affect lose their saved results and the file
 spreadsheet app to recalculate them, and formulas CellRune cannot calculate do not block the save.
 `save()`, `toBytes()`, `saveEdits()`, and `editsToBytes()` read the workbook when their worker
 runs, so do not edit it until the returned Promise settles.
-`openPath`/`fromBytes` accept `readLimits` and `calculate`/`recalculate`/`previewChanges` accept
-`calculationLimits` to change individual default limits, and `scanCapabilities()` pages through the
+`openPath`/`fromBytes` accept `readLimits`, `calculate`/`recalculate`/`previewChanges` accept
+`calculationLimits`, and `save`/`toBytes`/`saveEdits`/`editsToBytes` accept `writeLimits` to change
+individual default limits, and `scanCapabilities()` pages through the
 static per-formula support report. `dataValidations(sheet, { offset, limit })` pages through a
 sheet's data validation rules, and `hyperlinks` and `comments` through its hyperlinks and
 cell comments. `applyChangesV2` takes a rule in the shape `dataValidations` returns:
@@ -154,9 +160,9 @@ It also takes the
 `frozenPane` when it has one, and `phonetics(sheet, { offset, limit })` pages through its phonetic
 runs. A limit failure carries its figures in `error.details.limit`, and an unavailable result that
 exceeded a calculation limit names it in `limit`.
-`readRange(sheet, start, end, { omitEmpty, valuesOnly, compact, maxBytes })` returns a page without
-empty cells, as address and value pairs, as compact rows, or as the longest prefix within a byte
-limit. `readValues(sheet, start, end)` reads a rectangle as rows of typed values, and
+`readRange(sheet, start, end, { omitEmpty, valuesOnly, compact, maxBytes, displayText })` returns
+a page without empty cells, as address and value pairs, as compact rows, as the longest prefix
+within a byte limit, or with each cell's display text. `readValues(sheet, start, end)` reads a rectangle as rows of typed values, and
 `writeValues(sheet, start, rows)` writes equal-length rows of values as one atomic edit.
 `applyChanges` and `applyChangesV2` take the grid edits `insertRows`, `deleteRows`,
 `insertColumns`, `deleteColumns`, `moveRows`, `moveColumns`, `moveRange`, and `copyRange`, and the
@@ -170,16 +176,18 @@ the batch and the `unrestored` content they cannot bring back.
 its tables and the names that read it; content it cannot carry, such as a reference to another
 sheet, data validations, comments, or conditional formats, fails with
 `validation.sheet_import_unsupported`.
-`Workbook.fromCsv(bytes, { sheetName, delimiter })` opens RFC 4180 CSV as a one-sheet workbook, and
-`toCsv(sheet, { delimiter })` exports one sheet, formulas as their calculated values (a sheet
+`Workbook.fromCsv(bytes, { sheetName, delimiter, maxCells })` opens RFC 4180 CSV as a one-sheet
+workbook, and `toCsv(sheet, { delimiter, maxCells })` exports one sheet, formulas as their calculated values (a sheet
 without formulas needs no calculation); the value rule, and why untrusted text starting with `=`,
 `+`, `-`, or `@` needs neutralizing before a spreadsheet opens the file, are in the repository
 README.
-`precedents(sheet, address, { offset, limit })` and `dependents(...)` page through what a cell's
-formula reads and the formulas that read the cell, from the current calculation's graph.
-`calculate`, `recalculate`, `calculateTargets`, and `previewChanges` accept an `AbortSignal` as
-`signal`; aborting it cancels the calculation cooperatively and rejects with `session.cancelled`
-(`calculation.target.cancelled` for `calculateTargets`).
+`precedents(sheet, address, { offset, limit })`, `dependents(...)`, and `affectedFormulas(...)` page
+through what a cell's formula reads, the formulas that read the cell, and every formula a change of
+it recalculates, from the current calculation's graph.
+`calculate`, `recalculate`, `calculateTargets`, `previewChanges`, and `evaluateFormula` accept an
+`AbortSignal` as `signal` and a `timeoutMs`; aborting or running past the timeout cancels the
+calculation cooperatively and rejects with `session.cancelled` (`calculation.target.cancelled` for
+`calculateTargets` and `evaluateFormula`).
 `close()` is idempotent. Once it returns, the binding-owned native session has
 been released. An active calculation is cooperatively cancelled, a published preview is discarded,
 and later operations fail with `interop.session.closed`.

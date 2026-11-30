@@ -35,6 +35,45 @@ inventories, and measurements belong in the linked documentation rather than in 
 - A chain of operators of one precedence, such as `=A1+A2+...+A400`, no longer counts toward
   `max_formula_nesting_depth`; the token, node, and source limits still bound it, and a chain of
   4,096 operands, the most an Excel formula holds, completes on a 1 MiB stack.
+- Interop, Python, Node.js, and the new MCP `workbook_diagnostics` tool page through the
+  diagnostics opening the workbook reported, with their code, severity, message, and the part,
+  sheet, and cell they name. A save report lists its first 100 diagnostics in `diagnostics` and
+  sets `diagnostics_truncated` when it leaves any out; `diagnostic_count` is unchanged.
+- Saves take write limits: `write_limits` on the interop write and edit-save options, Python
+  `write_limits=`, and Node.js `writeLimits`, each omitted limit keeping its core default. The MCP
+  save tools take `write_limits` up to `--write-limit-multiplier` (1 through 64, default 1) times
+  each default and refuse a larger one with the new code `mcp.output.write_limit_above_maximum`.
+- CSV import and export take `max_cells` on every surface (`maxCells` in Node.js), the read and
+  write cell limits of `CsvReadOptions` and `CsvWriteOptions`.
+- Interop, Python, Node.js, and the new MCP `workbook_defined_names` tool list the workbook's
+  defined names with their sheet scope, stored formula, and hidden flag, in the shape
+  `set_defined_name` takes. The new MCP `workbook_inspect_defined_name` tool inspects a name as
+  the other surfaces do.
+- `check_formula` parses user formula text as a cell of a sheet would store it, without writing
+  it, and returns where and why it does not parse, under the new `FormulaParseErrorCode`
+  (`formula.lex.*` and `formula.parse.*` codes), or each function it calls with whether CellRune
+  calculates it and each area, name, table, or external reference it writes. The surfaces report
+  the failing span in UTF-16 offsets; MCP adds `workbook_check_formula`.
+- `evaluate_formula` calculates a formula as if entered in a cell, with the precedents it needs,
+  and changes nothing; an array result spills as it would there. The surfaces use the options of
+  the session's last calculation and return the value or issue and a spill's range and rows; MCP
+  adds `workbook_evaluate_formula`.
+- `FunctionCatalogEntry::arity` gives each function's minimum and maximum argument counts and the
+  size of the groups arguments past the minimum come in; the surfaces' catalogs report them as
+  `min_arguments`, `max_arguments`, and `argument_step`.
+- A `calculation.blocked_by_upstream` issue names its `cause`, the first direct precedent in cell
+  order that could not be calculated, and a `calculation.circular_reference` issue lists its
+  `cycle_cells`, the first 64 formulas of its cycle in cell order. Full, incremental, preview, and
+  targeted calculation report the same cells.
+- Range reads take `display_text` (`displayText` in Node.js): each cell then carries the text its
+  number format shows, as `format_display_text` renders it, or none where that is not
+  established.
+- `WorkbookCalculationSession::affected_formulas` returns the formulas a change of a cell makes
+  recalculate, directly or through other formulas, as a preview finds them; interop, Python,
+  Node.js, and the new MCP `workbook_affected_formulas` tool page through them.
+- `CancellationToken::with_deadline` cancels the operation it is passed to once the deadline
+  passes. Python's calculate, recalculate, preview, targeted, and evaluate calls take `timeout` in
+  seconds, Node.js's take `timeoutMs`, and the matching MCP tools take `timeout_ms`.
 
 ### Fixed
 

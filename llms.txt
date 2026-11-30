@@ -95,11 +95,13 @@ exactly except that Windows ignores ASCII case; paths outside every root,
 including UNC shares, device paths, and other spellings of a root such as
 another symlink or junction to it or a Windows 8.3 short name, return
 `mcp.path.outside_root` before any filesystem access. An input must then resolve
-inside an allowed root and a Save As destination inside the root it names. It has no remote transport. The 30 tools are `workbook_create`,
+inside an allowed root and a Save As destination inside the root it names. It has no remote transport. The 36 tools are `workbook_create`,
 `workbook_open`, `workbook_open_csv`, `workbook_close`, `workbook_summary`,
-`workbook_export_csv`, `workbook_read_range`,
+`workbook_diagnostics`, `workbook_export_csv`, `workbook_read_range`,
 `workbook_read_formats`, `workbook_data_validations`, `workbook_hyperlinks`,
-`workbook_comments`, `workbook_phonetics`, `workbook_precedents`, `workbook_dependents`,
+`workbook_comments`, `workbook_phonetics`, `workbook_defined_names`,
+`workbook_inspect_defined_name`, `workbook_check_formula`, `workbook_evaluate_formula`,
+`workbook_precedents`, `workbook_dependents`, `workbook_affected_formulas`,
 `workbook_function_usage`, `workbook_scan_capabilities`,
 `workbook_apply_changes`, `workbook_apply_changes_v2`, `workbook_import_sheet`, `workbook_recalculate`, `workbook_calculate_targets`,
 `workbook_changes_since`, `workbook_save_as`, `workbook_save_edits_as`, `workbook_preview_changes`,
@@ -108,14 +110,21 @@ inside an allowed root and a Save As destination inside the root it names. It ha
 `function_catalog`. `function_catalog` takes `offset` and `limit` (at most
 10,000) and returns `cellrune_interop::function_catalog_page`'s
 `FunctionCatalogPageDto` (`total`, `next_offset`, and `entries` with `name`,
-`canonical_name`, `alias`, `returns_array`, and `official`).
+`canonical_name`, `alias`, `returns_array`, `official`, `min_arguments`,
+`max_arguments`, and `argument_step`).
 `workbook_apply_changes` and `workbook_apply_changes_v2` stage on a blocking
 worker (`WorkbookSession::prepare_changes_cancellable` and
 `prepare_changes_v2_cancellable`) and, when the MCP request is cancelled,
 cancel the staging cooperatively and fail with `mcp.operation.cancelled`
 without changing the session. `workbook_save_edits_as` is the edits-only write of
 `write_xlsx_draft_edits_bytes` for a session opened from a file. MCP clients
-always use the default read and calculation limits.
+always use the default read and calculation limits. `workbook_save_as` and
+`workbook_save_edits_as` take `write_limits`, each limit at most
+`--write-limit-multiplier` (1 through 64, default 1) times its core default; a
+larger one fails with `mcp.output.write_limit_above_maximum` naming it.
+`workbook_recalculate`, `workbook_preview_changes`, `workbook_calculate_targets`,
+and `workbook_evaluate_formula` take `timeout_ms`, after which the calculation
+stops and the tool fails as cancelled.
 Read-only JSON resources expose the versioned function catalog at
 `cellrune://support/functions` and active session metadata through the
 `cellrune://sessions/{session_id}/summary` template. Operators can bound
@@ -248,11 +257,16 @@ column and `omit_empty` trims each row's trailing empty cells; and `max_bytes`
 returns the longest prefix of the page whose JSON fits, failing with
 `interop.page.byte_limit_exceeded` when not even the first position fits.
 Offset, limit, and `next_offset` always count positions of the range. The
-new `values` and `rows` fields are omitted unless requested. MCP
-`workbook_read_range` takes `omit_empty`, `values_only`, `compact`, and
-`max_bytes`; Python `read_range(..., omit_empty=, values_only=, compact=,
-max_bytes=)` and Node.js `readRange(sheet, start, end, { omitEmpty,
-valuesOnly, compact, maxBytes })` pass them through.
+new `values` and `rows` fields are omitted unless requested. `display_text`
+adds each cell's `display_text` (on a cell, a `values` entry, or as
+`display_rows` shaped as `rows`): its value rendered with its number format by
+`format_display_text` in the workbook's date system and the current
+calculation's locale, absent for an unavailable result, an empty cell, or a
+format whose display is not established. MCP `workbook_read_range` takes
+`omit_empty`, `values_only`, `compact`, `max_bytes`, and `display_text`;
+Python `read_range(..., omit_empty=, values_only=, compact=, max_bytes=,
+display_text=)` and Node.js `readRange(sheet, start, end, { omitEmpty,
+valuesOnly, compact, maxBytes, displayText })` pass them through.
 
 `WorkbookSession::read_values(&RangeValuesRequestDto { sheet, start, end })`
 returns `RangeValuesDto { rows }`, one row per worksheet row of
@@ -645,6 +659,15 @@ than guessing a name from a different XLSX crate (`calamine`,
   `DefinedNameAnalysisError` reports `UnknownCurrentSheet`,
   `ResourceLimit`, or `Cancelled`, with a typed
   `DefinedNameAnalysisLimitKind` when a budget was exhausted.
+- `WorkbookSnapshot::defined_names()` lists the names. Interop
+  `WorkbookSession::defined_names(WorkbookPageRequestDto { offset, limit })`
+  pages them as `DefinedNamePageDto` entries of `name`, `scope_sheet` (null
+  for a workbook-level name), `formula` (leading `=`, stored spelling such as
+  `_xlfn.` prefixes), and `hidden`, the shape `set_defined_name` takes; Python
+  `defined_names(offset=, limit=)`, Node.js `definedNames({ offset, limit })`,
+  and MCP `workbook_defined_names` expose it, and MCP
+  `workbook_inspect_defined_name` (`name`, optional `current_sheet`) returns
+  the inspection.
 
 ### CSV
 
@@ -681,10 +704,11 @@ than guessing a name from a different XLSX crate (`calamine`,
   `csv.write.too_many_cells`; `.detail()` names the line, cell, or count.
 - Interop `WorkbookSession::open_csv_bytes(&[u8], &CsvReadOptionsDto)` and
   `save_csv_bytes(&CsvWriteRequestDto)` (a sheet with a formula requires a
-  current calculation, else `interop.calculation.required`);
-  Python `Workbook.from_csv(data, sheet_name=, delimiter=)`/`to_csv(sheet,
-  delimiter=)`; Node.js `Workbook.fromCsv(bytes, { sheetName, delimiter })`
-  (synchronous)/`toCsv(sheet, { delimiter })` returning a `Buffer`; MCP
+  current calculation, else `interop.calculation.required`), each with an
+  optional `max_cells`;
+  Python `Workbook.from_csv(data, sheet_name=, delimiter=, max_cells=)`/`to_csv(sheet,
+  delimiter=, max_cells=)`; Node.js `Workbook.fromCsv(bytes, { sheetName, delimiter, maxCells })`
+  (synchronous)/`toCsv(sheet, { delimiter, maxCells })` returning a `Buffer`; MCP
   `workbook_open_csv` (path beneath a root) and `workbook_export_csv`
   (returns the text, bounded by the response limit).
 
@@ -736,6 +760,15 @@ than guessing a name from a different XLSX crate (`calamine`,
   destination must be one relative file name; this is the primitive used by
   the MCP Save As boundary.
 - `WriteOptions::default()` refuses implicit destination replacement.
+- Interop `WriteOptionsDto` and `EditWriteOptionsDto` carry `write_limits`, a
+  `WriteLimitOptionsDto` of the 21 `WriteLimits` names, each optional and
+  keeping its core default (`WriteLimitOptionsDto::core_defaults()` lists
+  them); a zero limit fails with `interop.limit.invalid`. Python
+  `to_bytes`/`save`/`edits_to_bytes`/`save_edits(..., write_limits=)` and
+  Node.js `toBytes`/`save`/`editsToBytes`/`saveEdits` `{ writeLimits }`
+  (camel-case names) pass them through. A save report also lists its first 100
+  diagnostics (`MAX_WRITE_REPORT_DIAGNOSTICS`) in `diagnostics` and sets
+  `diagnostics_truncated` when it leaves any out.
   `WriteLimits` owns output, entry, XML, edit, result, relationship, temporary
   storage, and verification budgets.
 - Branch on `XlsxWriteError::code()` /
@@ -1230,9 +1263,25 @@ than guessing a name from a different XLSX crate (`calamine`,
   calculation; Python `precedents`/`dependents(sheet, address, offset=,
   limit=)`, Node.js `precedents`/`dependents(sheet, address, { offset, limit
   })`, and MCP `workbook_precedents`/`workbook_dependents` expose them.
+- `session.affected_formulas(CalculationCellId) -> Option<AffectedFormulas>`
+  returns the formulas a change of the cell makes recalculate, exactly as a
+  preview of an edit of it finds them: the formulas reading it, its own
+  formula, a dynamic array whose spill covers it, and every formula depending
+  on those (`.formulas()` of `Dependent`, in cell order), with
+  `.unlisted_dynamic_formulas()` as on `CellDependents`; `None` before a
+  calculation of the current revision. Interop
+  `WorkbookSession::affected_formulas(&CellDependencyRequestDto)` pages it as
+  `AffectedFormulaPageDto`; Python `affected_formulas(sheet, address, offset=,
+  limit=)`, Node.js `affectedFormulas(sheet, address, { offset, limit })`, and
+  MCP `workbook_affected_formulas` expose it.
 - For work outside a session lock, call `prepare_recalculation`, run the
   returned `PreparedCalculation`, then call `install`. `CancellationToken`
-  provides cooperative cancellation. Running a prepared calculation returns
+  provides cooperative cancellation; `CancellationToken::with_deadline(Instant)`
+  also cancels itself once the deadline passes, reading the clock on the first
+  cooperative check and every 256th after it, so the operation fails as
+  cancelled. Python `calculate`, `recalculate`, `preview_changes`,
+  `calculate_targets`, and `evaluate_formula` take `timeout` (seconds) and the
+  Node.js methods `timeoutMs`. Running a prepared calculation returns
   `CompletedCalculation`; cancellation or a newer workbook revision never
   replaces the installed current result.
 - `session.prepare_transaction(expected_revision, batch, mode, options, token)`
@@ -1280,6 +1329,32 @@ than guessing a name from a different XLSX crate (`calamine`,
 - `SharedFormulaRole`: `Anchor | Follower { anchor }`.
 - `FormulaDialect` (`#[non_exhaustive]`): currently only `ExcelA1`.
 
+### Formula checks
+
+- `check_formula(&WorkbookSnapshot, SheetId, formula: &str) ->
+  Result<FormulaCheck, ValidationError>` parses user formula text (leading `=`
+  required, else `validation.user_formula_missing_leading_equals`) as a cell of
+  the sheet would store it, under the default parse limits, and writes nothing.
+  `.parses()`; `.parse_error()` gives `FormulaParseError` with `.code()`
+  (`FormulaParseErrorCode`: `formula.lex.unexpected_character`,
+  `unterminated_string`, `unterminated_sheet_name`, `unknown_error_literal`,
+  `unterminated_structured_reference`, `formula.parse.unexpected_token`,
+  `unexpected_end`, `invalid_reference`, `mismatched_range`,
+  `invalid_structured_reference`, `invalid_external_reference`, and
+  `resource_limit_exceeded` with `.limit()`), `.code().message()`, and
+  `.span()`, the byte range of the text, `=` included. For a formula that
+  parses, `.functions()` lists each called function once (`.name()` canonical,
+  `.supported()`), and `.references()` each distinct reference in written
+  order (`.kind()`: `Area`, `Name`, `Table`, `External`; `.text()` as stored;
+  `.sheet()`, the qualifier or for an unqualified area the checked sheet;
+  `.end_sheet()` of a 3-D span). `LET` and `LAMBDA` locals are not references;
+  a call to a defined name is a name. Interop
+  `WorkbookSession::check_formula(&FormulaCheckRequestDto { sheet, formula })`
+  returns `FormulaCheckDto` with `parse_error` spans in UTF-16 offsets
+  (`start_utf16`, `end_utf16`); Python `check_formula(sheet, formula)`,
+  Node.js `checkFormula(sheet, formula)`, and MCP `workbook_check_formula`
+  expose it.
+
 ### Capability inventory — optional
 
 - `scan_formula_capabilities(&WorkbookSnapshot) -> FormulaCapabilityReport`
@@ -1301,8 +1376,12 @@ than guessing a name from a different XLSX crate (`calamine`,
 
 - `supported_function_catalog() -> Vec<FunctionCatalogEntry>` returns the
   deterministic accepted-name catalog for this build. Each entry exposes
-  `.name()`, `.canonical_name()`, `.is_alias()`, `.returns_array()`, and
-  `.is_official()`. The 0.2.1 catalog contains 497 official
+  `.name()`, `.canonical_name()`, `.is_alias()`, `.returns_array()`,
+  `.is_official()`, and `.arity()`, a `FunctionArity` with `.minimum()`,
+  `.maximum()` (`None` when unbounded), and `.step()`, the size of the groups
+  arguments past the minimum come in (2 for `IFS`); a call outside it does not
+  calculate. The surfaces report `min_arguments`, `max_arguments`, and
+  `argument_step` (camel case in Node.js). The 0.2.1 catalog contains 497 official
   Excel-facing names and one non-official compatibility entry for the OOXML
   dummy-function marker, for 498 accepted entries. The descriptor registry
   retains versioned semantic snapshots, while the current catalog is guarded
@@ -1754,6 +1833,23 @@ than guessing a name from a different XLSX crate (`calamine`,
   includes dynamic-reference retries and a scoped second pass for newly discovered spills.
   Results never enable save, replace the complete cache, clear dirty formulas, advance deltas,
   or invalidate retained previews. Resource failures cannot publish incomplete requested output.
+- `evaluate_formula(&WorkbookDraft, CalculationCellId, FormulaText,
+  CalculationOptions, TargetCalculationLimits, CancellationToken) ->
+  Result<FormulaEvaluation, FormulaEvaluationError>` calculates the formula as
+  if entered as a dynamic-array formula in the cell, with the precedents it
+  needs as targeted calculation calculates them, on a copy, and changes
+  nothing. It stands in for the cell's content, so reading its own cell is
+  circular, and an array spills as it would there (`#SPILL!` when blocked).
+  `.result()` is the cell's result and `.spill()` the spilled range and
+  row-major values; a spill past `max_result_cells` fails with
+  `calculation.target.target_limit_exceeded`, and `FormulaEvaluationError` is
+  `Validation` (the formula cannot be entered) or `Calculation`. Interop
+  `WorkbookSession::evaluate_formula(&FormulaEvaluationRequestDto { sheet,
+  address, formula }, token)` uses the options of the session's last
+  calculation and returns `FormulaEvaluationDto { semantic_revision, result,
+  spill: { range, rows } }`; Python `evaluate_formula(sheet, address, formula,
+  timeout=)`, Node.js `evaluateFormula(sheet, address, formula, { signal,
+  timeoutMs })`, and MCP `workbook_evaluate_formula` expose it.
 - `WorkbookCalculationSession::prepare_target_calculation(targets, options, limits, token)`
   captures an owned `PreparedTargetCalculation`; `.run()` returns `CompletedTargetCalculation`.
   `session.finish_target_calculation(completed)` validates cancellation and source state without
@@ -2097,6 +2193,14 @@ than guessing a name from a different XLSX crate (`calamine`,
 ### Diagnostics and provenance
 
 - `DiagnosticSeverity`: `Info | Warning | Error`.
+- `WorkbookSnapshot::diagnostics()` and `DocumentPresentation::diagnostics()`
+  hold what opening reported. Interop
+  `WorkbookSession::diagnostics(WorkbookPageRequestDto { offset, limit })`
+  pages both, workbook first, as `DiagnosticPageDto` entries of `code`,
+  `severity` (`info`, `warning`, `error`), `message`, and an optional
+  `location` (`source`, `sheet_id`, `sheet_name`, `cell`, `byte_offset`);
+  Python `diagnostics(offset=, limit=)`, Node.js `diagnostics({ offset, limit
+  })`, and MCP `workbook_diagnostics` expose it.
 - `SourceLocation::source`, `::sheet`, and `::cell` construct source-linked
   locations; `.with_byte_offset(...)` adds a zero-based byte offset.
 - `Provenance` pairs a `ProviderIdentity` with an optional `InputHash`.
@@ -2125,7 +2229,7 @@ Node.js wrapper report.
 | `ApplyChangesError` | An atomic session edit failed either session-state or workbook validation | No edit is committed | Match `Session` or `Validation` |
 | `SessionError` | Revision, incremental-safety, cancellation, cursor, or session resource rules rejected an operation | Session remains valid; installation is rejected when applicable | `.code(): SessionErrorCode`, `.detail()` |
 | `Diagnostic` | Read succeeded, but a compatibility caveat exists (e.g. external link, macro) | Snapshot exists, on `.diagnostics()` | `.code(): DiagnosticCode`, `.severity()`, `.location()` |
-| `CalculationIssue` | One specific formula could not be calculated | Independent formulas can still produce results; dependents may report `BlockedByUpstream` | `.code(): CalculationIssueCode`, `.detail()`, optional `.limit()` |
+| `CalculationIssue` | One specific formula could not be calculated | Independent formulas can still produce results; dependents may report `BlockedByUpstream` | `.code(): CalculationIssueCode`, `.detail()`, optional `.limit()`, `.cause()` of a blocked formula (its first direct precedent in cell order that could not be calculated), `.cycle_cells()` of a circular one (the first `MAX_ISSUE_CYCLE_CELLS` formulas of its cycle in cell order), the same in every evaluation mode; the surfaces add optional `cause` and `cycle_cells` |
 | `CellValue::Error(ExcelError)` | An actual spreadsheet error value (`#DIV/0!`, `#REF!`, ...) | This *is* the cell's value | `.as_str()` on the `ExcelError` |
 
 An unsupported engine capability is never converted into an `ExcelError` and
