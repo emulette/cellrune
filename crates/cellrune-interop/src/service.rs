@@ -3,6 +3,7 @@
 mod calculation;
 mod csv;
 mod dependencies;
+mod diagnostics;
 mod display;
 mod edit;
 mod format;

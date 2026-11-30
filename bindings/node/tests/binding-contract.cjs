@@ -78,6 +78,47 @@ async function assertIncompleteSaveNamesCells() {
   });
 }
 
+async function assertDiagnostics() {
+  const source = Workbook.create();
+  source.setFormula("Sheet1", "A1", "=MYSTERY(1)");
+  await source.calculate();
+  const reopened = await Workbook.fromBytes(
+    await source.toBytes({ invalidateUnavailable: true }),
+  );
+  assert.deepEqual(reopened.diagnostics(), {
+    schemaVersion: 2,
+    total: 0,
+    offset: 0,
+    nextOffset: null,
+    entries: [],
+  });
+  assert.throws(
+    () => reopened.diagnostics({ offset: 1 }),
+    (error) => error.code === "interop.page.offset_out_of_range",
+  );
+  await reopened.calculate();
+  const temporaryDirectory = fs.mkdtempSync(
+    path.join(os.tmpdir(), "cellrune-diagnostics-"),
+  );
+  const report = await reopened.save(
+    path.join(temporaryDirectory, "invalidated.xlsx"),
+    { invalidateUnavailable: true },
+  );
+  fs.rmSync(temporaryDirectory, { force: true, recursive: true });
+  assert.equal(report.diagnosticCount, 1);
+  assert.equal(report.diagnosticsTruncated, false);
+  assert.equal(report.diagnostics.length, 1);
+  assert.equal(report.diagnostics[0].code, "xlsx.write.invalidated_result");
+  assert.equal(report.diagnostics[0].severity, "warning");
+  assert.deepEqual(report.diagnostics[0].location, {
+    source: "xl/worksheets/sheet1.xml",
+    sheetId: 1,
+    sheetName: "Sheet1",
+    cell: "A1",
+    byteOffset: null,
+  });
+}
+
 async function assertEditsSave() {
   const source = Workbook.create();
   source.setNumber("Sheet1", "A1", 2);
@@ -1225,6 +1266,7 @@ async function main() {
   await assertFormats();
   await assertDataValidations();
   await assertIncompleteSaveNamesCells();
+  await assertDiagnostics();
   await assertCapabilityScan();
   await assertLimits();
   await assertEditsSave();

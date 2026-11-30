@@ -8,6 +8,7 @@ const {
   normalizeHyperlinkPage,
 } = require("./lib/sheet_metadata.js");
 const { requireOptionalAbortSignal, runAbortable } = require("./lib/abort.js");
+const { normalizeDiagnosticPage } = require("./lib/diagnostics.js");
 const {
   normalizeDependentPage,
   normalizePrecedentPage,
@@ -233,6 +234,13 @@ class Workbook {
     const { offset, limit } = sheetPage(sheet, options);
     return normalizeCommentPage(
       withSyncErrors(() => this.#session().comments(sheet, offset, limit)),
+    );
+  }
+
+  diagnostics(options = {}) {
+    const { offset, limit } = workbookPage(options);
+    return normalizeDiagnosticPage(
+      withSyncErrors(() => this.#session().diagnostics(offset, limit)),
     );
   }
 
@@ -676,6 +684,10 @@ class Workbook {
  */
 function sheetPage(sheet, options) {
   requireString(sheet, "sheet");
+  return workbookPage(options);
+}
+
+function workbookPage(options) {
   requireOptions(options);
   requireOptionKeys(options, ["offset", "limit"]);
   const offset = options.offset ?? 0;

@@ -31,6 +31,7 @@ export declare class NativeWorkbook {
   phonetics(sheet: string, offset: number, limit: number): string
   hyperlinks(sheet: string, offset: number, limit: number): NativeHyperlinkPage
   comments(sheet: string, offset: number, limit: number): NativeCommentPage
+  diagnostics(offset: number, limit: number): NativeDiagnosticPage
   dataValidations(sheet: string, offset: number, limit: number): NativeDataValidationPage
   scanCapabilities(offset: number, limit: number, todaySerial?: number | undefined | null, nowSerial?: number | undefined | null): Promise<NativeCapabilityPage>
   inspectDefinedName(name: string, currentSheet?: string | undefined | null): NativeDefinedNameInspection
@@ -250,6 +251,29 @@ export interface NativeDefinedNameSheetSpan {
   endSheetName: string
 }
 
+export interface NativeDiagnostic {
+  code: string
+  severity: string
+  message: string
+  location?: NativeDiagnosticLocation
+}
+
+export interface NativeDiagnosticLocation {
+  source: string
+  sheetId?: number
+  sheetName?: string
+  cell?: string
+  byteOffset?: number
+}
+
+export interface NativeDiagnosticPage {
+  schemaVersion: number
+  total: number
+  offset: number
+  nextOffset?: number
+  entries: Array<NativeDiagnostic>
+}
+
 export interface NativeEditReceipt {
   schemaVersion: number
   baseRevision: string
@@ -440,6 +464,8 @@ export interface NativeWriteReport {
   changedParts: Array<string>
   removedParts: Array<string>
   diagnosticCount: number
+  diagnostics: Array<NativeDiagnostic>
+  diagnosticsTruncated: boolean
   outputSha256: string
 }
 

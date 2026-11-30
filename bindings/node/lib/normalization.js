@@ -1,6 +1,7 @@
 "use strict";
 
 const { PROTOCOL_DETAIL, protocolError } = require("./errors.js");
+const { normalizeDiagnostic } = require("./diagnostics.js");
 const {
   requireObject,
   requireProtocolFinite,
@@ -566,6 +567,8 @@ function normalizeWriteReport(report) {
     changedParts: report.changedParts,
     removedParts: report.removedParts,
     diagnosticCount: report.diagnosticCount,
+    diagnostics: report.diagnostics.map(normalizeDiagnostic),
+    diagnosticsTruncated: report.diagnosticsTruncated,
     outputSha256: report.outputSha256,
   };
 }

@@ -8,7 +8,7 @@ use cellrune_interop::{
     FinancialSolverSemanticsDto, InteropError, LocaleDto, LocaleProfileDto, PreviewCursorDto,
     RangeReadOptionsDto, RangeRequestDto, RangeValuesRequestDto, RangeWriteRequestDto,
     ReadLimitOptionsDto, RecalculationModeDto, SheetPageRequestDto, TransactionDetailSectionDto,
-    WorkbookSession, WritableCellValueDto, WriteOptionsDto,
+    WorkbookPageRequestDto, WorkbookSession, WritableCellValueDto, WriteOptionsDto,
 };
 use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyBool, PyBytes, PyDict, PyInt, PyList};
@@ -250,6 +250,20 @@ impl Workbook {
         let request =
             sheet_page_request(sheet, offset, limit).map_err(|error| into_py_error(py, error))?;
         let result = py.detach(move || self.lock_interop_wait()?.comments(&request));
+        let page = result.map_err(|error| into_py_error(py, error))?;
+        conversion::json_dict(py, &page)
+    }
+
+    #[pyo3(signature = (*, offset=None, limit=None))]
+    pub fn diagnostics<'py>(
+        &self,
+        py: Python<'py>,
+        offset: Option<&Bound<'_, PyAny>>,
+        limit: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<Bound<'py, PyDict>> {
+        let request =
+            workbook_page_request(offset, limit).map_err(|error| into_py_error(py, error))?;
+        let result = py.detach(move || self.lock_interop_wait()?.diagnostics(request));
         let page = result.map_err(|error| into_py_error(py, error))?;
         conversion::json_dict(py, &page)
     }
@@ -961,6 +975,16 @@ fn sheet_page_request(
 ) -> Result<SheetPageRequestDto, InteropError> {
     Ok(SheetPageRequestDto {
         sheet,
+        offset: page_offset_from_python(offset)?,
+        limit: page_limit_from_python(limit)?,
+    })
+}
+
+fn workbook_page_request(
+    offset: Option<&Bound<'_, PyAny>>,
+    limit: Option<&Bound<'_, PyAny>>,
+) -> Result<WorkbookPageRequestDto, InteropError> {
+    Ok(WorkbookPageRequestDto {
         offset: page_offset_from_python(offset)?,
         limit: page_limit_from_python(limit)?,
     })

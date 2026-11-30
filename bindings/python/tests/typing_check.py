@@ -7,6 +7,7 @@ from cellrune import (
     CellFormatPage,
     CommentPage,
     HyperlinkPage,
+    DiagnosticPage,
     SetCellFormatChange,
     DataValidationPage,
     SetDataValidationChange,
@@ -156,6 +157,11 @@ def check() -> None:
     csv_workbook.calculate()
     exported: bytes = csv_workbook.to_csv("Sheet1")
     exported.hex()
+    diagnostics: DiagnosticPage = reopened.diagnostics(limit=10)
+    for diagnostic in diagnostics["entries"]:
+        diagnostic["code"].upper()
+        if diagnostic["location"] is not None:
+            diagnostic["location"]["source"].upper()
     links: HyperlinkPage = reopened.hyperlinks("Sheet1")
     for link in links["entries"]:
         link["range"].upper()
@@ -280,6 +286,9 @@ def check() -> None:
     reopened.close()
     write_report: WriteReport = workbook.save("typing-check.xlsx")
     write_report["output_sha256"].upper()
+    if not write_report["diagnostics_truncated"]:
+        for written in write_report["diagnostics"]:
+            written["severity"].upper()
 
 
 def check_edit_report(workbook: Workbook) -> None:

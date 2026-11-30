@@ -397,6 +397,29 @@ class HyperlinkPage(TypedDict):
     entries: list[Hyperlink]
 
 
+class DiagnosticLocation(TypedDict):
+    source: str
+    sheet_id: int | None
+    sheet_name: str | None
+    cell: str | None
+    byte_offset: int | None
+
+
+class Diagnostic(TypedDict):
+    code: str
+    severity: Literal["info", "warning", "error"]
+    message: str
+    location: DiagnosticLocation | None
+
+
+class DiagnosticPage(TypedDict):
+    schema_version: int
+    total: int
+    offset: int
+    next_offset: int | None
+    entries: list[Diagnostic]
+
+
 class CommentReply(TypedDict):
     author: str | None
     text: str
@@ -1298,6 +1321,8 @@ class WriteReport(TypedDict):
     changed_parts: list[str]
     removed_parts: list[str]
     diagnostic_count: int
+    diagnostics: list[Diagnostic]
+    diagnostics_truncated: bool
     output_sha256: str
 
 

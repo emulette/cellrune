@@ -2204,6 +2204,20 @@ fn data_validations_are_a_bounded_stdio_page() {
     );
     assert_eq!(comments["next_offset"], 1);
 
+    let diagnostics = successful_tool(mcp.call_tool(
+        "workbook_diagnostics",
+        json!({"session_id": session_id}),
+    ));
+    assert_eq!(
+        diagnostics,
+        json!({"schema_version": 2, "total": 0, "offset": 0, "next_offset": null, "entries": []})
+    );
+    let past_end = failed_tool(mcp.call_tool(
+        "workbook_diagnostics",
+        json!({"session_id": session_id, "offset": 1}),
+    ));
+    assert_eq!(past_end["code"], "interop.page.offset_out_of_range");
+
     let (status, _, _) = mcp.finish();
     assert!(status.success());
 }

@@ -11,17 +11,19 @@ use cellrune::{
     WorkbookTransactionReceipt, WorkbookTransactionReport, WriteOptions, XlsxDocumentKind,
 };
 
+use crate::diagnostic::diagnostic_dto;
 use crate::{
     ArithmeticSemanticsDto, CalculationDeltaCellDto, CalculationDeltaDto, CalculationDeltaPageDto,
     CalculationIssueDto, CalculationLimitOptionsDto, CalculationLimitsDto, CalculationOptionsDto,
     CalculationOptionsReportDto, CalculationReportDto, CalculationResultDto, CellDto,
     CellReferenceDto, CellValueDto, EditReceiptDto, EditWriteReportDto,
     FinancialSolverSemanticsDto, INTEROP_SCHEMA_VERSION, InteropError, LocaleDto, LocaleProfileDto,
-    MaterializedResultOriginDto, NumberFormatDto, ProviderIdentityDto, ReadLimitOptionsDto,
-    RecalculationModeDto, SavedValueStateDto, TransactionDetailCountsDto, TransactionDetailItemDto,
-    TransactionDetailSectionDto, TransactionImpactCoverageDto, TransactionImpactPageDto,
-    WorkbookFingerprintDto, WorkbookTransactionReceiptDto, WorkbookTransactionReportDto,
-    WritableCellValueDto, WriteOptionsDto, WriteReportDto,
+    MAX_WRITE_REPORT_DIAGNOSTICS, MaterializedResultOriginDto, NumberFormatDto,
+    ProviderIdentityDto, ReadLimitOptionsDto, RecalculationModeDto, SavedValueStateDto,
+    TransactionDetailCountsDto, TransactionDetailItemDto, TransactionDetailSectionDto,
+    TransactionImpactCoverageDto, TransactionImpactPageDto, WorkbookFingerprintDto,
+    WorkbookTransactionReceiptDto, WorkbookTransactionReportDto, WritableCellValueDto,
+    WriteOptionsDto, WriteReportDto,
 };
 
 pub(crate) fn workbook_fingerprint(value: WorkbookFingerprint) -> WorkbookFingerprintDto {
@@ -946,6 +948,13 @@ pub(crate) fn write_report(
             .map(|source| source.as_str().to_owned())
             .collect(),
         diagnostic_count: count_u64(report.diagnostics().len()),
+        diagnostics: report
+            .diagnostics()
+            .iter()
+            .take(MAX_WRITE_REPORT_DIAGNOSTICS)
+            .map(|diagnostic| diagnostic_dto(workbook, diagnostic))
+            .collect(),
+        diagnostics_truncated: report.diagnostics().len() > MAX_WRITE_REPORT_DIAGNOSTICS,
         output_sha256: hex_bytes(report.output_hash().as_bytes()),
     }
 }

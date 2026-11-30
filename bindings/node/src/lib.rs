@@ -1,6 +1,7 @@
 mod cancellation;
 mod conversion;
 mod defined_name;
+mod diagnostic;
 mod error;
 mod preview_json;
 mod sheet_metadata;

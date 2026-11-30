@@ -272,6 +272,8 @@ pub struct NativeWriteReport {
     pub changed_parts: Vec<String>,
     pub removed_parts: Vec<String>,
     pub diagnostic_count: f64,
+    pub diagnostics: Vec<crate::diagnostic::NativeDiagnostic>,
+    pub diagnostics_truncated: bool,
     pub output_sha256: String,
 }
 
@@ -548,6 +550,12 @@ pub(crate) fn write_report(value: WriteReportDto) -> NativeWriteReport {
         changed_parts: value.changed_parts,
         removed_parts: value.removed_parts,
         diagnostic_count: value.diagnostic_count as f64,
+        diagnostics: value
+            .diagnostics
+            .into_iter()
+            .map(crate::diagnostic::diagnostic)
+            .collect(),
+        diagnostics_truncated: value.diagnostics_truncated,
         output_sha256: value.output_sha256,
     }
 }

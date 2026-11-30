@@ -404,6 +404,38 @@ def assert_incomplete_save_names_cells() -> None:
         raise AssertionError("an incomplete save did not raise CellRuneError")
 
 
+def assert_diagnostics() -> None:
+    source = Workbook.create()
+    source.set_formula("Sheet1", "A1", "=MYSTERY(1)")
+    source.calculate()
+    reopened = Workbook.from_bytes(source.to_bytes(invalidate_unavailable=True))
+    assert reopened.diagnostics() == {
+        "schema_version": 2,
+        "total": 0,
+        "offset": 0,
+        "next_offset": None,
+        "entries": [],
+    }
+    assert_error("interop.page.offset_out_of_range", lambda: reopened.diagnostics(offset=1))
+    reopened.calculate()
+    with tempfile.TemporaryDirectory() as directory:
+        report = reopened.save(
+            pathlib.Path(directory) / "invalidated.xlsx", invalidate_unavailable=True
+        )
+    assert report["diagnostic_count"] == 1
+    assert report["diagnostics_truncated"] is False
+    [diagnostic] = report["diagnostics"]
+    assert diagnostic["code"] == "xlsx.write.invalidated_result"
+    assert diagnostic["severity"] == "warning"
+    assert diagnostic["location"] == {
+        "source": "xl/worksheets/sheet1.xml",
+        "sheet_id": 1,
+        "sheet_name": "Sheet1",
+        "cell": "A1",
+        "byte_offset": None,
+    }
+
+
 def assert_edits_save() -> None:
     source = Workbook.create()
     source.set_number("Sheet1", "A1", 2.0)
@@ -1204,6 +1236,7 @@ def main() -> None:
     assert_formats()
     assert_data_validations()
     assert_incomplete_save_names_cells()
+    assert_diagnostics()
     assert_capability_scan()
     assert_limits()
     assert_edits_save()

@@ -19,6 +19,7 @@ from ._types import (
     PhoneticPage,
     PrecedentPage,
     DependentPage,
+    DiagnosticPage,
     RangeValue,
     WritableCellValue,
     HyperlinkPage,
@@ -149,6 +150,12 @@ class Workbook:
         offset: int | None = None,
         limit: int | None = None,
     ) -> DependentPage: ...
+    def diagnostics(
+        self,
+        *,
+        offset: int | None = None,
+        limit: int | None = None,
+    ) -> DiagnosticPage: ...
     def read_values(self, sheet: str, start: str, end: str) -> list[list[RangeValue]]: ...
     def write_values(
         self,

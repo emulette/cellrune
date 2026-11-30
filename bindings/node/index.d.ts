@@ -364,6 +364,33 @@ export interface DataValidation {
   readonly promptMessage: string | null;
 }
 
+export interface DiagnosticLocation {
+  /** Package part or other source unit, such as `xl/workbook.xml`. */
+  readonly source: string;
+  readonly sheetId: number | null;
+  /** Current name of the sheet, or `null` when the workbook no longer has it. */
+  readonly sheetName: string | null;
+  readonly cell: string | null;
+  readonly byteOffset: number | null;
+}
+
+/** A compatibility or capability diagnostic, separate from cell values. */
+export interface Diagnostic {
+  /** Stable lowercase dotted code, such as `xlsx.external_links`. */
+  readonly code: string;
+  readonly severity: "info" | "warning" | "error";
+  readonly message: string;
+  readonly location: DiagnosticLocation | null;
+}
+
+export interface DiagnosticPage {
+  readonly schemaVersion: number;
+  readonly total: number;
+  readonly offset: number;
+  readonly nextOffset: number | null;
+  readonly entries: readonly Diagnostic[];
+}
+
 export interface Hyperlink {
   /** Covered cells; a one-cell range is a single address. */
   readonly range: string;
@@ -1193,6 +1220,10 @@ export interface WriteReport {
   readonly changedParts: readonly string[];
   readonly removedParts: readonly string[];
   readonly diagnosticCount: number;
+  /** The first write diagnostics, at most 100, in the order the write reported them. */
+  readonly diagnostics: readonly Diagnostic[];
+  /** Whether `diagnostics` leaves out some of the `diagnosticCount` diagnostics. */
+  readonly diagnosticsTruncated: boolean;
   readonly outputSha256: string;
 }
 
@@ -1429,6 +1460,11 @@ export class Workbook {
     end: string,
     options?: SheetPageOptions,
   ): CellFormatPage;
+  /**
+   * Reads one bounded page of the diagnostics reading the workbook reported, workbook
+   * diagnostics before presentation diagnostics.
+   */
+  diagnostics(options?: SheetPageOptions): DiagnosticPage;
   /** Reads one bounded page of a sheet's read-only hyperlinks. */
   hyperlinks(sheet: string, options?: SheetPageOptions): HyperlinkPage;
   /** Reads one bounded page of a sheet's read-only cell comments (notes). */

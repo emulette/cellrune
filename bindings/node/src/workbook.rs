@@ -7,7 +7,7 @@ use cellrune_interop::{
     EditWriteOptionsDto, FinancialSolverSemanticsDto, InteropError, LocaleDto, LocaleProfileDto,
     PreviewCursorDto, RangeReadOptionsDto, RangeRequestDto, RangeValuesRequestDto,
     RangeWriteRequestDto, RecalculationModeDto, SheetPageRequestDto, TransactionDetailSectionDto,
-    WorkbookSession, WritableCellValueDto, WriteOptionsDto,
+    WorkbookPageRequestDto, WorkbookSession, WritableCellValueDto, WriteOptionsDto,
 };
 use napi::bindgen_prelude::{AsyncTask, Buffer};
 use napi_derive::napi;
@@ -220,6 +220,22 @@ impl NativeWorkbook {
         self.lock()?
             .comments(&request)
             .map(crate::sheet_metadata::comment_page)
+            .map_err(napi_error)
+    }
+
+    #[napi(catch_unwind)]
+    pub fn diagnostics(
+        &self,
+        offset: f64,
+        limit: f64,
+    ) -> napi::Result<crate::diagnostic::NativeDiagnosticPage> {
+        let request = WorkbookPageRequestDto {
+            offset: offset_from_number(offset)?,
+            limit: limit_from_number(limit)?,
+        };
+        self.lock()?
+            .diagnostics(request)
+            .map(crate::diagnostic::diagnostic_page)
             .map_err(napi_error)
     }
 

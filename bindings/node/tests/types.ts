@@ -8,6 +8,7 @@ import {
   type CellFormatPage,
   type CommentPage,
   type HyperlinkPage,
+  type DiagnosticPage,
   type DataValidationPage,
   type CalculationLimitOptions,
   type ReadLimitOptions,
@@ -153,6 +154,8 @@ async function check(): Promise<void> {
   const bytes: Buffer = await workbook.toBytes();
   const writeReport: WriteReport = await workbook.save("typing-check.xlsx");
   writeReport.outputSha256.toUpperCase();
+  writeReport.diagnostics[0]?.location?.source.toUpperCase();
+  const truncated: boolean = writeReport.diagnosticsTruncated;
   const limits: CalculationLimitOptions = { maxArrayCells: 2_000_000 };
   await workbook.calculate({ calculationLimits: limits });
   const readLimits: ReadLimitOptions = { maxEntryUncompressedBytes: 1 << 27 };
@@ -171,6 +174,10 @@ async function check(): Promise<void> {
   ]);
   const csv: Buffer = Workbook.fromCsv(new Uint8Array([49, 44, 50]), { delimiter: "," }).toCsv("Sheet1");
   csv.byteLength.toFixed(0);
+  const diagnostics: DiagnosticPage = reopened.diagnostics({ limit: 10 });
+  if (diagnostics.entries[0]?.severity === "warning") {
+    diagnostics.entries[0].code.toUpperCase();
+  }
   const links: HyperlinkPage = reopened.hyperlinks("Sheet1");
   links.entries[0]?.target?.toUpperCase();
   const notes: CommentPage = reopened.comments("Sheet1", { offset: 0 });

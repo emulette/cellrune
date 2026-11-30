@@ -10,6 +10,7 @@ mod change_dto;
 mod convert;
 mod csv;
 mod dependencies;
+mod diagnostic;
 mod dto;
 mod error;
 mod error_code;
@@ -34,6 +35,10 @@ pub use cellrune::{CancellationToken, ImportedSheet};
 pub use csv::{CsvReadOptionsDto, CsvWriteRequestDto};
 pub use dependencies::{
     CellDependencyRequestDto, DependentDto, DependentPageDto, PrecedentDto, PrecedentPageDto,
+};
+pub use diagnostic::{
+    DiagnosticDto, DiagnosticLocationDto, DiagnosticPageDto, MAX_WRITE_REPORT_DIAGNOSTICS,
+    WorkbookPageRequestDto,
 };
 pub use dto::{
     ArithmeticSemanticsDto, CalculationDeltaCellDto, CalculationDeltaDto, CalculationDeltaPageDto,

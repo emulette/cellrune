@@ -83,6 +83,21 @@ pub(crate) struct SheetPageArgs {
     pub(crate) limit: u32,
 }
 
+/// Input for one bounded page of a workbook-wide list.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct WorkbookPageArgs {
+    /// Opaque resident workbook session identifier.
+    pub(crate) session_id: String,
+    /// Zero-based entry offset; omitted or zero starts at the first entry.
+    #[serde(default)]
+    pub(crate) offset: u64,
+    /// Page size; omitted or zero selects the server default, with a hard maximum of 10,000.
+    #[serde(default)]
+    #[schemars(range(max = 10_000))]
+    pub(crate) limit: u32,
+}
+
 /// Input for one bounded page of a cell's precedents or dependents.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
