@@ -1,10 +1,10 @@
 //! Formula evaluation: calculating one formula at a cell without writing it.
 
-use cellrune::{FormulaEvaluation, FormulaEvaluationError};
+use cellrune::{FormulaEvaluation, FormulaEvaluationError, WorkbookSnapshot};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::convert::{range_text, result_to_dto, value_to_dto};
+use crate::convert::{cell_reference, range_text, result_to_dto, value_to_dto};
 use crate::{CalculationResultDto, CellValueDto, INTEROP_SCHEMA_VERSION, InteropError};
 
 /// A formula to calculate as if entered in one cell, without writing it.
@@ -44,13 +44,13 @@ pub struct FormulaSpillDto {
 }
 
 pub(crate) fn formula_evaluation_dto(
-    semantic_revision: u64,
+    workbook: &WorkbookSnapshot,
     evaluation: &FormulaEvaluation,
 ) -> FormulaEvaluationDto {
     FormulaEvaluationDto {
         schema_version: INTEROP_SCHEMA_VERSION,
-        semantic_revision,
-        result: result_to_dto(evaluation.result()),
+        semantic_revision: workbook.semantic_revision(),
+        result: result_to_dto(evaluation.result(), &|cell| cell_reference(workbook, cell)),
         spill: evaluation.spill().map(|(range, values)| FormulaSpillDto {
             range: range_text(range.start(), range.end()),
             rows: values

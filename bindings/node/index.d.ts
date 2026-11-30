@@ -93,6 +93,13 @@ export type CalculationResult =
       readonly detail: string | null;
       /** Calculation limit a `calculation.resource_limit_exceeded` issue exceeded. */
       readonly limit?: string;
+      /**
+       * For `calculation.blocked_by_upstream`, the cell the formula depends on that could not be
+       * calculated: the first such direct precedent in sheet-ID, row, and column order.
+       */
+      readonly cause?: CellReference;
+      /** For `calculation.circular_reference`, the first 64 formulas of the cycle in cell order. */
+      readonly cycleCells?: readonly CellReference[];
     };
 
 export interface NumberFormat {
@@ -1388,6 +1395,10 @@ export interface CalculationIssue {
   readonly detail: string | null;
   /** Calculation limit a `calculation.resource_limit_exceeded` issue exceeded. */
   readonly limit?: string;
+  /** For `calculation.blocked_by_upstream`, the first direct precedent that could not calculate. */
+  readonly cause?: CellReference;
+  /** For `calculation.circular_reference`, the first 64 formulas of the cycle in cell order. */
+  readonly cycleCells?: readonly CellReference[];
 }
 
 export type TransactionDetailItem =

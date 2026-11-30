@@ -420,7 +420,11 @@ fn capability_usage_catalog_and_incomplete_write_contracts_are_explicit() {
             .iter()
             .find(|entry| entry.name == name)
             .expect("cataloged");
-        (entry.min_arguments, entry.max_arguments, entry.argument_step)
+        (
+            entry.min_arguments,
+            entry.max_arguments,
+            entry.argument_step,
+        )
     };
     assert_eq!(arity("SUM"), (Some(1), Some(255), Some(1)));
     assert_eq!(arity("IFS"), (Some(2), Some(254), Some(2)));

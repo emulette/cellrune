@@ -3,7 +3,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::{CellValueDto, WritableCellValueDto};
+use crate::{CellReferenceDto, CellValueDto, WritableCellValueDto};
 
 const fn is_false(value: &bool) -> bool {
     !*value
@@ -64,6 +64,15 @@ pub enum UnavailableValueDto {
         /// every other issue.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         limit: Option<String>,
+        /// For `calculation.blocked_by_upstream`, the cell the formula depends on that could not
+        /// be calculated: the first such direct precedent in sheet-ID, row, and column order.
+        /// Omitted for every other issue.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cause: Option<CellReferenceDto>,
+        /// For `calculation.circular_reference`, the first 64 formulas of the cycle, itself
+        /// included, in sheet-ID, row, and column order. Omitted for every other issue.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        cycle_cells: Vec<CellReferenceDto>,
     },
 }
 

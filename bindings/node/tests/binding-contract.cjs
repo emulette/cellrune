@@ -191,6 +191,28 @@ async function assertFormulaEvaluation() {
   );
 }
 
+async function assertIssueCells() {
+  const workbook = Workbook.create();
+  workbook.setFormula("Sheet1", "A1", "=B1");
+  workbook.setFormula("Sheet1", "B1", "=A1");
+  workbook.setFormula("Sheet1", "D1", "=MYSTERY()");
+  workbook.setFormula("Sheet1", "E1", "=D1*2");
+  await workbook.calculate();
+  const cells = workbook.readRange("Sheet1", "A1", "E1").cells;
+  assert.equal(cells[0].calculated.code, "calculation.circular_reference");
+  assert.deepEqual(cells[0].calculated.cycleCells, [
+    { sheetId: 1, sheetName: "Sheet1", address: "A1" },
+    { sheetId: 1, sheetName: "Sheet1", address: "B1" },
+  ]);
+  assert.equal("cause" in cells[0].calculated, false);
+  assert.equal(cells[4].calculated.code, "calculation.blocked_by_upstream");
+  assert.deepEqual(cells[4].calculated.cause, {
+    sheetId: 1,
+    sheetName: "Sheet1",
+    address: "D1",
+  });
+}
+
 async function assertEditsSave() {
   const source = Workbook.create();
   source.setNumber("Sheet1", "A1", 2);
@@ -1386,6 +1408,7 @@ async function main() {
   await assertDiagnostics();
   assertFormulaCheck();
   await assertFormulaEvaluation();
+  await assertIssueCells();
   await assertCapabilityScan();
   await assertLimits();
   await assertWriteLimits();

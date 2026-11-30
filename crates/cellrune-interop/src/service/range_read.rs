@@ -62,7 +62,7 @@ impl WorkbookSession {
                 start.row().get() + (index / width) as u32,
                 start.column().get() + (index % width) as u32,
             )?;
-            let value = range_value(sheet, calculation, address);
+            let value = range_value(workbook, sheet, calculation, address);
             let empty = value.is_none();
             positions.push(Position {
                 address,

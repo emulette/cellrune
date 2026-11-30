@@ -507,7 +507,7 @@ pub(crate) fn cell_dto(
     let calculated = calculation.and_then(|calculation| {
         calculation
             .materialized_cell(id)
-            .map(|cell| result_to_dto(cell.result()))
+            .map(|cell| result_to_dto(cell.result(), &|id| cell_reference(workbook, id)))
     });
     let number_format =
         cell.map_or_else(NumberFormat::default, |cell| cell.number_format().clone());
@@ -639,7 +639,7 @@ pub(crate) fn calculation_delta(
                     origin: origin.to_owned(),
                     anchor,
                     range,
-                    result: result_to_dto(change.result()),
+                    result: result_to_dto(change.result(), reference),
                 }
             })
             .collect(),
@@ -849,6 +849,7 @@ fn transaction_detail_item(
     candidate: &WorkbookSnapshot,
     item: TransactionDetailItem,
 ) -> TransactionDetailItemDto {
+    let reference = |id| transaction_cell_reference(base, candidate, id);
     match item {
         TransactionDetailItem::Affected(affected) => TransactionDetailItemDto::Affected {
             cell: transaction_cell_reference(base, candidate, affected.cell()),
@@ -868,11 +869,15 @@ fn transaction_detail_item(
             previous_origin: change
                 .previous_origin()
                 .map(|origin| transaction_origin(base, candidate, origin)),
-            previous_result: change.previous_result().map(result_to_dto),
+            previous_result: change
+                .previous_result()
+                .map(|result| result_to_dto(result, &reference)),
             result_origin: change
                 .result_origin()
                 .map(|origin| transaction_origin(base, candidate, origin)),
-            result: change.result().map(result_to_dto),
+            result: change
+                .result()
+                .map(|result| result_to_dto(result, &reference)),
         },
         TransactionDetailItem::PreviewIssue(change) => TransactionDetailItemDto::PreviewIssue {
             cell: transaction_cell_reference(base, candidate, change.cell()),
@@ -883,15 +888,21 @@ fn transaction_detail_item(
                 _ => "changed",
             }
             .to_owned(),
-            previous: change.previous().map(issue_to_dto),
-            current: change.current().map(issue_to_dto),
+            previous: change
+                .previous()
+                .map(|issue| issue_to_dto(issue, &reference)),
+            current: change
+                .current()
+                .map(|issue| issue_to_dto(issue, &reference)),
         },
         TransactionDetailItem::InstallResult(change) => TransactionDetailItemDto::InstallResult {
             cell: transaction_cell_reference(base, candidate, change.cell()),
             origin: change
                 .origin()
                 .map(|origin| transaction_origin(base, candidate, origin)),
-            result: change.result().map(result_to_dto),
+            result: change
+                .result()
+                .map(|result| result_to_dto(result, &reference)),
         },
         _ => TransactionDetailItemDto::Unknown,
     }
@@ -939,12 +950,17 @@ fn transaction_origin(
     }
 }
 
-fn issue_to_dto(issue: &CalculationIssue) -> CalculationIssueDto {
+fn issue_to_dto(
+    issue: &CalculationIssue,
+    reference: &impl Fn(CalculationCellId) -> CellReferenceDto,
+) -> CalculationIssueDto {
     CalculationIssueDto {
         code: issue.code().as_str().to_owned(),
         message: issue.message().to_owned(),
         detail: issue.detail().map(str::to_owned),
         limit: issue.limit().map(|limit| limit.as_str().to_owned()),
+        cause: issue.cause().map(reference),
+        cycle_cells: issue.cycle_cells().iter().copied().map(reference).collect(),
     }
 }
 
@@ -1147,17 +1163,26 @@ pub(crate) fn value_to_dto(value: &CellValue) -> CellValueDto {
     }
 }
 
-pub(crate) fn result_to_dto(result: &CalculationCellResult) -> CalculationResultDto {
+/// Converts one result, naming the cells an issue points to through `reference`.
+pub(crate) fn result_to_dto(
+    result: &CalculationCellResult,
+    reference: &impl Fn(CalculationCellId) -> CellReferenceDto,
+) -> CalculationResultDto {
     match result {
         CalculationCellResult::Value(value) => CalculationResultDto::Value {
             value: value_to_dto(value),
         },
-        CalculationCellResult::Unavailable(issue) => CalculationResultDto::Unavailable {
-            code: issue.code().as_str().to_owned(),
-            message: issue.message().to_owned(),
-            detail: issue.detail().map(str::to_owned),
-            limit: issue.limit().map(|limit| limit.as_str().to_owned()),
-        },
+        CalculationCellResult::Unavailable(issue) => {
+            let issue = issue_to_dto(issue, reference);
+            CalculationResultDto::Unavailable {
+                code: issue.code,
+                message: issue.message,
+                detail: issue.detail,
+                limit: issue.limit,
+                cause: issue.cause,
+                cycle_cells: issue.cycle_cells,
+            }
+        }
     }
 }
 

@@ -173,6 +173,8 @@ class CalculatedValue(TypedDict):
 
 class UnavailableValueOptions(TypedDict, total=False):
     limit: str
+    cause: "CellReference"
+    cycle_cells: "list[CellReference]"
 
 
 class UnavailableValue(UnavailableValueOptions):
@@ -1464,6 +1466,8 @@ class MaterializedResultOrigin(TypedDict):
 
 class CalculationIssueOptions(TypedDict, total=False):
     limit: str
+    cause: "CellReference"
+    cycle_cells: "list[CellReference]"
 
 
 class CalculationIssue(CalculationIssueOptions):

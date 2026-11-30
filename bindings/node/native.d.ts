@@ -128,6 +128,8 @@ export interface NativeCalculationResult {
   message?: string
   detail?: string
   limit?: string
+  cause?: NativeCellReference
+  cycleCells?: Array<NativeCellReference>
 }
 
 export interface NativeCapabilityEntry {

@@ -48,10 +48,7 @@ impl WorkbookSession {
             TargetCalculationLimits::default(),
             cancellation,
         )?;
-        Ok(formula_evaluation_dto(
-            self.engine.workbook().semantic_revision(),
-            &evaluation,
-        ))
+        Ok(formula_evaluation_dto(self.engine.workbook(), &evaluation))
     }
 
     /// Prepares a partial request and supersedes the previous active calculation.
@@ -198,7 +195,9 @@ impl PreparedTargetRequest {
                 .cells()
                 .map(|(id, cell_result)| crate::TargetCalculationCellDto {
                     cell: crate::convert::cell_reference(completed.workbook(), id),
-                    result: crate::convert::result_to_dto(cell_result),
+                    result: crate::convert::result_to_dto(cell_result, &|cell| {
+                        crate::convert::cell_reference(completed.workbook(), cell)
+                    }),
                     saved_precedents: result
                         .saved_precedents(id)
                         .iter()

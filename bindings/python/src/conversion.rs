@@ -791,6 +791,8 @@ fn calculation_result<'py>(
             message,
             detail,
             limit,
+            cause,
+            cycle_cells,
         } => {
             result.set_item("kind", "unavailable")?;
             result.set_item("code", code)?;
@@ -798,6 +800,16 @@ fn calculation_result<'py>(
             result.set_item("detail", detail.as_deref())?;
             if let Some(limit) = limit {
                 result.set_item("limit", limit)?;
+            }
+            if let Some(cause) = cause {
+                result.set_item("cause", cell_reference(py, cause)?)?;
+            }
+            if !cycle_cells.is_empty() {
+                let cells = PyList::empty(py);
+                for cell in cycle_cells {
+                    cells.append(cell_reference(py, cell)?)?;
+                }
+                result.set_item("cycle_cells", cells)?;
             }
         }
     }
@@ -827,6 +839,8 @@ fn range_value<'py>(py: Python<'py>, value: &RangeValueDto) -> PyResult<Bound<'p
             message,
             detail,
             limit,
+            cause,
+            cycle_cells,
         }) => {
             let unavailable = PyDict::new(py);
             unavailable.set_item("kind", "unavailable")?;
@@ -835,6 +849,16 @@ fn range_value<'py>(py: Python<'py>, value: &RangeValueDto) -> PyResult<Bound<'p
             unavailable.set_item("detail", detail.as_deref())?;
             if let Some(limit) = limit {
                 unavailable.set_item("limit", limit)?;
+            }
+            if let Some(cause) = cause {
+                unavailable.set_item("cause", cell_reference(py, cause)?)?;
+            }
+            if !cycle_cells.is_empty() {
+                let cells = PyList::empty(py);
+                for cell in cycle_cells {
+                    cells.append(cell_reference(py, cell)?)?;
+                }
+                unavailable.set_item("cycle_cells", cells)?;
             }
             Ok(unavailable)
         }

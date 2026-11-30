@@ -194,12 +194,17 @@ impl CalculationIssueCode {
     }
 }
 
+/// Most cells of a cycle a [`CalculationIssueCode::CircularReference`] issue lists.
+pub const MAX_ISSUE_CYCLE_CELLS: usize = 64;
+
 /// A structured formula calculation issue with optional source-specific detail.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CalculationIssue {
     code: CalculationIssueCode,
     detail: Option<Box<str>>,
     limit: Option<CalculationLimitKind>,
+    cause: Option<CalculationCellId>,
+    cycle: Box<[CalculationCellId]>,
 }
 
 impl CalculationIssue {
@@ -208,14 +213,34 @@ impl CalculationIssue {
             code,
             detail: detail.map(String::into_boxed_str),
             limit: None,
+            cause: None,
+            cycle: Box::default(),
         }
     }
 
     pub(crate) fn resource_limit(limit: CalculationLimitKind) -> Self {
         Self {
-            code: CalculationIssueCode::ResourceLimitExceeded,
-            detail: Some(limit.as_str().into()),
             limit: Some(limit),
+            ..Self::new(
+                CalculationIssueCode::ResourceLimitExceeded,
+                Some(limit.as_str().into()),
+            )
+        }
+    }
+
+    /// A formula that depends on `cause`, a cell that could not be calculated.
+    pub(crate) fn blocked_by(cause: Option<CalculationCellId>) -> Self {
+        Self {
+            cause,
+            ..Self::new(CalculationIssueCode::BlockedByUpstream, None)
+        }
+    }
+
+    /// A formula on a cycle with the cells `cycle` lists.
+    pub(crate) fn circular(cycle: Arc<[CalculationCellId]>) -> Self {
+        Self {
+            cycle: cycle.iter().copied().collect(),
+            ..Self::new(CalculationIssueCode::CircularReference, None)
         }
     }
 
@@ -238,6 +263,21 @@ impl CalculationIssue {
     /// `None` for every other issue.
     pub const fn limit(&self) -> Option<CalculationLimitKind> {
         self.limit
+    }
+
+    /// Returns, for [`CalculationIssueCode::BlockedByUpstream`], the cell the formula depends on
+    /// that could not be calculated: among the formula's direct precedents that could not be, the
+    /// first in sheet-ID, row, and column order. That cell may itself be blocked, so following
+    /// the causes reaches the cell that failed. `None` for every other issue.
+    pub const fn cause(&self) -> Option<CalculationCellId> {
+        self.cause
+    }
+
+    /// Returns, for [`CalculationIssueCode::CircularReference`], the formulas of the cycle the
+    /// formula is on, itself included, in sheet-ID, row, and column order: the first
+    /// [`MAX_ISSUE_CYCLE_CELLS`] of them. Empty for every other issue.
+    pub fn cycle_cells(&self) -> &[CalculationCellId] {
+        &self.cycle
     }
 }
 

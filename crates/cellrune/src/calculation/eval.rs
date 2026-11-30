@@ -1497,20 +1497,112 @@ impl<'workbook> Engine<'workbook> {
         Ok(cells)
     }
 
-    pub(super) fn has_unavailable_dependency(
+    /// Returns the cell a blocked formula reports as its cause: of the dependencies of `cell`
+    /// that could not be calculated (directly unavailable, on or downstream of a cycle, or holding
+    /// an engine issue), the first in public cell order, so that every evaluation mode reports the
+    /// same one. `None` when every dependency calculated.
+    pub(super) fn blocking_cause(
         &self,
         cell: CellId,
         direct_unavailable: &BTreeSet<CellId>,
-    ) -> bool {
+    ) -> Option<CalculationCellId> {
+        let mut first = None::<CalculationCellId>;
         self.dependencies.any_dependency(cell, |dependency| {
-            direct_unavailable.contains(&dependency)
+            let unavailable = direct_unavailable.contains(&dependency)
                 || self.cycle_cells.contains(&dependency)
                 || self.blocked_cells.contains(&dependency)
                 || matches!(
                     self.cell_value(dependency),
                     Value::Error(kind) if kind.is_engine_issue()
-                )
-        })
+                );
+            if unavailable
+                && let Some(public) = internal_to_public(self.workbook, dependency)
+                && first.is_none_or(|current| public < current)
+            {
+                first = Some(public);
+            }
+            false
+        });
+        first
+    }
+
+    /// Returns each cycle formula's cycle: the strongly connected component of the dependencies
+    /// among the cycle formulas that holds it, as the first [`crate::MAX_ISSUE_CYCLE_CELLS`] of
+    /// its cells in public cell order.
+    pub(super) fn cycle_groups(&self) -> BTreeMap<CellId, Arc<[CalculationCellId]>> {
+        let members = self.cycle_cells.iter().copied().collect::<Vec<_>>();
+        let index = members
+            .iter()
+            .enumerate()
+            .map(|(position, cell)| (*cell, position))
+            .collect::<BTreeMap<_, _>>();
+        let mut forward = vec![Vec::new(); members.len()];
+        let mut backward = vec![Vec::new(); members.len()];
+        for (position, cell) in members.iter().enumerate() {
+            let mut seen = BTreeSet::new();
+            self.dependencies.any_dependency(*cell, |dependency| {
+                if let Some(target) = index.get(&dependency)
+                    && seen.insert(*target)
+                {
+                    forward[position].push(*target);
+                    backward[*target].push(position);
+                }
+                false
+            });
+        }
+        // Kosaraju: finish order over the dependencies, then components over the dependents.
+        let mut visited = vec![false; members.len()];
+        let mut finished = Vec::with_capacity(members.len());
+        for start in 0..members.len() {
+            if visited[start] {
+                continue;
+            }
+            let mut pending = vec![(start, false)];
+            while let Some((node, expanded)) = pending.pop() {
+                if expanded {
+                    finished.push(node);
+                    continue;
+                }
+                if std::mem::replace(&mut visited[node], true) {
+                    continue;
+                }
+                pending.push((node, true));
+                pending.extend(
+                    forward[node]
+                        .iter()
+                        .filter(|next| !visited[**next])
+                        .map(|next| (*next, false)),
+                );
+            }
+        }
+        let mut assigned = vec![false; members.len()];
+        let mut groups = BTreeMap::new();
+        for start in finished.into_iter().rev() {
+            if std::mem::replace(&mut assigned[start], true) {
+                continue;
+            }
+            let mut component = vec![start];
+            let mut pending = vec![start];
+            while let Some(node) = pending.pop() {
+                for previous in &backward[node] {
+                    if !std::mem::replace(&mut assigned[*previous], true) {
+                        component.push(*previous);
+                        pending.push(*previous);
+                    }
+                }
+            }
+            let mut cells = component
+                .iter()
+                .filter_map(|node| internal_to_public(self.workbook, members[*node]))
+                .collect::<Vec<_>>();
+            cells.sort_unstable();
+            cells.truncate(crate::MAX_ISSUE_CYCLE_CELLS);
+            let cells = Arc::<[CalculationCellId]>::from(cells);
+            for node in component {
+                groups.insert(members[node], Arc::clone(&cells));
+            }
+        }
+        groups
     }
 
     pub fn today_serial(&self) -> Option<f64> {

@@ -24,6 +24,8 @@ pub struct NativeCalculationResult {
     pub message: Option<String>,
     pub detail: Option<String>,
     pub limit: Option<String>,
+    pub cause: Option<NativeCellReference>,
+    pub cycle_cells: Option<Vec<NativeCellReference>>,
 }
 
 #[napi(object)]
@@ -458,11 +460,15 @@ fn range_value(value: RangeValueDto) -> NativeCalculationResult {
             message,
             detail,
             limit,
+            cause,
+            cycle_cells,
         }) => CalculationResultDto::Unavailable {
             code,
             message,
             detail,
             limit,
+            cause,
+            cycle_cells,
         },
     })
 }
@@ -596,12 +602,16 @@ fn calculation_result(value: CalculationResultDto) -> NativeCalculationResult {
             message: None,
             detail: None,
             limit: None,
+            cause: None,
+            cycle_cells: None,
         },
         CalculationResultDto::Unavailable {
             code,
             message,
             detail,
             limit,
+            cause,
+            cycle_cells,
         } => NativeCalculationResult {
             kind: "unavailable".to_owned(),
             value: None,
@@ -609,6 +619,9 @@ fn calculation_result(value: CalculationResultDto) -> NativeCalculationResult {
             message: Some(message),
             detail,
             limit,
+            cause: cause.map(cell_reference),
+            cycle_cells: (!cycle_cells.is_empty())
+                .then(|| cycle_cells.into_iter().map(cell_reference).collect()),
         },
     }
 }

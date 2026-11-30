@@ -84,6 +84,17 @@ function withLimit(result, limit) {
   return result;
 }
 
+/** Adds the cause and cycle cells an unavailable result names, read by `reference`. */
+function withIssueCells(result, cause, cycleCells, reference) {
+  if (cause != null) {
+    result.cause = reference(cause);
+  }
+  if (cycleCells != null && cycleCells.length > 0) {
+    result.cycleCells = cycleCells.map(reference);
+  }
+  return result;
+}
+
 function normalizeResult(result) {
   if (result === null || result === undefined) {
     return null;
@@ -97,14 +108,19 @@ function normalizeResult(result) {
     typeof result.code === "string" &&
     typeof result.message === "string"
   ) {
-    return withLimit(
-      {
-        kind: "unavailable",
-        code: result.code,
-        message: result.message,
-        detail: result.detail ?? null,
-      },
-      result.limit,
+    return withIssueCells(
+      withLimit(
+        {
+          kind: "unavailable",
+          code: result.code,
+          message: result.message,
+          detail: result.detail ?? null,
+        },
+        result.limit,
+      ),
+      result.cause,
+      result.cycleCells,
+      normalizeCellReference,
     );
   }
   throw protocolError("native calculation result is malformed");
@@ -796,8 +812,8 @@ function normalizeTransactionDetail(item) {
         kind: item.kind,
         cell,
         changeKind: item.change_kind,
-        previous: item.previous ?? null,
-        current: item.current ?? null,
+        previous: normalizeTransactionIssue(item.previous),
+        current: normalizeTransactionIssue(item.current),
       };
     case "install_result":
       return {
@@ -841,17 +857,37 @@ function normalizeTransactionResult(result) {
     return { kind: "value", value: result.value };
   }
   if (result.kind === "unavailable") {
-    return withLimit(
-      {
-        kind: "unavailable",
-        code: result.code,
-        message: result.message,
-        detail: result.detail ?? null,
-      },
-      result.limit,
+    return withIssueCells(
+      withLimit(
+        {
+          kind: "unavailable",
+          code: result.code,
+          message: result.message,
+          detail: result.detail ?? null,
+        },
+        result.limit,
+      ),
+      result.cause,
+      result.cycle_cells,
+      normalizeTransactionCellReference,
     );
   }
   throw protocolError(PROTOCOL_DETAIL.TRANSACTION_RESULT_MALFORMED);
+}
+
+function normalizeTransactionIssue(issue) {
+  if (issue == null) {
+    return null;
+  }
+  return withIssueCells(
+    withLimit(
+      { code: issue.code, message: issue.message, detail: issue.detail ?? null },
+      issue.limit,
+    ),
+    issue.cause,
+    issue.cycle_cells,
+    normalizeTransactionCellReference,
+  );
 }
 
 function normalizeTransactionReceipt(value) {

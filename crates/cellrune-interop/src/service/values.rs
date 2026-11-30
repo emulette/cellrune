@@ -1,11 +1,12 @@
 //! Whole-rectangle value reads and writes.
 
 use cellrune::{
-    CalculationCellId, CalculationSnapshot, CellAddress, CellContent, CellRange, SavedResult, Sheet,
+    CalculationCellId, CalculationSnapshot, CellAddress, CellContent, CellRange, SavedResult,
+    Sheet, WorkbookSnapshot,
 };
 
 use super::WorkbookSession;
-use crate::convert::{result_to_dto, value_to_dto};
+use crate::convert::{cell_reference, result_to_dto, value_to_dto};
 use crate::error::DETAIL_RANGE_WRITE_NOT_RECTANGULAR;
 use crate::{
     CalculationResultDto, CellValueDto, EditBatchDto, EditReceiptDto, INTEROP_SCHEMA_VERSION,
@@ -48,7 +49,7 @@ impl WorkbookSession {
             for column in range.start().column().get()..=range.end().column().get() {
                 let address = CellAddress::from_indices(row, column)?;
                 values.push(
-                    range_value(sheet, calculation, address)
+                    range_value(workbook, sheet, calculation, address)
                         .unwrap_or(RangeValueDto::Value(CellValueDto::Blank)),
                 );
             }
@@ -112,6 +113,7 @@ fn offset_index(start: u32, offset: usize) -> u32 {
 /// Returns the value a range read reports for a cell, or `None` for an empty cell: one holding no
 /// value or formula and no calculated result.
 pub(super) fn range_value(
+    workbook: &WorkbookSnapshot,
     sheet: &Sheet,
     calculation: Option<&CalculationSnapshot>,
     address: CellAddress,
@@ -119,7 +121,7 @@ pub(super) fn range_value(
     let calculated = calculation.and_then(|calculation| {
         calculation
             .materialized_cell(CalculationCellId::new(sheet.id(), address))
-            .map(|cell| result_to_dto(cell.result()))
+            .map(|cell| result_to_dto(cell.result(), &|id| cell_reference(workbook, id)))
     });
     match calculated {
         Some(CalculationResultDto::Value { value }) => Some(RangeValueDto::Value(value)),
@@ -128,12 +130,16 @@ pub(super) fn range_value(
             message,
             detail,
             limit,
+            cause,
+            cycle_cells,
         }) => Some(RangeValueDto::Unavailable(
             UnavailableValueDto::Unavailable {
                 code,
                 message,
                 detail,
                 limit,
+                cause,
+                cycle_cells,
             },
         )),
         None => sheet

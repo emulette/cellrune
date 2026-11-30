@@ -503,6 +503,30 @@ def assert_formula_evaluation() -> None:
         raise AssertionError("a formula without = was accepted")
 
 
+def assert_issue_cells() -> None:
+    workbook = Workbook.create()
+    workbook.set_formula("Sheet1", "A1", "=B1")
+    workbook.set_formula("Sheet1", "B1", "=A1")
+    workbook.set_formula("Sheet1", "D1", "=MYSTERY()")
+    workbook.set_formula("Sheet1", "E1", "=D1*2")
+    workbook.calculate()
+    cells = workbook.read_range("Sheet1", "A1", "E1")["cells"]
+    a1 = cells[0]["calculated"]
+    assert a1 is not None and a1["kind"] == "unavailable"
+    assert a1["code"] == "calculation.circular_reference"
+    assert a1.get("cycle_cells") == [
+        {"sheet_id": 1, "sheet_name": "Sheet1", "address": "A1"},
+        {"sheet_id": 1, "sheet_name": "Sheet1", "address": "B1"},
+    ]
+    assert "cause" not in a1
+    e1 = cells[4]["calculated"]
+    assert e1 is not None and e1["kind"] == "unavailable"
+    assert e1["code"] == "calculation.blocked_by_upstream"
+    assert e1.get("cause") == {"sheet_id": 1, "sheet_name": "Sheet1", "address": "D1"}
+    [[value]] = workbook.read_values("Sheet1", "E1", "E1")
+    assert value.get("cause") == {"sheet_id": 1, "sheet_name": "Sheet1", "address": "D1"}
+
+
 def assert_edits_save() -> None:
     source = Workbook.create()
     source.set_number("Sheet1", "A1", 2.0)
@@ -1349,6 +1373,7 @@ def main() -> None:
     assert_diagnostics()
     assert_formula_check()
     assert_formula_evaluation()
+    assert_issue_cells()
     assert_capability_scan()
     assert_limits()
     assert_edits_save()

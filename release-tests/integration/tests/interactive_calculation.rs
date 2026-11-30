@@ -5360,3 +5360,98 @@ fn defined_name(name: &str, formula_text: &str) -> DefinedName {
     )
     .expect("valid test defined name")
 }
+
+#[test]
+fn blocked_and_circular_issues_name_their_cause_and_cycle_in_every_mode() {
+    let sheet_id = SheetId::new(1).expect("constant sheet ID");
+    let mut session = WorkbookCalculationSession::create();
+    session
+        .apply_changes(
+            0,
+            EditBatch::new([
+                WorkbookChange::set_cell_formula(sheet_id, address("A1"), formula("B1")),
+                WorkbookChange::set_cell_formula(sheet_id, address("B1"), formula("1")),
+                WorkbookChange::set_cell_formula(sheet_id, address("C1"), formula("A1+1")),
+                WorkbookChange::set_cell_formula(sheet_id, address("D1"), formula("MYSTERY()")),
+                WorkbookChange::set_cell_formula(sheet_id, address("E1"), formula("D1*2")),
+                WorkbookChange::set_cell_formula(sheet_id, address("F1"), formula("E1+D1")),
+                WorkbookChange::set_cell_formula(sheet_id, address("G1"), formula("SUM(H1:H10)")),
+                WorkbookChange::set_cell_formula(sheet_id, address("H2"), formula("MYSTERY()")),
+                WorkbookChange::set_cell_formula(sheet_id, address("H5"), formula("5")),
+            ]),
+        )
+        .expect("workbook");
+    session
+        .recalculate(
+            RecalculationMode::Auto,
+            CalculationOptions::default(),
+            CancellationToken::new(),
+        )
+        .expect("initial calculation");
+
+    // Editing the formulas of B1 and H5 closes the cycle and fails a second cell in G1's range
+    // without changing which cells hold formulas, so the recalculation is incremental.
+    session
+        .apply_changes(
+            session.workbook().semantic_revision(),
+            EditBatch::new([
+                WorkbookChange::set_cell_formula(sheet_id, address("B1"), formula("A1")),
+                WorkbookChange::set_cell_formula(sheet_id, address("H5"), formula("MYSTERY()")),
+            ]),
+        )
+        .expect("edits");
+    let delta = session
+        .recalculate(
+            RecalculationMode::Auto,
+            CalculationOptions::default(),
+            CancellationToken::new(),
+        )
+        .expect("incremental calculation");
+    assert_eq!(delta.mode(), CalculationExecutionMode::Incremental);
+
+    let incremental = session.calculation().expect("calculation installed");
+    let full = calculate_workbook(session.workbook(), CalculationOptions::default());
+    let cell = |text: &str| CalculationCellId::new(sheet_id, address(text));
+    let issue = |snapshot: &cellrune::CalculationSnapshot, text: &str| {
+        match snapshot
+            .materialized_cell(cell(text))
+            .expect("formula result")
+            .result()
+        {
+            CalculationCellResult::Unavailable(issue) => issue.clone(),
+            CalculationCellResult::Value(value) => panic!("{text} calculated {value:?}"),
+        }
+    };
+    for text in ["A1", "B1", "C1", "E1", "F1", "G1"] {
+        assert_eq!(issue(incremental, text), issue(&full, text), "{text}");
+    }
+    let a1 = issue(&full, "A1");
+    assert_eq!(a1.code(), CalculationIssueCode::CircularReference);
+    assert_eq!(a1.cycle_cells(), [cell("A1"), cell("B1")]);
+    assert_eq!(a1.cause(), None);
+    assert_eq!(issue(&full, "B1").cycle_cells(), [cell("A1"), cell("B1")]);
+    let c1 = issue(&full, "C1");
+    assert_eq!(c1.code(), CalculationIssueCode::BlockedByUpstream);
+    assert_eq!(c1.cause(), Some(cell("A1")));
+    assert!(c1.cycle_cells().is_empty());
+    assert_eq!(issue(&full, "E1").cause(), Some(cell("D1")));
+    assert_eq!(issue(&full, "F1").cause(), Some(cell("D1")));
+    assert_eq!(issue(&full, "G1").cause(), Some(cell("H2")));
+
+    let targeted = calculate_targets(
+        session.workbook(),
+        &[CalculationTarget::cell(cell("C1")), CalculationTarget::cell(cell("A1"))],
+        CalculationOptions::default(),
+        TargetCalculationLimits::default(),
+        CancellationToken::new(),
+    )
+    .expect("targeted calculation");
+    assert_eq!(
+        targeted.cell(cell("C1")),
+        Some(&CalculationCellResult::Unavailable(c1))
+    );
+    assert_eq!(
+        targeted.cell(cell("A1")),
+        Some(&CalculationCellResult::Unavailable(a1))
+    );
+}
