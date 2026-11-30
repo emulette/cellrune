@@ -1,7 +1,8 @@
 use std::collections::BTreeMap;
 
 use quick_xml::events::{BytesStart, Event};
-use quick_xml::{Reader, XmlVersion};
+use quick_xml::name::ResolveResult;
+use quick_xml::{NsReader, XmlVersion};
 
 use super::super::error::detail;
 use super::super::{ReadLimits, XlsxErrorCode, XlsxReadError};
@@ -61,7 +62,7 @@ pub(in crate::xlsx) fn parse_content_types(
     source: &PartPath,
     limits: ReadLimits,
 ) -> Result<ContentTypes, XlsxReadError> {
-    let mut reader = Reader::from_reader(bytes);
+    let mut reader = NsReader::from_reader(bytes);
     configure(&mut reader);
     let mut buffer = Vec::new();
     let mut depth = 0_u64;
@@ -79,10 +80,10 @@ pub(in crate::xlsx) fn parse_content_types(
                 let attributes = read_attributes(&element, limits, source)?;
                 if depth == 1 {
                     require_root(
+                        &reader,
                         &element,
                         ELEMENT_TYPES,
                         CONTENT_TYPES_NAMESPACE,
-                        &attributes,
                         source,
                     )?;
                     saw_root = true;
@@ -101,10 +102,10 @@ pub(in crate::xlsx) fn parse_content_types(
                 let attributes = read_attributes(&element, limits, source)?;
                 if element_depth == 1 {
                     require_root(
+                        &reader,
                         &element,
                         ELEMENT_TYPES,
                         CONTENT_TYPES_NAMESPACE,
-                        &attributes,
                         source,
                     )?;
                     saw_root = true;
@@ -148,7 +149,7 @@ pub(in crate::xlsx) fn parse_relationships(
     source_part: Option<&PartPath>,
     limits: ReadLimits,
 ) -> Result<Vec<Relationship>, XlsxReadError> {
-    let mut reader = Reader::from_reader(bytes);
+    let mut reader = NsReader::from_reader(bytes);
     configure(&mut reader);
     let mut buffer = Vec::new();
     let mut depth = 0_u64;
@@ -165,10 +166,10 @@ pub(in crate::xlsx) fn parse_relationships(
                 let attributes = read_attributes(&element, limits, relationship_part)?;
                 if depth == 1 {
                     require_root(
+                        &reader,
                         &element,
                         ELEMENT_RELATIONSHIPS,
                         RELATIONSHIPS_NAMESPACE,
-                        &attributes,
                         relationship_part,
                     )?;
                     saw_root = true;
@@ -186,10 +187,10 @@ pub(in crate::xlsx) fn parse_relationships(
                 let attributes = read_attributes(&element, limits, relationship_part)?;
                 if element_depth == 1 {
                     require_root(
+                        &reader,
                         &element,
                         ELEMENT_RELATIONSHIPS,
                         RELATIONSHIPS_NAMESPACE,
-                        &attributes,
                         relationship_part,
                     )?;
                     saw_root = true;
@@ -253,7 +254,7 @@ pub(in crate::xlsx) fn scan_internal_relationships(
     source_part: Option<&PartPath>,
     limits: ReadLimits,
 ) -> Result<Vec<InternalRelationship>, XlsxReadError> {
-    let mut reader = Reader::from_reader(bytes);
+    let mut reader = NsReader::from_reader(bytes);
     configure(&mut reader);
     let mut buffer = Vec::new();
     let mut depth = 0_u64;
@@ -318,7 +319,7 @@ pub(in crate::xlsx) fn scan_internal_relationships(
     Ok(relationships)
 }
 
-fn configure(reader: &mut Reader<&[u8]>) {
+fn configure(reader: &mut NsReader<&[u8]>) {
     let config = reader.config_mut();
     config.check_end_names = true;
     config.allow_unmatched_ends = false;
@@ -338,15 +339,18 @@ fn checked_depth(
     Ok(next)
 }
 
+/// Requires the root element `expected` in `expected_namespace`, which the root may bind to any
+/// prefix.
 fn require_root(
+    reader: &NsReader<&[u8]>,
     element: &BytesStart<'_>,
     expected: &str,
     expected_namespace: &str,
-    attributes: &BTreeMap<Box<str>, Box<str>>,
     source: &PartPath,
 ) -> Result<(), XlsxReadError> {
-    if element.local_name().as_ref() != expected
-        || attributes.get("xmlns").map(AsRef::as_ref) != Some(expected_namespace)
+    let (namespace, local_name) = reader.resolver().resolve_element(element.name());
+    if local_name.as_ref() != expected
+        || !matches!(namespace, ResolveResult::Bound(namespace) if namespace.as_ref() == expected_namespace)
     {
         return Err(xml_error(source, XlsxErrorCode::InvalidXml)
             .with_detail(detail::UNEXPECTED_ROOT_ELEMENT));

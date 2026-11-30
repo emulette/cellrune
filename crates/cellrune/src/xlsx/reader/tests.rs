@@ -955,6 +955,76 @@ fn archive_with_extra_entries(
     output.into_inner()
 }
 
+/// Spells every element of `xml` with `prefix` bound to the namespace its default declared.
+fn with_prefixed_elements(xml: &str, prefix: &str) -> String {
+    xml.replace("</", "\u{0}")
+        .replace("<?", "\u{1}")
+        .replace('<', &format!("<{prefix}:"))
+        .replace('\u{0}', &format!("</{prefix}:"))
+        .replace('\u{1}', "<?")
+        .replace(" xmlns=\"", &format!(" xmlns:{prefix}=\""))
+}
+
+#[test]
+fn package_parts_spelling_their_namespaces_with_prefixes_open_and_write() {
+    // Producers such as Python's ElementTree write `<ns0:Types xmlns:ns0="…">`; XML Namespaces
+    // 1.0 identifies an element by its namespace and local name, whatever its prefix.
+    let mut output = Cursor::new(Vec::new());
+    {
+        let mut writer = ZipWriter::new(&mut output);
+        let options = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+        let content_types = with_prefixed_elements(CONTENT_TYPES, "ns0");
+        let root_relationships = with_prefixed_elements(ROOT_RELATIONSHIPS, "ns1");
+        let workbook = with_prefixed_elements(WORKBOOK, "s");
+        let relationships = with_prefixed_elements(WORKBOOK_RELATIONSHIPS, "r");
+        for (name, contents) in [
+            ("[Content_Types].xml", content_types.as_str()),
+            ("_rels/.rels", root_relationships.as_str()),
+            ("xl/workbook.xml", workbook.as_str()),
+            ("xl/_rels/workbook.xml.rels", relationships.as_str()),
+            ("xl/styles.xml", STYLES),
+            ("xl/sharedStrings.xml", SHARED_STRINGS),
+            ("xl/worksheets/sheet1.xml", SHEET_ONE),
+            ("xl/worksheets/sheet2.xml", SHEET_TWO),
+        ] {
+            writer.start_file(name, options).expect("start entry");
+            writer.write_all(contents.as_bytes()).expect("write entry");
+        }
+        writer.finish().expect("finish archive");
+    }
+    let archive = output.into_inner();
+    let document =
+        open_xlsx_document_bytes(&archive, OpenOptions::default()).expect("prefixed package");
+    let names = |document: &crate::XlsxDocument| {
+        document
+            .workbook()
+            .sheets()
+            .iter()
+            .map(|sheet| sheet.name().as_str().to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(names(&document), ["Second", "First"]);
+
+    let mut draft = WorkbookDraft::from_document(&document);
+    draft
+        .add_sheet(crate::SheetName::new("Added").expect("sheet name"))
+        .expect("add sheet");
+    let edits = crate::write_xlsx_draft_edits_bytes(&draft, crate::WriteOptions::default())
+        .expect("minimal write");
+    let content_types = archive_text(edits.bytes(), "[Content_Types].xml");
+    assert!(
+        content_types.contains("<ns0:Override PartName=\"/xl/worksheets/"),
+        "{content_types}"
+    );
+    let relationships = archive_text(edits.bytes(), "xl/_rels/workbook.xml.rels");
+    assert!(
+        relationships.contains("<r:Relationship Id=\"rIdCellRuneSheet"),
+        "{relationships}"
+    );
+    let reopened = open_xlsx_document_bytes(edits.bytes(), OpenOptions::default()).expect("reopen");
+    assert_eq!(names(&reopened), ["Second", "First", "Added"]);
+}
+
 #[test]
 fn entries_and_relationships_the_reader_does_not_follow_do_not_fail_the_read() {
     let relationships = WORKBOOK_RELATIONSHIPS.replace(
