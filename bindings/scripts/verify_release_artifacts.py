@@ -119,6 +119,7 @@ ROOT_NPM_FILES = frozenset(
         "package/lib/changes.js",
         "package/lib/data_validations.js",
         "package/lib/dependencies.js",
+        "package/lib/diagnostics.js",
         "package/lib/errors.js",
         "package/lib/formats.js",
         "package/lib/normalization.js",

@@ -24,6 +24,7 @@ const ROOT_ARCHIVE_FILES = [
   "lib/changes.js",
   "lib/data_validations.js",
   "lib/dependencies.js",
+  "lib/diagnostics.js",
   "lib/errors.js",
   "lib/formats.js",
   "lib/normalization.js",
