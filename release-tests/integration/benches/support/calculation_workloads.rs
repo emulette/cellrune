@@ -3,8 +3,8 @@ use std::time::{Duration, Instant};
 
 use cellrune::{
     CalculationCellId, CalculationCellResult, CalculationOptions, CancellationToken, CellAddress,
-    CellValue, FormulaText, RecalculationMode, SheetId, WorkbookCalculationSession, WorkbookDraft,
-    calculate_workbook,
+    CellValue, EditBatch, FormulaText, RecalculationMode, SheetId, WorkbookCalculationSession,
+    WorkbookChange, WorkbookDraft, calculate_workbook,
 };
 
 /// Full calculations of one formula per data row, each reading the same column of `rows` keys.
@@ -94,6 +94,8 @@ const MODEL_FORMULAS: [&str; 8] = [
 fn run_model(rows: u32, iterations: u32) {
     let mut draft = WorkbookDraft::new();
     let sheet = SheetId::new(1).expect("default sheet");
+    // One edit per cell would copy the growing sheet each time; a batch per thousand rows does not.
+    let mut changes = Vec::new();
     for row in 1..=rows {
         let key = shuffled(row, rows);
         for (column, value) in [
@@ -104,9 +106,11 @@ fn run_model(rows: u32, iterations: u32) {
             ),
             (3, CellValue::Text(format!("item {key}"))),
         ] {
-            draft
-                .set_cell_value(sheet, address(row, column), value)
-                .expect("model input");
+            changes.push(WorkbookChange::set_cell_value(
+                sheet,
+                address(row, column),
+                value,
+            ));
         }
         for (column, template) in (4..).zip(MODEL_FORMULAS) {
             let previous = if row == 1 {
@@ -118,13 +122,16 @@ fn run_model(rows: u32, iterations: u32) {
                 .replace("{rows}", &rows.to_string())
                 .replace("{previous}", &previous)
                 .replace("{row}", &row.to_string());
+            changes.push(WorkbookChange::set_cell_formula(
+                sheet,
+                address(row, column),
+                FormulaText::from_xlsx(formula).expect("model formula"),
+            ));
+        }
+        if row % 1_000 == 0 || row == rows {
             draft
-                .set_cell_formula(
-                    sheet,
-                    address(row, column),
-                    FormulaText::from_xlsx(formula).expect("model formula"),
-                )
-                .expect("model formula cell");
+                .apply_changes(EditBatch::new(std::mem::take(&mut changes)))
+                .expect("model rows");
         }
     }
     let mut calculate_total = Duration::ZERO;
