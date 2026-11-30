@@ -802,6 +802,8 @@ impl Engine<'_> {
         }
         targets.sort_by(compare_targets);
         targets.dedup();
+        // Callers keep each formula's targets with its compiled state.
+        targets.shrink_to_fit();
         Ok(targets)
     }
 
@@ -1120,6 +1122,9 @@ impl Engine<'_> {
                     });
                 }
             }
+            // The graph keeps each formula's list for the session.
+            let mut nodes = nodes;
+            nodes.shrink_to_fit();
             graph.insert(*cell, nodes);
         }
         if !retain_graph {
