@@ -5536,6 +5536,13 @@ fn yearfrac_supports_excel_day_count_bases() {
         (1, 7, "YEARFRAC(DATE(2012,1,1),DATE(2012,7,30),5)"),
         (1, 8, "YEARFRAC(DATE(2019,7,1),DATE(2020,6,30),1)"),
         (1, 9, "YEARFRAC(DATE(2020,7,1),DATE(2021,6,30),1)"),
+        // The fraction the whole days between the dates make does not depend on their order.
+        (1, 10, "YEARFRAC(45000,44000,1)"),
+        (1, 11, "YEARFRAC(44000,45000,1)"),
+        (1, 12, "YEARFRAC(DATE(2012,7,30),DATE(2012,1,1))"),
+        (1, 13, "YEARFRAC(DATE(2012,7,30),DATE(2012,1,1),2)"),
+        (1, 14, "YEARFRAC(DATE(2012,7,30),DATE(2012,1,1),4)"),
+        (1, 15, "YEARFRAC(DATE(2021,6,30),DATE(2020,7,1),1)"),
     ]);
     assert!(scan_formula_capabilities(&workbook).is_supported());
 
@@ -5546,9 +5553,15 @@ fn yearfrac_supports_excel_day_count_bases() {
         (3, 211.0 / 360.0),
         (4, 211.0 / 365.0),
         (5, 209.0 / 360.0),
-        (6, -211.0 / 365.0),
+        (6, 211.0 / 365.0),
         (8, 365.0 / 366.0),
         (9, 364.0 / 365.0),
+        (10, 1000.0 / 365.25),
+        (11, 1000.0 / 365.25),
+        (12, 209.0 / 360.0),
+        (13, 211.0 / 360.0),
+        (14, 209.0 / 360.0),
+        (15, 364.0 / 365.0),
     ] {
         assert_number(&calculation, column, expected, 1e-12);
     }

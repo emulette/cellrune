@@ -75,7 +75,9 @@ fn yearfrac(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr]) -> Val
     }
 }
 
-/// The YEARFRAC fraction of a year between two whole date serials in day-count basis 0 through 4.
+/// The YEARFRAC fraction of a year between two whole date serials in day-count basis 0 through 4,
+/// which the whole days between them make whichever comes first, as LibreOffice's `GetYearFrac`
+/// swaps the dates.
 pub(super) fn year_fraction(
     start_serial: f64,
     end_serial: f64,
@@ -86,23 +88,22 @@ pub(super) fn year_fraction(
         return Err(ErrorKind::Num);
     }
 
-    let (low_serial, high_serial, sign) = if start_serial <= end_serial {
-        (start_serial, end_serial, 1.0)
+    let (low_serial, high_serial) = if start_serial <= end_serial {
+        (start_serial, end_serial)
     } else {
-        (end_serial, start_serial, -1.0)
+        (end_serial, start_serial)
     };
     let start = date_from_serial(low_serial, date_system).ok_or(ErrorKind::Num)?;
     let end = date_from_serial(high_serial, date_system).ok_or(ErrorKind::Num)?;
     let actual_days = high_serial - low_serial;
-    let fraction = match basis {
+    Ok(match basis {
         0 => days_360_us(start, end) / 360.0,
         1 => actual_days / actual_actual_year_length(start, end),
         2 => actual_days / 360.0,
         3 => actual_days / 365.0,
         4 => days_360_european(start, end) / 360.0,
         _ => unreachable!("basis was validated"),
-    };
-    Ok(fraction * sign)
+    })
 }
 
 fn actual_actual_year_length(start: Date, end: Date) -> f64 {
