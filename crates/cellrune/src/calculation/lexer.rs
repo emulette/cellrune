@@ -95,43 +95,40 @@ fn is_ident_continue(character: char) -> bool {
         || (!character.is_ascii() && !character.is_whitespace())
 }
 
-fn byte_at(offsets: &[usize], input_len: usize, character: usize) -> usize {
-    offsets.get(character).copied().unwrap_or(input_len)
+/// The character at byte `offset` of `input`, which is a character boundary or the end.
+fn char_at(input: &str, offset: usize) -> Option<char> {
+    input.get(offset..).and_then(|rest| rest.chars().next())
 }
 
-fn error(
-    offsets: &[usize],
-    input_len: usize,
-    start: usize,
-    end: usize,
-    code: ParseErrorCode,
-) -> LexError {
+/// The byte `offset` of `input` holds the ASCII `byte`. Structural characters are ASCII, and no
+/// byte of a longer UTF-8 character equals one, so a byte comparison finds them.
+fn byte_is(input: &str, offset: usize, byte: u8) -> bool {
+    input.as_bytes().get(offset) == Some(&byte)
+}
+
+fn error(start: usize, end: usize, code: ParseErrorCode) -> LexError {
     LexError {
-        span: SourceSpan::new(
-            byte_at(offsets, input_len, start),
-            byte_at(offsets, input_len, end),
-        ),
+        span: SourceSpan::new(start, end),
         code,
         limit: None,
     }
 }
 
-fn consume_balanced_brackets(
-    characters: &[char],
-    offsets: &[usize],
-    input_len: usize,
-    open: usize,
-) -> Result<usize, LexError> {
+fn consume_balanced_brackets(input: &str, open: usize) -> Result<usize, LexError> {
+    let bytes = input.as_bytes();
     let mut depth = 0_u32;
     let mut cursor = open;
-    while cursor < characters.len() {
-        match characters[cursor] {
-            '\'' if cursor + 1 < characters.len() => cursor += 2,
-            '[' => {
+    while cursor < bytes.len() {
+        match bytes[cursor] {
+            b'\'' if cursor + 1 < bytes.len() => {
+                cursor += 1;
+                cursor += char_at(input, cursor).map_or(1, char::len_utf8);
+            }
+            b'[' => {
                 depth += 1;
                 cursor += 1;
             }
-            ']' => {
+            b']' => {
                 depth = depth.saturating_sub(1);
                 cursor += 1;
                 if depth == 0 {
@@ -142,22 +139,31 @@ fn consume_balanced_brackets(
         }
     }
     Err(error(
-        offsets,
-        input_len,
         open,
-        characters.len(),
+        bytes.len(),
         ParseErrorCode::UnterminatedStructuredReference,
     ))
 }
 
-fn external_link_follows(characters: &[char], mut cursor: usize) -> bool {
-    match characters.get(cursor) {
+/// Skips the name characters from byte `cursor` and returns the offset after them.
+fn skip_ident_continue(input: &str, mut cursor: usize) -> usize {
+    while let Some(character) = char_at(input, cursor)
+        && is_ident_continue(character)
+    {
+        cursor += character.len_utf8();
+    }
+    cursor
+}
+
+fn external_link_follows(input: &str, mut cursor: usize) -> bool {
+    match char_at(input, cursor) {
         Some('!') => true,
         Some('\'') => {
+            let bytes = input.as_bytes();
             cursor += 1;
-            while cursor < characters.len() {
-                if characters[cursor] == '\'' {
-                    if characters.get(cursor + 1) == Some(&'\'') {
+            while cursor < bytes.len() {
+                if bytes[cursor] == b'\'' {
+                    if byte_is(input, cursor + 1, b'\'') {
                         cursor += 2;
                     } else {
                         cursor += 1;
@@ -167,26 +173,21 @@ fn external_link_follows(characters: &[char], mut cursor: usize) -> bool {
                     cursor += 1;
                 }
             }
-            characters.get(cursor) == Some(&'!')
+            byte_is(input, cursor, b'!')
         }
-        Some(&character) if is_ident_start(character) => {
-            while cursor < characters.len() && is_ident_continue(characters[cursor]) {
+        Some(character) if is_ident_start(character) => {
+            cursor = skip_ident_continue(input, cursor);
+            if byte_is(input, cursor, b':') {
                 cursor += 1;
-            }
-            if characters.get(cursor) == Some(&':') {
-                cursor += 1;
-                let Some(&first) = characters.get(cursor) else {
+                let Some(first) = char_at(input, cursor) else {
                     return false;
                 };
                 if !is_ident_start(first) {
                     return false;
                 }
-                cursor += 1;
-                while cursor < characters.len() && is_ident_continue(characters[cursor]) {
-                    cursor += 1;
-                }
+                cursor = skip_ident_continue(input, cursor + first.len_utf8());
             }
-            characters.get(cursor) == Some(&'!')
+            byte_is(input, cursor, b'!')
         }
         _ => false,
     }
@@ -295,9 +296,9 @@ fn may_start_reference(previous: &[SpannedToken], token: &Token) -> bool {
     }
 }
 
+/// Lexes `input` into tokens with byte spans, walking it by byte offset.
 pub(super) fn lex_spanned(input: &str, max_tokens: u64) -> Result<LexedFormula, LexError> {
-    let characters: Vec<char> = input.chars().collect();
-    let offsets: Vec<usize> = input.char_indices().map(|(offset, _)| offset).collect();
+    let bytes = input.as_bytes();
     let mut tokens = Vec::new();
     let mut trivia_spans = Vec::new();
     let mut index = 0_usize;
@@ -306,42 +307,36 @@ pub(super) fn lex_spanned(input: &str, max_tokens: u64) -> Result<LexedFormula, 
         ($token:expr, $start:expr, $end:expr $(,)?) => {
             tokens.push(SpannedToken {
                 token: $token,
-                span: SourceSpan::new(
-                    byte_at(&offsets, input.len(), $start),
-                    byte_at(&offsets, input.len(), $end),
-                ),
+                span: SourceSpan::new($start, $end),
             })
         };
     }
 
-    while index < characters.len() {
+    while let Some(current) = char_at(input, index) {
         let start = index;
-        match characters[index] {
+        match current {
             character if character.is_whitespace() => {
-                index += 1;
-                while index < characters.len() && characters[index].is_whitespace() {
-                    index += 1;
+                index += character.len_utf8();
+                while let Some(next) = char_at(input, index)
+                    && next.is_whitespace()
+                {
+                    index += next.len_utf8();
                 }
-                trivia_spans.push(SourceSpan::new(
-                    byte_at(&offsets, input.len(), start),
-                    byte_at(&offsets, input.len(), index),
-                ));
+                trivia_spans.push(SourceSpan::new(start, index));
             }
             '"' => {
                 let mut text = String::new();
                 index += 1;
                 loop {
-                    if index >= characters.len() {
+                    let Some(character) = char_at(input, index) else {
                         return Err(error(
-                            &offsets,
-                            input.len(),
                             start,
-                            characters.len(),
+                            bytes.len(),
                             ParseErrorCode::UnterminatedString,
                         ));
-                    }
-                    if characters[index] == '"' {
-                        if characters.get(index + 1) == Some(&'"') {
+                    };
+                    if character == '"' {
+                        if byte_is(input, index + 1, b'"') {
                             text.push('"');
                             index += 2;
                         } else {
@@ -349,8 +344,8 @@ pub(super) fn lex_spanned(input: &str, max_tokens: u64) -> Result<LexedFormula, 
                             break;
                         }
                     } else {
-                        text.push(characters[index]);
-                        index += 1;
+                        text.push(character);
+                        index += character.len_utf8();
                     }
                 }
                 push_token!(Token::Str(text), start, index);
@@ -359,17 +354,15 @@ pub(super) fn lex_spanned(input: &str, max_tokens: u64) -> Result<LexedFormula, 
                 let mut name = String::new();
                 index += 1;
                 loop {
-                    if index >= characters.len() {
+                    let Some(character) = char_at(input, index) else {
                         return Err(error(
-                            &offsets,
-                            input.len(),
                             start,
-                            characters.len(),
+                            bytes.len(),
                             ParseErrorCode::UnterminatedSheetName,
                         ));
-                    }
-                    if characters[index] == '\'' {
-                        if characters.get(index + 1) == Some(&'\'') {
+                    };
+                    if character == '\'' {
+                        if byte_is(input, index + 1, b'\'') {
                             name.push('\'');
                             index += 2;
                         } else {
@@ -377,8 +370,8 @@ pub(super) fn lex_spanned(input: &str, max_tokens: u64) -> Result<LexedFormula, 
                             break;
                         }
                     } else {
-                        name.push(characters[index]);
-                        index += 1;
+                        name.push(character);
+                        index += character.len_utf8();
                     }
                 }
                 push_token!(Token::QuotedSheet(name), start, index);
@@ -396,22 +389,16 @@ pub(super) fn lex_spanned(input: &str, max_tokens: u64) -> Result<LexedFormula, 
                     "#REF!",
                     "#N/A",
                 ];
-                let rest = &input.as_bytes()[byte_at(&offsets, input.len(), index)..];
+                let rest = &bytes[index..];
                 if let Some(literal) = ERROR_LITERALS.iter().find(|literal| {
                     rest.get(..literal.len())
                         .is_some_and(|prefix| prefix.eq_ignore_ascii_case(literal.as_bytes()))
                 }) {
                     let kind = ErrorKind::parse(literal).expect("known error literal");
-                    index += literal.chars().count();
+                    index += literal.len();
                     push_token!(Token::ErrorLit(kind), start, index);
-                } else if characters.get(index + 1).is_some_and(|c| c.is_alphabetic()) {
-                    return Err(error(
-                        &offsets,
-                        input.len(),
-                        start,
-                        (index + 1).min(characters.len()),
-                        ParseErrorCode::UnknownErrorLiteral,
-                    ));
+                } else if char_at(input, index + 1).is_some_and(char::is_alphabetic) {
+                    return Err(error(start, index + 1, ParseErrorCode::UnknownErrorLiteral));
                 } else {
                     index += 1;
                     push_token!(Token::Hash, start, index);
@@ -421,11 +408,11 @@ pub(super) fn lex_spanned(input: &str, max_tokens: u64) -> Result<LexedFormula, 
                 let mut cursor = index;
                 let mut seen_digit = false;
                 let mut seen_dot = false;
-                while cursor < characters.len() {
-                    if characters[cursor].is_ascii_digit() {
+                while let Some(&byte) = bytes.get(cursor) {
+                    if byte.is_ascii_digit() {
                         seen_digit = true;
                         cursor += 1;
-                    } else if characters[cursor] == '.' && !seen_dot {
+                    } else if byte == b'.' && !seen_dot {
                         seen_dot = true;
                         cursor += 1;
                     } else {
@@ -433,40 +420,25 @@ pub(super) fn lex_spanned(input: &str, max_tokens: u64) -> Result<LexedFormula, 
                     }
                 }
                 if !seen_digit {
-                    return Err(error(
-                        &offsets,
-                        input.len(),
-                        start,
-                        start + 1,
-                        ParseErrorCode::UnexpectedCharacter,
-                    ));
+                    return Err(error(start, start + 1, ParseErrorCode::UnexpectedCharacter));
                 }
-                if matches!(characters.get(cursor), Some('e' | 'E')) {
+                if matches!(bytes.get(cursor), Some(b'e' | b'E')) {
                     let mut exponent = cursor + 1;
-                    if matches!(characters.get(exponent), Some('+' | '-')) {
+                    if matches!(bytes.get(exponent), Some(b'+' | b'-')) {
                         exponent += 1;
                     }
                     let digits = exponent;
-                    while characters.get(exponent).is_some_and(char::is_ascii_digit) {
+                    while bytes.get(exponent).is_some_and(u8::is_ascii_digit) {
                         exponent += 1;
                     }
                     if exponent > digits {
                         cursor = exponent;
                     }
                 }
-                let literal = fifteen_digit_literal(
-                    &input[byte_at(&offsets, input.len(), start)
-                        ..byte_at(&offsets, input.len(), cursor)],
-                );
-                let number = literal.parse::<f64>().map_err(|_| {
-                    error(
-                        &offsets,
-                        input.len(),
-                        start,
-                        cursor,
-                        ParseErrorCode::UnexpectedCharacter,
-                    )
-                })?;
+                let literal = fifteen_digit_literal(&input[start..cursor]);
+                let number = literal
+                    .parse::<f64>()
+                    .map_err(|_| error(start, cursor, ParseErrorCode::UnexpectedCharacter))?;
                 index = cursor;
                 push_token!(
                     if number.is_finite() {
@@ -479,34 +451,24 @@ pub(super) fn lex_spanned(input: &str, max_tokens: u64) -> Result<LexedFormula, 
                 );
             }
             '[' => {
-                let close = consume_balanced_brackets(&characters, &offsets, input.len(), index)?;
-                let raw = input
-                    [byte_at(&offsets, input.len(), index)..byte_at(&offsets, input.len(), close)]
-                    .to_owned();
+                let close = consume_balanced_brackets(input, index)?;
+                let raw = input[index..close].to_owned();
                 index = close;
-                if external_link_follows(&characters, close) {
+                if external_link_follows(input, close) {
                     push_token!(Token::ExternalWorkbook(raw), start, index);
                 } else {
                     push_token!(Token::StructuredRef(raw), start, index);
                 }
             }
             character if is_ident_start(character) => {
-                index += 1;
-                while index < characters.len() && is_ident_continue(characters[index]) {
-                    index += 1;
-                }
-                if characters.get(index) == Some(&'[') {
-                    let close =
-                        consume_balanced_brackets(&characters, &offsets, input.len(), index)?;
-                    let raw = input[byte_at(&offsets, input.len(), start)
-                        ..byte_at(&offsets, input.len(), close)]
-                        .to_owned();
+                index = skip_ident_continue(input, index + character.len_utf8());
+                if byte_is(input, index, b'[') {
+                    let close = consume_balanced_brackets(input, index)?;
+                    let raw = input[start..close].to_owned();
                     index = close;
                     push_token!(Token::StructuredRef(raw), start, index);
                 } else {
-                    let ident = input[byte_at(&offsets, input.len(), start)
-                        ..byte_at(&offsets, input.len(), index)]
-                        .to_owned();
+                    let ident = input[start..index].to_owned();
                     push_token!(Token::Ident(ident), start, index);
                 }
             }
@@ -523,12 +485,11 @@ pub(super) fn lex_spanned(input: &str, max_tokens: u64) -> Result<LexedFormula, 
                         // A dot that ends the reference before the colon, and one right after
                         // it, make a trim reference (Microsoft: `A1:.E10` is
                         // `TRIMRANGE(A1:E10,2,2)`).
-                        let trailing = characters.get(index + 1) == Some(&'.')
-                            && characters
-                                .get(index + 2)
-                                .is_some_and(|next| next.is_alphanumeric() || *next == '$');
+                        let trailing = byte_is(input, index + 1, b'.')
+                            && char_at(input, index + 2)
+                                .is_some_and(|next| next.is_alphanumeric() || next == '$');
                         let leading = index > 0
-                            && characters[index - 1] == '.'
+                            && byte_is(input, index - 1, b'.')
                             && drop_trailing_dot(tokens.last_mut(), input);
                         let mode = match (leading, trailing) {
                             (true, true) => Some(TrimMode::Both),
@@ -557,17 +518,15 @@ pub(super) fn lex_spanned(input: &str, max_tokens: u64) -> Result<LexedFormula, 
                     '^' => (Token::Caret, 1),
                     '%' => (Token::Percent, 1),
                     '=' => (Token::Eq, 1),
-                    '<' if characters.get(index + 1) == Some(&'>') => (Token::Ne, 2),
-                    '<' if characters.get(index + 1) == Some(&'=') => (Token::Le, 2),
+                    '<' if byte_is(input, index + 1, b'>') => (Token::Ne, 2),
+                    '<' if byte_is(input, index + 1, b'=') => (Token::Le, 2),
                     '<' => (Token::Lt, 1),
-                    '>' if characters.get(index + 1) == Some(&'=') => (Token::Ge, 2),
+                    '>' if byte_is(input, index + 1, b'=') => (Token::Ge, 2),
                     '>' => (Token::Gt, 1),
                     _ => {
                         return Err(error(
-                            &offsets,
-                            input.len(),
                             start,
-                            start + 1,
+                            start + character.len_utf8(),
                             ParseErrorCode::UnexpectedCharacter,
                         ));
                     }
@@ -578,7 +537,7 @@ pub(super) fn lex_spanned(input: &str, max_tokens: u64) -> Result<LexedFormula, 
         }
         if tokens.len() as u64 > max_tokens {
             return Err(LexError {
-                span: SourceSpan::empty(byte_at(&offsets, input.len(), index)),
+                span: SourceSpan::empty(index),
                 code: ParseErrorCode::UnexpectedToken,
                 limit: Some(CalculationLimitKind::FormulaTokens),
             });
@@ -624,6 +583,42 @@ mod tests {
         assert_eq!(lexed.tokens[0].span, SourceSpan::new(0, 6));
         assert_eq!(lexed.trivia_spans, [SourceSpan::new(6, 8)]);
         assert!(matches!(lexed.tokens[1].token, Token::Intersection));
+    }
+
+    #[test]
+    fn walks_non_ascii_text_names_and_errors_on_character_boundaries() {
+        let formula = "\"가\"\"나\"&'시트 1'!A1+이름 \u{3000}T['é]";
+        let lexed = lex_spanned(formula, 100).expect("lexed");
+        let tokens = lexed
+            .tokens
+            .iter()
+            .map(|token| {
+                (
+                    token.token.clone(),
+                    &formula[token.span.start..token.span.end],
+                )
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            tokens,
+            [
+                (Token::Str("가\"나".to_owned()), "\"가\"\"나\""),
+                (Token::Amp, "&"),
+                (Token::QuotedSheet("시트 1".to_owned()), "'시트 1'"),
+                (Token::Bang, "!"),
+                (Token::Ident("A1".to_owned()), "A1"),
+                (Token::Plus, "+"),
+                (Token::Ident("이름".to_owned()), "이름"),
+                (Token::Intersection, " \u{3000}"),
+                (Token::StructuredRef("T['é]".to_owned()), "T['é]"),
+            ]
+        );
+
+        let error = lex_spanned("1+€", 100).expect_err("unexpected character");
+        assert_eq!(error.code, ParseErrorCode::UnexpectedCharacter);
+        assert_eq!(error.span, SourceSpan::new(2, 5));
+        let error = lex_spanned("\"한", 100).expect_err("unterminated string");
+        assert_eq!(error.span, SourceSpan::new(0, 4));
     }
 
     #[test]
