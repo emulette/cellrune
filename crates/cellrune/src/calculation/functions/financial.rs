@@ -139,11 +139,16 @@ fn interest_payment(values: &[f64]) -> Value {
     if !payment.is_finite() {
         return Value::Error(ErrorKind::Num);
     }
-    let elapsed = period - 1.0;
-    let power = (1.0 + rate).powf(elapsed);
     let balance = if payment_type == 0.0 {
+        let power = (1.0 + rate).powf(period - 1.0);
         present * power + payment * (power - 1.0) / rate
+    } else if payment_type == 1.0 {
+        // A payment at the start of a period pays the interest of the period before it, on the
+        // balance left after the payment before, as LibreOffice's `ScGetIpmt` reads it.
+        let power = (1.0 + rate).powf(period - 2.0);
+        present * power + payment * (1.0 + rate) * (power - 1.0) / rate + payment
     } else {
+        let power = (1.0 + rate).powf(period - 1.0);
         present * power + payment * (1.0 + rate) * (power - 1.0) / rate
     };
     financial_value(-balance * rate)
@@ -624,5 +629,69 @@ pub(super) fn financial_value(value: f64) -> Value {
         Value::Number(value)
     } else {
         Value::Error(ErrorKind::Num)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{interest_payment, payment};
+    use crate::calculation::value::Value;
+
+    fn number(value: Value) -> f64 {
+        let Value::Number(number) = value else {
+            panic!("number: {value:?}");
+        };
+        number
+    }
+
+    #[test]
+    fn a_payment_at_the_start_of_a_period_pays_the_interest_of_the_period_before() {
+        // A loan of 8,000 at 10% repaid in three payments at the start of each year.
+        let interest =
+            |period: f64| number(interest_payment(&[0.1, period, 3.0, 8_000.0, 0.0, 1.0]));
+        assert_eq!(interest(1.0), 0.0);
+        assert!((interest(2.0) - -507.552_870_090_634_3).abs() < 1e-9);
+        assert!((interest(3.0) - -265.861_027_190_332_3).abs() < 1e-9);
+        let total = interest(1.0) + interest(2.0) + interest(3.0);
+        assert!((total - -773.413_897_280_966_8).abs() < 1e-9, "{total}");
+    }
+
+    #[test]
+    fn the_interest_of_every_period_adds_up_to_the_payments_less_the_principal() {
+        // The payments repay the present value and reach the future value; what they pay beyond
+        // that is interest. Paid at the start of each period, they leave the last period's
+        // interest, `fv × rate / (1 + rate)`, to the future value.
+        for payment_type in [0.0, 1.0] {
+            for rate in [0.001, 0.01, 0.05, 0.1, 0.35] {
+                for periods in [1.0, 2.0, 3.0, 12.0, 60.0] {
+                    for (present, future) in [(8_000.0, 0.0), (-2_500.0, 1_000.0), (0.0, 5_000.0)] {
+                        let each = payment(rate, periods, present, future, payment_type);
+                        let total = (1..=periods as u32)
+                            .map(|period| {
+                                number(interest_payment(&[
+                                    rate,
+                                    f64::from(period),
+                                    periods,
+                                    present,
+                                    future,
+                                    payment_type,
+                                ]))
+                            })
+                            .sum::<f64>();
+                        let unpaid = if payment_type == 1.0 {
+                            future * rate / (1.0 + rate)
+                        } else {
+                            0.0
+                        };
+                        let expected = each * periods + present + future - unpaid;
+                        assert!(
+                            (total - expected).abs() <= 1e-9 * expected.abs().max(1.0),
+                            "type {payment_type}, rate {rate}, {periods} periods, pv {present}, \
+                             fv {future}: {total} against {expected}"
+                        );
+                    }
+                }
+            }
+        }
     }
 }
