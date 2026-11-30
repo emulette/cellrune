@@ -2074,10 +2074,8 @@ fn csv_files_open_and_calculated_sheets_export_over_stdio() {
         json!({"session_id": session_id, "sheet": "Import", "max_cells": 3}),
     ));
     assert_eq!(too_large["code"], "csv.write.too_many_cells");
-    let too_many = failed_tool(mcp.call_tool(
-        "workbook_open_csv",
-        json!({"path": input, "max_cells": 3}),
-    ));
+    let too_many =
+        failed_tool(mcp.call_tool("workbook_open_csv", json!({"path": input, "max_cells": 3})));
     assert_eq!(too_many["code"], "csv.read.too_many_cells");
     let (status, _, _) = mcp.finish();
     assert!(status.success());
@@ -2649,4 +2647,67 @@ fn save_write_limits_are_capped_by_the_server_multiplier() {
         let (status, _, _) = mcp.finish();
         assert!(status.success());
     }
+}
+
+#[test]
+fn defined_names_are_listed_and_inspected_over_stdio() {
+    let root = TestDirectory::new("defined-names");
+    let mut mcp = McpProcess::start(&root.path, &[]);
+    mcp.initialize();
+    let session_id = successful_tool(mcp.call_tool("workbook_create", json!({})))["session_id"]
+        .as_str()
+        .expect("create must return a session ID")
+        .to_owned();
+    successful_tool(mcp.call_tool(
+        "workbook_apply_changes",
+        json!({
+            "session_id": session_id,
+            "expected_revision": 0,
+            "changes": [
+                {"kind": "set_defined_name", "name": "Rate", "scope_sheet": null,
+                 "formula": "=Sheet1!$B$1", "hidden": false},
+                {"kind": "set_defined_name", "name": "Local", "scope_sheet": "Sheet1",
+                 "formula": "=Sheet1!$C$1:$C$3", "hidden": true}
+            ]
+        }),
+    ));
+    let listed = successful_tool(mcp.call_tool(
+        "workbook_defined_names",
+        json!({"session_id": session_id}),
+    ));
+    let direct = {
+        let mut direct = WorkbookSession::create();
+        direct
+            .apply_changes(
+                0,
+                serde_json::from_value(json!({"changes": [
+                    {"kind": "set_defined_name", "name": "Rate", "scope_sheet": null,
+                     "formula": "=Sheet1!$B$1", "hidden": false},
+                    {"kind": "set_defined_name", "name": "Local", "scope_sheet": "Sheet1",
+                     "formula": "=Sheet1!$C$1:$C$3", "hidden": true}
+                ]}))
+                .expect("batch"),
+            )
+            .expect("direct names must install");
+        direct
+            .defined_names(cellrune_interop::WorkbookPageRequestDto::default())
+            .expect("direct names must list")
+    };
+    assert_eq!(listed, serde_json::to_value(direct).expect("page serializes"));
+    assert_eq!(listed["total"], 2);
+    let inspected = successful_tool(mcp.call_tool(
+        "workbook_inspect_defined_name",
+        json!({"session_id": session_id, "name": "local", "current_sheet": "Sheet1"}),
+    ));
+    assert_eq!(
+        inspected["result"],
+        json!({"kind": "rectangular", "sheet_id": 1, "sheet_name": "Sheet1", "range": "C1:C3"})
+    );
+    let missing = successful_tool(mcp.call_tool(
+        "workbook_inspect_defined_name",
+        json!({"session_id": session_id, "name": "Local"}),
+    ));
+    assert_eq!(missing["result"]["kind"], "not_found");
+    let (status, _, _) = mcp.finish();
+    assert!(status.success());
 }

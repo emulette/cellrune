@@ -267,6 +267,20 @@ impl Workbook {
     }
 
     #[pyo3(signature = (*, offset=None, limit=None))]
+    pub fn defined_names<'py>(
+        &self,
+        py: Python<'py>,
+        offset: Option<&Bound<'_, PyAny>>,
+        limit: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<Bound<'py, PyDict>> {
+        let request =
+            workbook_page_request(offset, limit).map_err(|error| into_py_error(py, error))?;
+        let result = py.detach(move || self.lock_interop_wait()?.defined_names(request));
+        let page = result.map_err(|error| into_py_error(py, error))?;
+        conversion::json_dict(py, &page)
+    }
+
+    #[pyo3(signature = (*, offset=None, limit=None))]
     pub fn diagnostics<'py>(
         &self,
         py: Python<'py>,

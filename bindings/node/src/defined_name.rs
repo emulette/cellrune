@@ -1,6 +1,6 @@
 use cellrune_interop::{
-    DefinedNameInspectionDto, DefinedNameInspectionResultDto, DefinedNameReferenceAreaDto,
-    DefinedNameSheetSpanDto,
+    DefinedNameInspectionDto, DefinedNameInspectionResultDto, DefinedNamePageDto,
+    DefinedNameReferenceAreaDto, DefinedNameSheetSpanDto,
 };
 use napi_derive::napi;
 
@@ -210,5 +210,41 @@ mod tests {
 
         assert_eq!(native.schema_version, 1);
         assert_eq!(native.result.kind, "empty_reference");
+    }
+}
+
+#[napi(object)]
+pub struct NativeDefinedNamePage {
+    pub schema_version: u32,
+    pub total: f64,
+    pub offset: f64,
+    pub next_offset: Option<f64>,
+    pub entries: Vec<NativeDefinedName>,
+}
+
+#[napi(object)]
+pub struct NativeDefinedName {
+    pub name: String,
+    pub scope_sheet: Option<String>,
+    pub formula: String,
+    pub hidden: bool,
+}
+
+pub(crate) fn defined_name_page(value: DefinedNamePageDto) -> NativeDefinedNamePage {
+    NativeDefinedNamePage {
+        schema_version: value.schema_version,
+        total: value.total as f64,
+        offset: value.offset as f64,
+        next_offset: value.next_offset.map(|offset| offset as f64),
+        entries: value
+            .entries
+            .into_iter()
+            .map(|entry| NativeDefinedName {
+                name: entry.name,
+                scope_sheet: entry.scope_sheet,
+                formula: entry.formula,
+                hidden: entry.hidden,
+            })
+            .collect(),
     }
 }

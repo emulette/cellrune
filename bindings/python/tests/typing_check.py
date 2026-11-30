@@ -8,6 +8,7 @@ from cellrune import (
     CommentPage,
     HyperlinkPage,
     DiagnosticPage,
+    DefinedNamePage,
     SetCellFormatChange,
     DataValidationPage,
     SetDataValidationChange,
@@ -158,6 +159,11 @@ def check() -> None:
     csv_workbook.calculate()
     exported: bytes = csv_workbook.to_csv("Sheet1")
     exported.hex()
+    names: DefinedNamePage = reopened.defined_names(offset=0)
+    for defined in names["entries"]:
+        defined["formula"].upper()
+        if defined["scope_sheet"] is not None:
+            defined["scope_sheet"].upper()
     diagnostics: DiagnosticPage = reopened.diagnostics(limit=10)
     for diagnostic in diagnostics["entries"]:
         diagnostic["code"].upper()

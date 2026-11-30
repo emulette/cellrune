@@ -3,7 +3,6 @@
 mod calculation;
 mod csv;
 mod dependencies;
-mod diagnostics;
 mod display;
 mod edit;
 mod format;
@@ -15,6 +14,7 @@ mod save;
 mod sheet_metadata;
 mod targeted;
 mod values;
+mod workbook_lists;
 pub use targeted::{CompletedTargetRequest, PreparedTargetRequest};
 
 use std::collections::BTreeMap;

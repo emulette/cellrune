@@ -1,10 +1,15 @@
 //! Bounded pages of workbook-wide lists.
 
+use cellrune::{DefinedName, DefinedNameScope, WorkbookSnapshot};
+
 use super::WorkbookSession;
 use super::query::normalized_limit;
 use crate::convert::count_u64;
 use crate::diagnostic::diagnostic_dto;
-use crate::{DiagnosticPageDto, INTEROP_SCHEMA_VERSION, InteropError, WorkbookPageRequestDto};
+use crate::{
+    DefinedNameDto, DefinedNamePageDto, DiagnosticPageDto, INTEROP_SCHEMA_VERSION, InteropError,
+    WorkbookPageRequestDto,
+};
 
 /// One bounded slice of a workbook-wide list.
 pub(super) struct WorkbookPage<T> {
@@ -70,5 +75,45 @@ impl WorkbookSession {
             next_offset: page.next_offset,
             entries: page.entries,
         })
+    }
+
+    /// Reads one page of the workbook's defined names, workbook-level and sheet-local, in
+    /// workbook order.
+    ///
+    /// # Errors
+    ///
+    /// Returns a typed input error for an excessive page size or an out-of-range offset.
+    pub fn defined_names(
+        &self,
+        request: WorkbookPageRequestDto,
+    ) -> Result<DefinedNamePageDto, InteropError> {
+        let workbook = self.engine.workbook();
+        let names = workbook.defined_names();
+        let page = workbook_page(
+            request,
+            names.len(),
+            names.iter().map(|name| defined_name_dto(workbook, name)),
+        )?;
+        Ok(DefinedNamePageDto {
+            schema_version: INTEROP_SCHEMA_VERSION,
+            total: page.total,
+            offset: page.offset,
+            next_offset: page.next_offset,
+            entries: page.entries,
+        })
+    }
+}
+
+fn defined_name_dto(workbook: &WorkbookSnapshot, name: &DefinedName) -> DefinedNameDto {
+    DefinedNameDto {
+        name: name.name().to_owned(),
+        scope_sheet: match name.scope() {
+            DefinedNameScope::Workbook => None,
+            DefinedNameScope::Sheet(sheet_id) => workbook
+                .sheet_by_id(sheet_id)
+                .map(|sheet| sheet.name().as_str().to_owned()),
+        },
+        formula: format!("={}", name.formula().as_str()),
+        hidden: name.hidden(),
     }
 }

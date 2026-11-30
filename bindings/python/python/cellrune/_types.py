@@ -421,6 +421,21 @@ class HyperlinkPage(TypedDict):
     entries: list[Hyperlink]
 
 
+class DefinedName(TypedDict):
+    name: str
+    scope_sheet: str | None
+    formula: str
+    hidden: bool
+
+
+class DefinedNamePage(TypedDict):
+    schema_version: int
+    total: int
+    offset: int
+    next_offset: int | None
+    entries: list[DefinedName]
+
+
 class DiagnosticLocation(TypedDict):
     source: str
     sheet_id: int | None

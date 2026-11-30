@@ -121,10 +121,9 @@ fn csv_read_and_write_cell_limits_apply() {
         max_cells: Some(max_cells),
         ..CsvReadOptionsDto::default()
     };
-    let session =
-        WorkbookSession::open_csv_bytes(input, &limited(4)).expect("four cells fit four");
-    let error = WorkbookSession::open_csv_bytes(input, &limited(3))
-        .expect_err("four cells exceed three");
+    let session = WorkbookSession::open_csv_bytes(input, &limited(4)).expect("four cells fit four");
+    let error =
+        WorkbookSession::open_csv_bytes(input, &limited(3)).expect_err("four cells exceed three");
     assert_eq!(error.code(), "csv.read.too_many_cells");
 
     let request = |max_cells| CsvWriteRequestDto {

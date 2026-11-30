@@ -1338,6 +1338,37 @@ pub struct DefinedNameInspectionRequestDto {
     pub current_sheet: Option<String>,
 }
 
+/// One workbook or sheet-local defined name, in the shape `set_defined_name` takes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DefinedNameDto {
+    /// Defined-name spelling.
+    pub name: String,
+    /// Name of the sheet the name is local to, or `None` for a workbook-level name.
+    pub scope_sheet: Option<String>,
+    /// Formula with a leading equals sign in its stored spelling, which keeps file prefixes such
+    /// as `_xlfn.` and which `set_defined_name` reads back unchanged.
+    pub formula: String,
+    /// Whether normal spreadsheet UI hides the name.
+    pub hidden: bool,
+}
+
+/// One page of the workbook's defined names, in workbook order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DefinedNamePageDto {
+    /// Interop schema version.
+    pub schema_version: u32,
+    /// Number of defined names.
+    pub total: u64,
+    /// Offset represented by the first returned name.
+    pub offset: u64,
+    /// Offset for the next page, or `None` at the end.
+    pub next_offset: Option<u64>,
+    /// Returned names.
+    pub entries: Vec<DefinedNameDto>,
+}
+
 /// Stable workbook-order identity of a continuous 3-D sheet span.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

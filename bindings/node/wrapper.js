@@ -248,6 +248,23 @@ class Workbook {
     );
   }
 
+  definedNames(options = {}) {
+    const { offset, limit } = workbookPage(options);
+    const page = withSyncErrors(() => this.#session().definedNames(offset, limit));
+    return {
+      schemaVersion: page.schemaVersion,
+      total: page.total,
+      offset: page.offset,
+      nextOffset: page.nextOffset ?? null,
+      entries: page.entries.map((entry) => ({
+        name: entry.name,
+        scopeSheet: entry.scopeSheet ?? null,
+        formula: entry.formula,
+        hidden: entry.hidden,
+      })),
+    };
+  }
+
   diagnostics(options = {}) {
     const { offset, limit } = workbookPage(options);
     return normalizeDiagnosticPage(

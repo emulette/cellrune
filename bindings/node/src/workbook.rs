@@ -233,6 +233,22 @@ impl NativeWorkbook {
     }
 
     #[napi(catch_unwind)]
+    pub fn defined_names(
+        &self,
+        offset: f64,
+        limit: f64,
+    ) -> napi::Result<crate::defined_name::NativeDefinedNamePage> {
+        let request = WorkbookPageRequestDto {
+            offset: offset_from_number(offset)?,
+            limit: limit_from_number(limit)?,
+        };
+        self.lock()?
+            .defined_names(request)
+            .map(crate::defined_name::defined_name_page)
+            .map_err(napi_error)
+    }
+
+    #[napi(catch_unwind)]
     pub fn diagnostics(
         &self,
         offset: f64,

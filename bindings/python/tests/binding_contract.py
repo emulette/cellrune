@@ -1463,6 +1463,22 @@ def main() -> None:
                 for item in defined_name_corpus["defined_names"]
             ],
         )
+        listed = workbook.defined_names()
+        assert listed["total"] == len(defined_name_corpus["defined_names"])
+        assert sorted(
+            (entry["name"], entry["scope_sheet"] or "", entry["hidden"])
+            for entry in listed["entries"]
+        ) == sorted(
+            (item["name"], item["scope_sheet"] or "", item["hidden"])
+            for item in defined_name_corpus["defined_names"]
+        )
+        local_target = next(
+            entry
+            for entry in listed["entries"]
+            if entry["name"] == "Target" and entry["scope_sheet"] == "Sheet1"
+        )
+        assert local_target["formula"] == "=Sheet1!B2"
+        assert workbook.defined_names(offset=1, limit=1)["entries"] == listed["entries"][1:2]
         assert workbook.inspect_defined_name("WorkbookAlias", current_sheet="Sheet1")[
             "result"
         ] == {

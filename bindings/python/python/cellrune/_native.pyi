@@ -19,6 +19,7 @@ from ._types import (
     PhoneticPage,
     PrecedentPage,
     DependentPage,
+    DefinedNamePage,
     DiagnosticPage,
     RangeValue,
     WritableCellValue,
@@ -157,6 +158,12 @@ class Workbook:
         offset: int | None = None,
         limit: int | None = None,
     ) -> DependentPage: ...
+    def defined_names(
+        self,
+        *,
+        offset: int | None = None,
+        limit: int | None = None,
+    ) -> DefinedNamePage: ...
     def diagnostics(
         self,
         *,

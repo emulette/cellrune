@@ -9,6 +9,7 @@ import {
   type CommentPage,
   type HyperlinkPage,
   type DiagnosticPage,
+  type DefinedNamePage,
   type DataValidationPage,
   type CalculationLimitOptions,
   type ReadLimitOptions,
@@ -176,6 +177,8 @@ async function check(): Promise<void> {
   ]);
   const csv: Buffer = Workbook.fromCsv(new Uint8Array([49, 44, 50]), { delimiter: "," }).toCsv("Sheet1");
   csv.byteLength.toFixed(0);
+  const names: DefinedNamePage = reopened.definedNames({ offset: 0 });
+  names.entries[0]?.scopeSheet?.toUpperCase();
   const diagnostics: DiagnosticPage = reopened.diagnostics({ limit: 10 });
   if (diagnostics.entries[0]?.severity === "warning") {
     diagnostics.entries[0].code.toUpperCase();

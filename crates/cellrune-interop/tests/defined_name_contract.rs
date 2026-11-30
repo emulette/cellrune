@@ -1,8 +1,8 @@
 use cellrune_interop::{
     CalculationOptionsDto, DefinedNameDynamicKindDto, DefinedNameInspectionRequestDto,
     DefinedNameInspectionResultDto, DefinedNameInvalidReasonDto, DefinedNameReferenceAreaDto,
-    DefinedNameUnsupportedReasonDto, EditBatchDto, WorkbookChangeDto, WorkbookSession,
-    WriteOptionsDto,
+    DefinedNameUnsupportedReasonDto, EditBatchDto, WorkbookChangeDto, WorkbookPageRequestDto,
+    WorkbookSession, WriteOptionsDto,
 };
 use serde::Deserialize;
 
@@ -207,4 +207,91 @@ fn request_dto_rejects_unknown_fields() {
     )
     .expect_err("unknown request fields must fail closed");
     assert!(error.to_string().contains("unknown field"));
+}
+
+#[test]
+fn defined_names_list_in_the_shape_set_defined_name_takes() {
+    let corpus = corpus();
+    let session = build_session(&corpus);
+    let page = session
+        .defined_names(WorkbookPageRequestDto::default())
+        .expect("defined names must list");
+    assert_eq!(page.total, corpus.defined_names.len() as u64);
+    assert_eq!(page.next_offset, None);
+    let identities = |entries: Vec<(String, Option<String>, bool)>| {
+        let mut entries = entries;
+        entries.sort();
+        entries
+    };
+    assert_eq!(
+        identities(
+            page.entries
+                .iter()
+                .map(|entry| (entry.name.clone(), entry.scope_sheet.clone(), entry.hidden))
+                .collect()
+        ),
+        identities(
+            corpus
+                .defined_names
+                .iter()
+                .map(|entry| (entry.name.clone(), entry.scope_sheet.clone(), entry.hidden))
+                .collect()
+        )
+    );
+    let target = page
+        .entries
+        .iter()
+        .find(|entry| entry.name == "Target" && entry.scope_sheet.as_deref() == Some("Sheet1"))
+        .expect("the sheet-local Target is listed");
+    assert_eq!(target.formula, "=Sheet1!B2");
+    let callable = page
+        .entries
+        .iter()
+        .find(|entry| entry.name == "CallableValue")
+        .expect("CallableValue is listed");
+    assert_eq!(callable.formula, "=_xlfn.LAMBDA(_xlpm.value,_xlpm.value+1)");
+
+    let mut copy = WorkbookSession::create();
+    for sheet in &corpus.sheets {
+        copy.add_sheet(sheet).expect("corpus sheet must be valid");
+    }
+    let revision = copy.summary().semantic_revision;
+    copy.apply_changes(
+        revision,
+        EditBatchDto {
+            changes: page
+                .entries
+                .iter()
+                .map(|entry| WorkbookChangeDto::SetDefinedName {
+                    name: entry.name.clone(),
+                    scope_sheet: entry.scope_sheet.clone(),
+                    formula: entry.formula.clone(),
+                    hidden: entry.hidden,
+                })
+                .collect(),
+        },
+    )
+    .expect("listed names must set back");
+    assert_eq!(
+        copy.defined_names(WorkbookPageRequestDto::default())
+            .expect("copied names must list")
+            .entries,
+        page.entries
+    );
+
+    let first = session
+        .defined_names(WorkbookPageRequestDto {
+            offset: 0,
+            limit: 2,
+        })
+        .expect("first page must list");
+    assert_eq!(first.entries, page.entries[..2]);
+    assert_eq!(first.next_offset, Some(2));
+    let error = session
+        .defined_names(WorkbookPageRequestDto {
+            offset: page.total + 1,
+            limit: 0,
+        })
+        .expect_err("an offset past the end must fail");
+    assert_eq!(error.code(), "interop.page.offset_out_of_range");
 }

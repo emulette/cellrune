@@ -106,6 +106,20 @@ pub(crate) struct WorkbookPageArgs {
     pub(crate) limit: u32,
 }
 
+/// Input for inspecting one defined name.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct InspectDefinedNameArgs {
+    /// Opaque resident workbook session identifier.
+    pub(crate) session_id: String,
+    /// Case-insensitive defined-name spelling.
+    pub(crate) name: String,
+    /// Case-insensitive sheet whose local names are found first and against which an unqualified
+    /// reference is read; omitted finds only workbook-level names.
+    #[serde(default)]
+    pub(crate) current_sheet: Option<String>,
+}
+
 /// Input for one bounded page of a cell's precedents or dependents.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

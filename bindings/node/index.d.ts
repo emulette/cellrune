@@ -364,6 +364,24 @@ export interface DataValidation {
   readonly promptMessage: string | null;
 }
 
+/** One workbook or sheet-local defined name, in the shape `setDefinedName` takes. */
+export interface DefinedName {
+  readonly name: string;
+  /** Sheet the name is local to, or `null` for a workbook-level name. */
+  readonly scopeSheet: string | null;
+  /** Formula with a leading `=` in its stored spelling, which `setDefinedName` reads back. */
+  readonly formula: string;
+  readonly hidden: boolean;
+}
+
+export interface DefinedNamePage {
+  readonly schemaVersion: number;
+  readonly total: number;
+  readonly offset: number;
+  readonly nextOffset: number | null;
+  readonly entries: readonly DefinedName[];
+}
+
 export interface DiagnosticLocation {
   /** Package part or other source unit, such as `xl/workbook.xml`. */
   readonly source: string;
@@ -1489,6 +1507,8 @@ export class Workbook {
   close(): void;
   summary(): WorkbookSummary;
   readRange(sheet: string, start: string, end: string, options?: RangeReadOptions): RangePage;
+  /** Reads one bounded page of the workbook's defined names in workbook order. */
+  definedNames(options?: SheetPageOptions): DefinedNamePage;
   inspectDefinedName(
     name: string,
     options?: { readonly currentSheet?: string },

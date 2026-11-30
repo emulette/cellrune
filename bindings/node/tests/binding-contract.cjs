@@ -1457,6 +1457,27 @@ async function main() {
       hidden: item.hidden,
     })),
   );
+  const listedNames = workbook.definedNames();
+  assert.equal(listedNames.total, definedNameCorpus.defined_names.length);
+  const identity = (name, scope, hidden) => `${name}|${scope ?? ""}|${hidden}`;
+  assert.deepEqual(
+    listedNames.entries
+      .map((entry) => identity(entry.name, entry.scopeSheet, entry.hidden))
+      .sort(),
+    definedNameCorpus.defined_names
+      .map((item) => identity(item.name, item.scope_sheet, item.hidden))
+      .sort(),
+  );
+  assert.equal(
+    listedNames.entries.find(
+      (entry) => entry.name === "Target" && entry.scopeSheet === "Sheet1",
+    ).formula,
+    "=Sheet1!B2",
+  );
+  assert.deepEqual(
+    workbook.definedNames({ offset: 1, limit: 1 }).entries,
+    listedNames.entries.slice(1, 2),
+  );
   assert.deepEqual(
     workbook.inspectDefinedName("WorkbookAlias", { currentSheet: "Sheet1" })
       .result,

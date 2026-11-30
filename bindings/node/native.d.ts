@@ -31,6 +31,7 @@ export declare class NativeWorkbook {
   phonetics(sheet: string, offset: number, limit: number): string
   hyperlinks(sheet: string, offset: number, limit: number): NativeHyperlinkPage
   comments(sheet: string, offset: number, limit: number): NativeCommentPage
+  definedNames(offset: number, limit: number): NativeDefinedNamePage
   diagnostics(offset: number, limit: number): NativeDiagnosticPage
   dataValidations(sheet: string, offset: number, limit: number): NativeDataValidationPage
   scanCapabilities(offset: number, limit: number, todaySerial?: number | undefined | null, nowSerial?: number | undefined | null): Promise<NativeCapabilityPage>
@@ -212,6 +213,13 @@ export interface NativeDataValidationPage {
   entries: Array<NativeDataValidation>
 }
 
+export interface NativeDefinedName {
+  name: string
+  scopeSheet?: string
+  formula: string
+  hidden: boolean
+}
+
 export interface NativeDefinedNameInspection {
   schemaVersion: number
   result: NativeDefinedNameInspectionResult
@@ -234,6 +242,14 @@ export interface NativeDefinedNameInspectionResult {
   targetText?: string
   reason?: string
   detail?: string
+}
+
+export interface NativeDefinedNamePage {
+  schemaVersion: number
+  total: number
+  offset: number
+  nextOffset?: number
+  entries: Array<NativeDefinedName>
 }
 
 export interface NativeDefinedNameReferenceArea {
