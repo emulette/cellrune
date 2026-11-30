@@ -16,6 +16,7 @@ use crate::calculation::functions::{
 };
 use crate::calculation::limits::CalculationLimitKind;
 use crate::calculation::parser::parse_formula_with_limits;
+use crate::calculation::r1c1_text;
 use crate::calculation::reference_resolution::{
     intersect_reference_values, intersection_reference_work, range_reference_rect,
     resolve_reference_span, resolve_structured_reference, structured_table_coordinates,
@@ -698,12 +699,18 @@ impl Engine<'_> {
             return Err(ErrorKind::Unsupported);
         }
         if dynamic_kind == DynamicReferenceKind::Indirect {
-            if let Some(style) = args.get(1)
-                && !to_logical(&self.eval_scalar(context, style))?
-            {
-                return Err(ErrorKind::Unsupported);
-            }
-            let formula = to_text(&self.eval_scalar(context, &args[0]))?;
+            let a1 = match args.get(1) {
+                Some(style) => to_logical(&self.eval_scalar(context, style))?,
+                None => true,
+            };
+            let text = to_text(&self.eval_scalar(context, &args[0]))?;
+            // R1C1 text reads relative to the formula cell. Other text then reads only as a name
+            // or a table reference, since an A1 reference is no R1C1 reference.
+            let r1c1 = (!a1)
+                .then(|| r1c1_text::a1_reference(&text, context.row(), context.column()))
+                .flatten();
+            let names_only = !a1 && r1c1.is_none();
+            let formula = r1c1.unwrap_or(text);
             let parsed =
                 parse_formula_with_limits(&formula, self.options.limits()).map_err(|error| {
                     match error.limit {
@@ -711,6 +718,14 @@ impl Engine<'_> {
                         None => ErrorKind::Ref,
                     }
                 })?;
+            if names_only
+                && !matches!(
+                    parsed.root(),
+                    Expr::Name(_) | Expr::QualifiedName { .. } | Expr::StructuredRef(_)
+                )
+            {
+                return Err(ErrorKind::Ref);
+            }
             // The capability scan cannot look inside this text, so an unsupported reference form
             // built here is one it reported as supported. Surfacing it as an engine issue would
             // make the workbook yield unavailable cells that the scan promised were calculable,

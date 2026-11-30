@@ -2503,6 +2503,81 @@ fn quoted_external_workbook_references_are_unsupported_and_cannot_be_hidden_by_i
 }
 
 #[test]
+fn indirect_reads_r1c1_text_relative_to_the_formula_cell() {
+    // Mac Excel 16.115.2 with these cells: a relative line counts from the formula cell and wraps
+    // around the sheet's edge, and text that is no R1C1 reference reads only as a name.
+    let mut formulas = Vec::new();
+    for row in 1..=3 {
+        for column in 1..=3 {
+            formulas.push((row, column, ((row - 1) * 3 + column).to_string()));
+        }
+    }
+    for (row, column, formula) in [
+        (4, 1, "INDIRECT(\"R[-1]C\",FALSE)"),
+        (4, 2, "INDIRECT(\"R[-2]C[1]\",FALSE)"),
+        (4, 3, "INDIRECT(\"R[-3]C[-2]\",FALSE)"),
+        (6, 5, "INDIRECT(\"R2C2\",FALSE)"),
+        (6, 6, "SUM(INDIRECT(\"R1C1:R2C3\",FALSE))"),
+        (6, 7, "INDIRECT(\"r2c2\",FALSE)"),
+        (6, 8, "SUM(INDIRECT(\"R2\",FALSE))"),
+        (6, 9, "SUM(INDIRECT(\"C2\",FALSE))"),
+        (6, 10, "INDIRECT(\"Data!R1C2\",FALSE)"),
+        (6, 11, "INDIRECT(\"Rate\",FALSE)"),
+        (6, 12, "INDIRECT(\"A1\",FALSE)"),
+        (6, 13, "INDIRECT(\"R[-10]C\",FALSE)"),
+        (6, 14, "INDIRECT(\" R2C2\",FALSE)"),
+        (6, 15, "ROWS(INDIRECT(\"C[-14]\",FALSE))"),
+        (6, 16, "SUM(INDIRECT(\"R3C3:R1C1\",FALSE))"),
+        (6, 17, "INDIRECT(\"R1C1:R2\",FALSE)"),
+        (6, 18, "INDIRECT(\"R1C1\",0)"),
+        (6, 19, "INDIRECT(\"A1\")"),
+        (6, 20, "INDIRECT(\"R1C1\")"),
+    ] {
+        formulas.push((row, column, formula.to_owned()));
+    }
+    let formulas = formulas
+        .iter()
+        .map(|(row, column, formula)| (*row, *column, formula.as_str()))
+        .collect::<Vec<_>>();
+    let workbook = workbook_with_sheets_and_names(
+        vec![
+            formula_sheet(1, "Sheet1", &formulas),
+            numeric_sheet(2, "Data", 100.0, SheetVisibility::Visible),
+        ],
+        &[("Rate", "Sheet1!$C$3")],
+    );
+    let calculation = calculate_workbook(&workbook, CalculationOptions::default());
+    for (row, column, expected) in [
+        (4, 1, 7.0),
+        (4, 2, 6.0),
+        (4, 3, 1.0),
+        (6, 5, 5.0),
+        (6, 6, 21.0),
+        (6, 7, 5.0),
+        (6, 8, 15.0),
+        (6, 9, 21.0),
+        (6, 10, 100.0),
+        (6, 11, 9.0),
+        (6, 13, 0.0),
+        (6, 15, 1_048_576.0),
+        (6, 16, 45.0),
+        (6, 18, 1.0),
+        (6, 19, 1.0),
+    ] {
+        assert_number_at(&calculation, row, column, expected, 0.0);
+    }
+    for column in [12, 14, 17, 20] {
+        assert_eq!(
+            calculation.cell(calculation_cell_id(6, column)),
+            Some(&CalculationCellResult::Value(CellValue::Error(
+                ExcelError::Reference
+            ))),
+            "column {column}"
+        );
+    }
+}
+
+#[test]
 fn external_workbook_references_built_by_indirect_stay_catchable() {
     // The capability scan cannot read a reference that only exists once INDIRECT's text argument
     // has been evaluated, so it reports these cells as supported. Raising an engine issue during
@@ -4119,10 +4194,12 @@ fn volatile_detection_respects_local_and_defined_callable_shadowing() {
     let local_shadow =
         workbook_with_formulas(&[(1, 1, "LET(TODAY,LAMBDA(INDIRECT(\"A1\",FALSE)),TODAY())")]);
     let local_result = calculate_workbook(&local_shadow, CalculationOptions::default());
-    assert_issue(
-        &local_result,
-        1,
-        CalculationIssueCode::UnsupportedExpression,
+    // The local `TODAY` runs: A1 text is no R1C1 reference.
+    assert_eq!(
+        local_result.cell(cell_id(1)),
+        Some(&CalculationCellResult::Value(CellValue::Error(
+            ExcelError::Reference
+        )))
     );
 
     let scalar_shadow = workbook_with_formulas(&[(1, 1, "LET(TODAY,2,TODAY(NOW()))")]);
