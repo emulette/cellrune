@@ -136,8 +136,12 @@ fn accrued_fraction(
         };
         let accrued_end = period_end.min(settlement);
         let accrued_start = period_start.max(issue);
-        let issue_period = period_start <= issue && issue < period_end;
-        if accrued_start < accrued_end && (calc_method || !issue_period) {
+        // FALSE leaves out the quasi-coupon period holding the issue date when settlement comes
+        // after that period. Within it, settlement is before the first interest date, where
+        // calc_method does not apply and interest accrues from issue, as Excel 16.115.2 gives
+        // `ACCRINT(DATE(2021,6,1),DATE(2021,12,1),DATE(2021,9,1),5%,1000,2,0,FALSE)` = 12.5.
+        let left_out = period_start <= issue && issue < period_end && settlement > period_end;
+        if accrued_start < accrued_end && (calc_method || !left_out) {
             fraction += if accrued_start == period_start && accrued_end == period_end {
                 1.0
             } else {
@@ -225,19 +229,36 @@ mod tests {
     }
 
     #[test]
-    fn calc_method_false_excludes_the_issue_period_before_first_interest() {
-        let fraction = accrued_fraction(
-            date(2024, 1, 1),
-            date(2024, 7, 1),
-            date(2024, 4, 1),
-            CouponFrequency::Semiannual,
-            DayCountBasis::Us30360,
-            false,
-            &mut || Ok(()),
-        )
-        .unwrap()
-        .unwrap();
-        assert_eq!(fraction, 0.0);
+    fn calc_method_false_accrues_from_issue_when_settlement_is_in_the_issue_period() {
+        // Excel 16.115.2 gives TRUE's value: 25 here and 12.5 for the 2021 bond.
+        for (issue, first_interest, settlement, expected) in [
+            (date(2024, 1, 1), date(2024, 7, 1), date(2024, 4, 1), 0.5),
+            (date(2021, 6, 1), date(2021, 12, 1), date(2021, 9, 1), 0.5),
+            (
+                date(2008, 3, 5),
+                date(2008, 8, 31),
+                date(2008, 5, 1),
+                56.0 / 180.0,
+            ),
+        ] {
+            for calc_method in [true, false] {
+                let fraction = accrued_fraction(
+                    issue,
+                    first_interest,
+                    settlement,
+                    CouponFrequency::Semiannual,
+                    DayCountBasis::Us30360,
+                    calc_method,
+                    &mut || Ok(()),
+                )
+                .unwrap()
+                .unwrap();
+                assert!(
+                    (fraction - expected).abs() < 1e-15,
+                    "{settlement:?}: {fraction}"
+                );
+            }
+        }
     }
 
     #[test]
