@@ -106,7 +106,8 @@ impl SheetPrefix {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Reference {
-    pub sheet: Option<SheetPrefix>,
+    /// Boxed, so a reference without a sheet, the most common node, stays small.
+    pub sheet: Option<Box<SheetPrefix>>,
     pub body: RefBody,
 }
 
@@ -190,7 +191,7 @@ pub enum Expr {
     Logical(bool),
     ErrorLit(ErrorKind),
     Ref(Reference),
-    StructuredRef(StructuredReference),
+    StructuredRef(Box<StructuredReference>),
     ReferenceUnion {
         left: Box<Expr>,
         right: Box<Expr>,
@@ -200,9 +201,9 @@ pub enum Expr {
         right: Box<Expr>,
     },
     SpillRef(Box<Expr>),
-    ExternalReference(ExternalWorkbookReference),
+    ExternalReference(Box<ExternalWorkbookReference>),
     QualifiedName {
-        sheet: SheetPrefix,
+        sheet: Box<SheetPrefix>,
         name: Box<str>,
     },
     Range {

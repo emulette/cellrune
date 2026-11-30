@@ -531,7 +531,7 @@ pub(crate) fn rewrite_formula(
                             case_insensitive_eq(table, area.display_name)
                         }) =>
                 {
-                    Some(reference)
+                    Some(reference.as_ref())
                 }
                 Expr::Name(name) if case_insensitive_eq(name, area.display_name) => Some(&bare),
                 _ => None,

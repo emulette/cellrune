@@ -737,7 +737,7 @@ impl Parser<'_> {
                     .map(|component| component.shifted(current.span.start))
                     .collect();
                 self.track_with_components(
-                    Expr::StructuredRef(parsed.reference),
+                    Expr::StructuredRef(Box::new(parsed.reference)),
                     current.span,
                     components,
                 )
@@ -790,11 +790,11 @@ impl Parser<'_> {
             ));
             return self.track_with_components(
                 Expr::Ref(Reference {
-                    sheet: Some(SheetPrefix {
+                    sheet: Some(Box::new(SheetPrefix {
                         name,
                         end_name: Some(end_name),
                         quoted: true,
-                    }),
+                    })),
                     body,
                 }),
                 start.merge(body_span),
@@ -853,11 +853,11 @@ impl Parser<'_> {
             let (body, body_span) = self.parse_ref_body()?;
             return self.track_with_components(
                 Expr::Ref(Reference {
-                    sheet: Some(SheetPrefix {
+                    sheet: Some(Box::new(SheetPrefix {
                         name: ident,
                         end_name: Some(end_name),
                         quoted: end_quoted,
-                    }),
+                    })),
                     body,
                 }),
                 start.merge(body_span),
@@ -945,7 +945,7 @@ impl Parser<'_> {
             ));
             return self.track_with_components(
                 Expr::Ref(Reference {
-                    sheet: Some(sheet),
+                    sheet: Some(Box::new(sheet)),
                     body,
                 }),
                 start.merge(body_span),
@@ -981,7 +981,7 @@ impl Parser<'_> {
         components.push(SourceComponent::new(SourceComponentKind::DefinedName, span));
         self.track_with_components(
             Expr::QualifiedName {
-                sheet,
+                sheet: Box::new(sheet),
                 name: name.into_boxed_str(),
             },
             start.merge(span),
@@ -1175,14 +1175,14 @@ impl Parser<'_> {
         };
         components.extend(target_components);
         self.track_with_components(
-            Expr::ExternalReference(ExternalWorkbookReference {
+            Expr::ExternalReference(Box::new(ExternalWorkbookReference {
                 workbook: workbook.into_boxed_str(),
                 sheet,
                 sheet_end,
                 sheet_quoted,
                 quoted,
                 target,
-            }),
+            })),
             start.merge(end),
             components,
         )
@@ -1431,10 +1431,9 @@ fn can_be_postfix_invoked(expr: &Expr) -> bool {
     match expr {
         Expr::Call { name, .. } => is_lambda_name(name),
         Expr::BuiltinCallable(_) | Expr::QualifiedName { .. } => true,
-        Expr::ExternalReference(ExternalWorkbookReference {
-            target: ExternalReferenceTarget::DefinedName(_),
-            ..
-        }) => true,
+        Expr::ExternalReference(reference) => {
+            matches!(reference.target, ExternalReferenceTarget::DefinedName(_))
+        }
         Expr::Paren(inner) => can_be_postfix_invoked(inner),
         _ => false,
     }

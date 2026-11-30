@@ -1410,7 +1410,7 @@ fn inspect_expr(
                 // wrong remedy. Evaluation resolves the prefix in the same order.
                 if let Some(detail) = reference
                     .sheet
-                    .as_ref()
+                    .as_deref()
                     .and_then(SheetPrefix::external_workbook_detail)
                 {
                     issues.push(CalculationIssue::new(
@@ -1419,7 +1419,7 @@ fn inspect_expr(
                     ));
                 } else if let Some(detail) = reference
                     .sheet
-                    .as_ref()
+                    .as_deref()
                     .and_then(SheetPrefix::sheet_range_detail)
                     .filter(|_| matches!(policy.sheet_span, SheetSpanPolicy::Unsupported))
                 {
