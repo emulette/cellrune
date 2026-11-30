@@ -675,6 +675,31 @@ export interface CalculationLimitOptions {
 }
 
 /** Package and semantic read limits to change; each omitted limit keeps its default. */
+/** Package write limits to change when saving; each omitted limit keeps its core default. */
+export interface WriteLimitOptions {
+  readonly maxOutputArchiveBytes?: number;
+  readonly maxEntries?: number;
+  readonly maxEntryUncompressedBytes?: number;
+  readonly maxTotalUncompressedBytes?: number;
+  readonly maxRewrittenXmlBytes?: number;
+  readonly maxXmlDepth?: number;
+  readonly maxEditedSheets?: number;
+  readonly maxEditedCells?: number;
+  readonly maxMaterializedFormulaCells?: number;
+  readonly maxMaterializedSpillCells?: number;
+  readonly maxSharedStrings?: number;
+  readonly maxSharedStringBytes?: number;
+  readonly maxRelationships?: number;
+  readonly maxContentTypes?: number;
+  readonly maxTemporaryStorageBytes?: number;
+  readonly maxVerificationReadBytes?: number;
+  readonly maxPhoneticRunsPerCell?: number;
+  readonly maxTotalPhoneticRuns?: number;
+  readonly maxAnnotatedCells?: number;
+  readonly maxPhoneticTextBytes?: number;
+  readonly maxTotalPhoneticTextBytes?: number;
+}
+
 export interface ReadLimitOptions {
   readonly maxArchiveBytes?: number;
   readonly maxEntries?: number;
@@ -1181,6 +1206,8 @@ export interface FunctionUsageReport {
 
 export interface WriteOptions {
   readonly invalidateUnavailable?: boolean;
+  /** Package write limits; each omitted limit keeps its core default. */
+  readonly writeLimits?: WriteLimitOptions;
 }
 
 export interface SaveOptions extends WriteOptions {
@@ -1192,6 +1219,8 @@ export interface EditSaveOptions extends EditBytesOptions {
 }
 
 export interface EditBytesOptions {
+  /** Package write limits; each omitted limit keeps its core default. */
+  readonly writeLimits?: WriteLimitOptions;
   /**
    * Marks the file whose saved results are as current as those of the file the workbook was
    * opened from, so that `uncalculablePrecedents: "saved_result"` takes them after the file is

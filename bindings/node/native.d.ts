@@ -58,10 +58,10 @@ export declare class NativeWorkbook {
   renameSheet(currentName: string, newName: string): void
   importSheet(expectedRevision: string, source: NativeWorkbook, sheet: string, position: number): NativeEditReceipt
   deleteSheet(name: string): void
-  toBytes(invalidateUnavailable: boolean): Promise<Buffer>
-  savePath(path: string, invalidateUnavailable: boolean, replaceExisting: boolean): Promise<NativeWriteReport>
-  editsToBytes(savedResultMark: boolean): Promise<Buffer>
-  saveEditsPath(path: string, replaceExisting: boolean, savedResultMark: boolean): Promise<NativeEditWriteReport>
+  toBytes(invalidateUnavailable: boolean, limitsJson?: string | undefined | null): Promise<Buffer>
+  savePath(path: string, invalidateUnavailable: boolean, replaceExisting: boolean, limitsJson?: string | undefined | null): Promise<NativeWriteReport>
+  editsToBytes(savedResultMark: boolean, limitsJson?: string | undefined | null): Promise<Buffer>
+  saveEditsPath(path: string, replaceExisting: boolean, savedResultMark: boolean, limitsJson?: string | undefined | null): Promise<NativeEditWriteReport>
 }
 
 export declare function createWorkbook(): NativeWorkbook

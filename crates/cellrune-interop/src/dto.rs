@@ -675,6 +675,75 @@ pub struct EditReceiptV2Dto {
     pub changed_table_ids: Vec<u32>,
 }
 
+/// Package write limits to change when saving; each omitted limit keeps its core default.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WriteLimitOptionsDto {
+    /// Maximum completed ZIP archive size.
+    #[serde(default)]
+    pub max_output_archive_bytes: Option<u64>,
+    /// Maximum output ZIP entry count.
+    #[serde(default)]
+    pub max_entries: Option<u64>,
+    /// Maximum uncompressed size of one output entry.
+    #[serde(default)]
+    pub max_entry_uncompressed_bytes: Option<u64>,
+    /// Maximum combined uncompressed output size.
+    #[serde(default)]
+    pub max_total_uncompressed_bytes: Option<u64>,
+    /// Maximum combined rewritten XML size.
+    #[serde(default)]
+    pub max_rewritten_xml_bytes: Option<u64>,
+    /// Maximum generated XML nesting depth.
+    #[serde(default)]
+    pub max_xml_depth: Option<u64>,
+    /// Maximum edited sheet count.
+    #[serde(default)]
+    pub max_edited_sheets: Option<u64>,
+    /// Maximum edited cell count.
+    #[serde(default)]
+    pub max_edited_cells: Option<u64>,
+    /// Maximum direct formula result count.
+    #[serde(default)]
+    pub max_materialized_formula_cells: Option<u64>,
+    /// Maximum spill-follower result count.
+    #[serde(default)]
+    pub max_materialized_spill_cells: Option<u64>,
+    /// Maximum generated shared-string count.
+    #[serde(default)]
+    pub max_shared_strings: Option<u64>,
+    /// Maximum generated shared-string UTF-8 byte count.
+    #[serde(default)]
+    pub max_shared_string_bytes: Option<u64>,
+    /// Maximum generated relationship count.
+    #[serde(default)]
+    pub max_relationships: Option<u64>,
+    /// Maximum generated content-type declaration count.
+    #[serde(default)]
+    pub max_content_types: Option<u64>,
+    /// Maximum temporary-storage byte count.
+    #[serde(default)]
+    pub max_temporary_storage_bytes: Option<u64>,
+    /// Maximum bytes consumed while reopening output.
+    #[serde(default)]
+    pub max_verification_read_bytes: Option<u64>,
+    /// Maximum phonetic run count in one authored cell.
+    #[serde(default)]
+    pub max_phonetic_runs_per_cell: Option<u64>,
+    /// Maximum combined authored phonetic run count.
+    #[serde(default)]
+    pub max_total_phonetic_runs: Option<u64>,
+    /// Maximum number of annotated cells in generated output.
+    #[serde(default)]
+    pub max_annotated_cells: Option<u64>,
+    /// Maximum UTF-8 byte length of one authored phonetic run.
+    #[serde(default)]
+    pub max_phonetic_text_bytes: Option<u64>,
+    /// Maximum combined UTF-8 bytes of authored phonetic text.
+    #[serde(default)]
+    pub max_total_phonetic_text_bytes: Option<u64>,
+}
+
 /// Options for saving a session's edits into its source package without calculating.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -687,6 +756,9 @@ pub struct EditWriteOptionsDto {
     /// the file is opened again, while it still matches the mark. Off by default.
     #[serde(default)]
     pub saved_result_mark: bool,
+    /// Package write limits; each omitted limit keeps its core default.
+    #[serde(default)]
+    pub write_limits: WriteLimitOptionsDto,
 }
 
 /// Save behavior exposed across language boundaries.
@@ -697,6 +769,9 @@ pub struct WriteOptionsDto {
     pub invalidate_unavailable: bool,
     /// Whether a path save may replace an existing destination.
     pub replace_existing: bool,
+    /// Package write limits; each omitted limit keeps its core default.
+    #[serde(default)]
+    pub write_limits: WriteLimitOptionsDto,
 }
 
 /// A transport-safe spreadsheet value.

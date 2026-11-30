@@ -376,6 +376,7 @@ These codes come from `cellrune-mcp` for configuration, filesystem roots, reside
 | `mcp.path.input_not_file` | Input workbook path is not a regular file. |
 | `mcp.input.byte_limit_exceeded` | Input workbook exceeds the configured byte limit. |
 | `mcp.output.overwrite_disallowed` | Server policy does not allow replacing workbooks. |
+| `mcp.output.write_limit_above_maximum` | Requested write limit exceeds the server's maximum for it. |
 | `mcp.session.not_found` | Workbook session does not exist. |
 | `mcp.session.expired` | Workbook session expired. |
 | `mcp.session.busy` | Workbook session is busy. |

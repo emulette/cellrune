@@ -59,7 +59,8 @@ pub use dto::{
     TransactionDetailItemDto, TransactionDetailSectionDto, TransactionImpactCoverageDto,
     TransactionImpactPageDto, UnrestoredContentDto, WorkbookChangeDto, WorkbookChangeV2Dto,
     WorkbookFingerprintDto, WorkbookSummaryDto, WorkbookTransactionReceiptDto,
-    WorkbookTransactionReportDto, WritableCellValueDto, WriteOptionsDto, WriteReportDto,
+    WorkbookTransactionReportDto, WritableCellValueDto, WriteLimitOptionsDto, WriteOptionsDto,
+    WriteReportDto,
 };
 pub use error::{ErrorDetails, InteropError, InteropErrorKind, LimitDiagnosticsDto};
 pub use format_dto::{

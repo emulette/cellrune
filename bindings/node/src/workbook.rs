@@ -534,14 +534,19 @@ impl NativeWorkbook {
     }
 
     #[napi(ts_return_type = "Promise<Buffer>", catch_unwind)]
-    pub fn to_bytes(&self, invalidate_unavailable: bool) -> AsyncTask<BytesTask> {
-        AsyncTask::new(BytesTask {
+    pub fn to_bytes(
+        &self,
+        invalidate_unavailable: bool,
+        limits_json: Option<String>,
+    ) -> napi::Result<AsyncTask<BytesTask>> {
+        Ok(AsyncTask::new(BytesTask {
             session: Arc::clone(&self.session),
             options: WriteOptionsDto {
                 invalidate_unavailable,
                 replace_existing: false,
+                write_limits: limit_options(limits_json.as_deref())?,
             },
-        })
+        }))
     }
 
     #[napi(ts_return_type = "Promise<NativeWriteReport>", catch_unwind)]
@@ -550,26 +555,33 @@ impl NativeWorkbook {
         path: String,
         invalidate_unavailable: bool,
         replace_existing: bool,
-    ) -> AsyncTask<SavePathTask> {
-        AsyncTask::new(SavePathTask {
+        limits_json: Option<String>,
+    ) -> napi::Result<AsyncTask<SavePathTask>> {
+        Ok(AsyncTask::new(SavePathTask {
             session: Arc::clone(&self.session),
             path,
             options: WriteOptionsDto {
                 invalidate_unavailable,
                 replace_existing,
+                write_limits: limit_options(limits_json.as_deref())?,
             },
-        })
+        }))
     }
 
     #[napi(ts_return_type = "Promise<Buffer>", catch_unwind)]
-    pub fn edits_to_bytes(&self, saved_result_mark: bool) -> AsyncTask<EditsBytesTask> {
-        AsyncTask::new(EditsBytesTask {
+    pub fn edits_to_bytes(
+        &self,
+        saved_result_mark: bool,
+        limits_json: Option<String>,
+    ) -> napi::Result<AsyncTask<EditsBytesTask>> {
+        Ok(AsyncTask::new(EditsBytesTask {
             session: Arc::clone(&self.session),
             options: EditWriteOptionsDto {
                 replace_existing: false,
                 saved_result_mark,
+                write_limits: limit_options(limits_json.as_deref())?,
             },
-        })
+        }))
     }
 
     #[napi(ts_return_type = "Promise<NativeEditWriteReport>", catch_unwind)]
@@ -578,15 +590,17 @@ impl NativeWorkbook {
         path: String,
         replace_existing: bool,
         saved_result_mark: bool,
-    ) -> AsyncTask<SaveEditsPathTask> {
-        AsyncTask::new(SaveEditsPathTask {
+        limits_json: Option<String>,
+    ) -> napi::Result<AsyncTask<SaveEditsPathTask>> {
+        Ok(AsyncTask::new(SaveEditsPathTask {
             session: Arc::clone(&self.session),
             path,
             options: EditWriteOptionsDto {
                 replace_existing,
                 saved_result_mark,
+                write_limits: limit_options(limits_json.as_deref())?,
             },
-        })
+        }))
     }
 }
 

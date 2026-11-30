@@ -8,7 +8,8 @@ use cellrune::{
     RecalculationWritePolicy, SavedResult, SheetId, SheetVisibility, TransactionDetailItem,
     TransactionDetailSection, TransactionImpactCause, TransactionImpactCoverage,
     TransactionIssueChangeKind, WorkbookDraft, WorkbookFingerprint, WorkbookSnapshot,
-    WorkbookTransactionReceipt, WorkbookTransactionReport, WriteOptions, XlsxDocumentKind,
+    WorkbookTransactionReceipt, WorkbookTransactionReport, WriteLimits, WriteOptions,
+    XlsxDocumentKind,
 };
 
 use crate::diagnostic::diagnostic_dto;
@@ -23,7 +24,7 @@ use crate::{
     TransactionDetailCountsDto, TransactionDetailItemDto, TransactionDetailSectionDto,
     TransactionImpactCoverageDto, TransactionImpactPageDto, WorkbookFingerprintDto,
     WorkbookTransactionReceiptDto, WorkbookTransactionReportDto, WritableCellValueDto,
-    WriteOptionsDto, WriteReportDto,
+    WriteLimitOptionsDto, WriteOptionsDto, WriteReportDto,
 };
 
 pub(crate) fn workbook_fingerprint(value: WorkbookFingerprint) -> WorkbookFingerprintDto {
@@ -304,17 +305,159 @@ pub(crate) const fn recalculation_mode(mode: RecalculationModeDto) -> Recalculat
     }
 }
 
+impl WriteLimitOptionsDto {
+    /// Returns every write limit at its core default.
+    pub fn core_defaults() -> Self {
+        let limits = WriteLimits::default();
+        Self {
+            max_output_archive_bytes: Some(limits.max_output_archive_bytes()),
+            max_entries: Some(limits.max_entries()),
+            max_entry_uncompressed_bytes: Some(limits.max_entry_uncompressed_bytes()),
+            max_total_uncompressed_bytes: Some(limits.max_total_uncompressed_bytes()),
+            max_rewritten_xml_bytes: Some(limits.max_rewritten_xml_bytes()),
+            max_xml_depth: Some(limits.max_xml_depth()),
+            max_edited_sheets: Some(limits.max_edited_sheets()),
+            max_edited_cells: Some(limits.max_edited_cells()),
+            max_materialized_formula_cells: Some(limits.max_materialized_formula_cells()),
+            max_materialized_spill_cells: Some(limits.max_materialized_spill_cells()),
+            max_shared_strings: Some(limits.max_shared_strings()),
+            max_shared_string_bytes: Some(limits.max_shared_string_bytes()),
+            max_relationships: Some(limits.max_relationships()),
+            max_content_types: Some(limits.max_content_types()),
+            max_temporary_storage_bytes: Some(limits.max_temporary_storage_bytes()),
+            max_verification_read_bytes: Some(limits.max_verification_read_bytes()),
+            max_phonetic_runs_per_cell: Some(limits.max_phonetic_runs_per_cell()),
+            max_total_phonetic_runs: Some(limits.max_total_phonetic_runs()),
+            max_annotated_cells: Some(limits.max_annotated_cells()),
+            max_phonetic_text_bytes: Some(limits.max_phonetic_text_bytes()),
+            max_total_phonetic_text_bytes: Some(limits.max_total_phonetic_text_bytes()),
+        }
+    }
+}
+
+pub(crate) fn write_limits(options: WriteLimitOptionsDto) -> Result<WriteLimits, InteropError> {
+    let mut limits = WriteLimits::default();
+    if let Some(value) = options.max_output_archive_bytes {
+        limits = limits
+            .with_max_output_archive_bytes(value)
+            .map_err(InteropError::invalid_limit)?;
+    }
+    if let Some(value) = options.max_entries {
+        limits = limits
+            .with_max_entries(value)
+            .map_err(InteropError::invalid_limit)?;
+    }
+    if let Some(value) = options.max_entry_uncompressed_bytes {
+        limits = limits
+            .with_max_entry_uncompressed_bytes(value)
+            .map_err(InteropError::invalid_limit)?;
+    }
+    if let Some(value) = options.max_total_uncompressed_bytes {
+        limits = limits
+            .with_max_total_uncompressed_bytes(value)
+            .map_err(InteropError::invalid_limit)?;
+    }
+    if let Some(value) = options.max_rewritten_xml_bytes {
+        limits = limits
+            .with_max_rewritten_xml_bytes(value)
+            .map_err(InteropError::invalid_limit)?;
+    }
+    if let Some(value) = options.max_xml_depth {
+        limits = limits
+            .with_max_xml_depth(value)
+            .map_err(InteropError::invalid_limit)?;
+    }
+    if let Some(value) = options.max_edited_sheets {
+        limits = limits
+            .with_max_edited_sheets(value)
+            .map_err(InteropError::invalid_limit)?;
+    }
+    if let Some(value) = options.max_edited_cells {
+        limits = limits
+            .with_max_edited_cells(value)
+            .map_err(InteropError::invalid_limit)?;
+    }
+    if let Some(value) = options.max_materialized_formula_cells {
+        limits = limits
+            .with_max_materialized_formula_cells(value)
+            .map_err(InteropError::invalid_limit)?;
+    }
+    if let Some(value) = options.max_materialized_spill_cells {
+        limits = limits
+            .with_max_materialized_spill_cells(value)
+            .map_err(InteropError::invalid_limit)?;
+    }
+    if let Some(value) = options.max_shared_strings {
+        limits = limits
+            .with_max_shared_strings(value)
+            .map_err(InteropError::invalid_limit)?;
+    }
+    if let Some(value) = options.max_shared_string_bytes {
+        limits = limits
+            .with_max_shared_string_bytes(value)
+            .map_err(InteropError::invalid_limit)?;
+    }
+    if let Some(value) = options.max_relationships {
+        limits = limits
+            .with_max_relationships(value)
+            .map_err(InteropError::invalid_limit)?;
+    }
+    if let Some(value) = options.max_content_types {
+        limits = limits
+            .with_max_content_types(value)
+            .map_err(InteropError::invalid_limit)?;
+    }
+    if let Some(value) = options.max_temporary_storage_bytes {
+        limits = limits
+            .with_max_temporary_storage_bytes(value)
+            .map_err(InteropError::invalid_limit)?;
+    }
+    if let Some(value) = options.max_verification_read_bytes {
+        limits = limits
+            .with_max_verification_read_bytes(value)
+            .map_err(InteropError::invalid_limit)?;
+    }
+    if let Some(value) = options.max_phonetic_runs_per_cell {
+        limits = limits
+            .with_max_phonetic_runs_per_cell(value)
+            .map_err(InteropError::invalid_limit)?;
+    }
+    if let Some(value) = options.max_total_phonetic_runs {
+        limits = limits
+            .with_max_total_phonetic_runs(value)
+            .map_err(InteropError::invalid_limit)?;
+    }
+    if let Some(value) = options.max_annotated_cells {
+        limits = limits
+            .with_max_annotated_cells(value)
+            .map_err(InteropError::invalid_limit)?;
+    }
+    if let Some(value) = options.max_phonetic_text_bytes {
+        limits = limits
+            .with_max_phonetic_text_bytes(value)
+            .map_err(InteropError::invalid_limit)?;
+    }
+    if let Some(value) = options.max_total_phonetic_text_bytes {
+        limits = limits
+            .with_max_total_phonetic_text_bytes(value)
+            .map_err(InteropError::invalid_limit)?;
+    }
+    Ok(limits)
+}
+
 pub(crate) fn write_options(
     options: WriteOptionsDto,
-    replace_existing: bool,
-) -> RecalculationWriteOptions {
+) -> Result<RecalculationWriteOptions, InteropError> {
     let policy = if options.invalidate_unavailable {
         RecalculationWritePolicy::InvalidateUnavailable
     } else {
         RecalculationWritePolicy::RequireComplete
     };
-    RecalculationWriteOptions::new(WriteOptions::default().with_replace_existing(replace_existing))
-        .with_policy(policy)
+    Ok(RecalculationWriteOptions::new(
+        WriteOptions::new(write_limits(options.write_limits)?)
+            .with_replace_existing(options.replace_existing),
+    )
+    .with_policy(policy))
 }
 
 pub(crate) fn value_from_dto(value: WritableCellValueDto) -> Result<CellValue, InteropError> {

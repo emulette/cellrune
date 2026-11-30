@@ -615,8 +615,9 @@ class Workbook {
       options.invalidateUnavailable,
       "invalidateUnavailable",
     );
+    const limits = limitsJson(options.writeLimits, "writeLimits");
     const task = withSyncErrors(() =>
-      this.#session().toBytes(options.invalidateUnavailable ?? false),
+      this.#session().toBytes(options.invalidateUnavailable ?? false, limits),
     );
     return withErrors(task);
   }
@@ -629,11 +630,13 @@ class Workbook {
       "invalidateUnavailable",
     );
     requireOptionalBoolean(options.replaceExisting, "replaceExisting");
+    const limits = limitsJson(options.writeLimits, "writeLimits");
     const task = withSyncErrors(() =>
       this.#session().savePath(
         path,
         options.invalidateUnavailable ?? false,
         options.replaceExisting ?? false,
+        limits,
       ),
     );
     return normalizeWriteReport(await withErrors(task));
@@ -641,10 +644,11 @@ class Workbook {
 
   async editsToBytes(options = {}) {
     requireOptions(options);
-    requireOptionKeys(options, ["savedResultMark"]);
+    requireOptionKeys(options, ["savedResultMark", "writeLimits"]);
     requireOptionalBoolean(options.savedResultMark, "savedResultMark");
+    const limits = limitsJson(options.writeLimits, "writeLimits");
     const task = withSyncErrors(() =>
-      this.#session().editsToBytes(options.savedResultMark ?? false),
+      this.#session().editsToBytes(options.savedResultMark ?? false, limits),
     );
     return withErrors(task);
   }
@@ -654,11 +658,13 @@ class Workbook {
     requireOptions(options);
     requireOptionalBoolean(options.replaceExisting, "replaceExisting");
     requireOptionalBoolean(options.savedResultMark, "savedResultMark");
+    const limits = limitsJson(options.writeLimits, "writeLimits");
     const task = withSyncErrors(() =>
       this.#session().saveEditsPath(
         path,
         options.replaceExisting ?? false,
         options.savedResultMark ?? false,
+        limits,
       ),
     );
     return normalizeEditWriteReport(await withErrors(task));

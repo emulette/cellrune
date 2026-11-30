@@ -39,6 +39,7 @@ from ._types import (
     WorkbookChangeV2,
     WorkbookSummary,
     WorkbookTransactionReceipt,
+    WriteLimitOptions,
     WriteReport,
 )
 
@@ -289,19 +290,31 @@ class Workbook:
     def add_sheet(self, name: str) -> int: ...
     def rename_sheet(self, current_name: str, new_name: str) -> None: ...
     def delete_sheet(self, name: str) -> None: ...
-    def to_bytes(self, *, invalidate_unavailable: bool = False) -> bytes: ...
+    def to_bytes(
+        self,
+        *,
+        invalidate_unavailable: bool = False,
+        write_limits: WriteLimitOptions | None = None,
+    ) -> bytes: ...
     def save(
         self,
         path: str | PathLike[str],
         *,
         invalidate_unavailable: bool = False,
         replace_existing: bool = False,
+        write_limits: WriteLimitOptions | None = None,
     ) -> WriteReport: ...
-    def edits_to_bytes(self, *, saved_result_mark: bool = False) -> bytes: ...
+    def edits_to_bytes(
+        self,
+        *,
+        saved_result_mark: bool = False,
+        write_limits: WriteLimitOptions | None = None,
+    ) -> bytes: ...
     def save_edits(
         self,
         path: str | PathLike[str],
         *,
         replace_existing: bool = False,
         saved_result_mark: bool = False,
+        write_limits: WriteLimitOptions | None = None,
     ) -> EditWriteReport: ...

@@ -13,6 +13,7 @@ from cellrune import (
     LocaleProfile,
     ReadLimitOptions,
     Workbook,
+    WriteLimitOptions,
     format_display_text,
     function_catalog,
 )
@@ -513,6 +514,28 @@ def assert_limits() -> None:
     else:
         raise AssertionError("a lowered read limit did not reject the package")
     Workbook.from_bytes(package, read_limits={"max_entry_uncompressed_bytes": 1 << 20})
+    source.to_bytes(write_limits={"max_entries": 64})
+    for write_limits, code in [
+        ({"max_entries": 1}, "xlsx.write.resource_limit_exceeded"),
+        ({"max_entries": 0}, "interop.limit.invalid"),
+        ({"max_entrys": 64}, "interop.limit.payload_invalid"),
+        ([64], "interop.limit.payload_invalid"),
+    ]:
+        try:
+            source.to_bytes(write_limits=cast(WriteLimitOptions, write_limits))
+        except CellRuneError as error:
+            assert error.code == code, (write_limits, error.code)
+        else:
+            raise AssertionError(f"{write_limits} was accepted")
+    edited = Workbook.from_bytes(package)
+    edited.set_number("Sheet1", "A1", 2.0)
+    edited.edits_to_bytes(write_limits={"max_edited_cells": 1})
+    try:
+        edited.edits_to_bytes(write_limits={"max_entries": 1})
+    except CellRuneError as error:
+        assert error.code == "xlsx.write.resource_limit_exceeded", error.code
+    else:
+        raise AssertionError("a lowered write limit did not reject the edits save")
     for read_limits in ([1], [], {"max_entry_uncompressed_bytes": None}):
         try:
             Workbook.from_bytes(package, read_limits=cast(ReadLimitOptions, read_limits))

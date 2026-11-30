@@ -86,6 +86,30 @@ class ReadLimitOptions(TypedDict, total=False):
     max_total_phonetic_text_bytes: int
 
 
+class WriteLimitOptions(TypedDict, total=False):
+    max_output_archive_bytes: int
+    max_entries: int
+    max_entry_uncompressed_bytes: int
+    max_total_uncompressed_bytes: int
+    max_rewritten_xml_bytes: int
+    max_xml_depth: int
+    max_edited_sheets: int
+    max_edited_cells: int
+    max_materialized_formula_cells: int
+    max_materialized_spill_cells: int
+    max_shared_strings: int
+    max_shared_string_bytes: int
+    max_relationships: int
+    max_content_types: int
+    max_temporary_storage_bytes: int
+    max_verification_read_bytes: int
+    max_phonetic_runs_per_cell: int
+    max_total_phonetic_runs: int
+    max_annotated_cells: int
+    max_phonetic_text_bytes: int
+    max_total_phonetic_text_bytes: int
+
+
 class LimitDiagnostics(TypedDict, total=False):
     name: str
     observed: int

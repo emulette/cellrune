@@ -43,6 +43,7 @@ from cellrune import (
     WorkbookChangeV2,
     WorkbookTransactionReceipt,
     format_display_text,
+    WriteLimitOptions,
     WriteReport,
     function_catalog,
 )
@@ -284,7 +285,8 @@ def check() -> None:
             content["kind"].upper()
         reopened.apply_changes_v2(reopened.summary()["semantic_revision"], inverse["changes"])
     reopened.close()
-    write_report: WriteReport = workbook.save("typing-check.xlsx")
+    write_limits: WriteLimitOptions = {"max_output_archive_bytes": 1 << 30}
+    write_report: WriteReport = workbook.save("typing-check.xlsx", write_limits=write_limits)
     write_report["output_sha256"].upper()
     if not write_report["diagnostics_truncated"]:
         for written in write_report["diagnostics"]:

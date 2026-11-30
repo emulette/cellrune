@@ -1298,9 +1298,11 @@ also requires server-level overwrite opt-in. Returns the shared CellRune write r
             .resolve_output(&args.path, args.replace_existing)?;
         let handle = self.sessions.get(&args.session_id)?;
         let workbook = handle.workbook().clone();
+        self.config.check_write_limits(&args.write_limits)?;
         let options = WriteOptionsDto {
             invalidate_unavailable: args.invalidate_unavailable,
             replace_existing: args.replace_existing,
+            write_limits: args.write_limits,
         };
         let prepared = join_result(
             tokio::task::spawn_blocking(move || workbook.blocking_lock().prepare_save(options))
@@ -1350,9 +1352,11 @@ false by default and also requires server-level overwrite opt-in.",
             .resolve_output(&args.path, args.replace_existing)?;
         let handle = self.sessions.get(&args.session_id)?;
         let workbook = handle.workbook().clone();
+        self.config.check_write_limits(&args.write_limits)?;
         let options = EditWriteOptionsDto {
             replace_existing: args.replace_existing,
             saved_result_mark: args.saved_result_mark,
+            write_limits: args.write_limits,
         };
         let prepared = join_result(
             tokio::task::spawn_blocking(move || {

@@ -1,7 +1,7 @@
 use cellrune_interop::{
     ArithmeticSemanticsDto, EditBatchDto, EditBatchV2Dto, EditWriteReportDto,
     FinancialSolverSemanticsDto, LocaleProfileDto, PreviewCursorDto, TransactionDetailSectionDto,
-    WorkbookSummaryDto, WriteReportDto,
+    WorkbookSummaryDto, WriteLimitOptionsDto, WriteReportDto,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -425,6 +425,10 @@ pub(crate) struct SaveEditsArgs {
     /// `uncalculable_precedents: saved_result` takes them after the file is opened again.
     #[serde(default)]
     pub(crate) saved_result_mark: bool,
+    /// Package write limits; each omitted limit keeps its core default, and each may be at most
+    /// the server's `--write-limit-multiplier` times that default.
+    #[serde(default)]
+    pub(crate) write_limits: WriteLimitOptionsDto,
 }
 
 /// Input for a verified, atomic workbook Save As operation.
@@ -441,6 +445,10 @@ pub(crate) struct SaveWorkbookArgs {
     /// Replace an existing file; also requires the server's `--allow-overwrite` opt-in.
     #[serde(default)]
     pub(crate) replace_existing: bool,
+    /// Package write limits; each omitted limit keeps its core default, and each may be at most
+    /// the server's `--write-limit-multiplier` times that default.
+    #[serde(default)]
+    pub(crate) write_limits: WriteLimitOptionsDto,
 }
 
 /// Result of creating or opening one resident workbook session.

@@ -30,6 +30,7 @@ import {
   type WorkbookTransactionReceipt,
   type WorkbookChange,
   type WorkbookChangeV2,
+  type WriteLimitOptions,
   type WriteReport,
   Workbook,
   formatDisplayText,
@@ -151,7 +152,8 @@ async function check(): Promise<void> {
   if (value.kind === "number") {
     value.value.toFixed(2);
   }
-  const bytes: Buffer = await workbook.toBytes();
+  const writeLimits: WriteLimitOptions = { maxOutputArchiveBytes: 1 << 30 };
+  const bytes: Buffer = await workbook.toBytes({ writeLimits });
   const writeReport: WriteReport = await workbook.save("typing-check.xlsx");
   writeReport.outputSha256.toUpperCase();
   writeReport.diagnostics[0]?.location?.source.toUpperCase();

@@ -3,7 +3,8 @@ use std::path::PathBuf;
 
 use cellrune_mcp::{
     CellruneMcpServer, DEFAULT_MAX_RESPONSE_BYTES, DEFAULT_MAX_SESSIONS,
-    DEFAULT_MAX_WORKBOOK_BYTES, DEFAULT_SESSION_TTL_SECONDS, ServerConfig,
+    DEFAULT_MAX_WORKBOOK_BYTES, DEFAULT_SESSION_TTL_SECONDS, DEFAULT_WRITE_LIMIT_MULTIPLIER,
+    ServerConfig,
 };
 use clap::{Parser, ValueEnum};
 use rmcp::{ServiceExt, transport::stdio};
@@ -59,6 +60,10 @@ struct Cli {
     #[arg(long, default_value_t = DEFAULT_MAX_WORKBOOK_BYTES)]
     max_workbook_bytes: u64,
 
+    /// Multiple of each core write limit, from 1 through 64, up to which a save may raise it.
+    #[arg(long, default_value_t = DEFAULT_WRITE_LIMIT_MULTIPLIER)]
+    write_limit_multiplier: u64,
+
     /// Permit a tool request with replace_existing=true to overwrite a destination.
     #[arg(long, default_value_t = false)]
     allow_overwrite: bool,
@@ -87,7 +92,8 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
         cli.max_response_bytes,
         cli.max_workbook_bytes,
         cli.allow_overwrite,
-    )?;
+    )?
+    .with_write_limit_multiplier(cli.write_limit_multiplier)?;
     tracing::info!(
         allowed_root_count = config.roots().len(),
         max_sessions = config.max_sessions(),

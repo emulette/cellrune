@@ -21,6 +21,8 @@ pub(crate) enum McpCode {
     InputByteLimitExceeded,
     /// Server policy does not allow replacing workbooks.
     OutputOverwriteDisallowed,
+    /// Requested write limit exceeds the server's maximum for it.
+    OutputWriteLimitAboveMaximum,
     /// Workbook session does not exist.
     SessionNotFound,
     /// Workbook session expired.
@@ -62,6 +64,7 @@ impl McpCode {
             Self::PathInputNotFile => "mcp.path.input_not_file",
             Self::InputByteLimitExceeded => "mcp.input.byte_limit_exceeded",
             Self::OutputOverwriteDisallowed => "mcp.output.overwrite_disallowed",
+            Self::OutputWriteLimitAboveMaximum => "mcp.output.write_limit_above_maximum",
             Self::SessionNotFound => "mcp.session.not_found",
             Self::SessionExpired => "mcp.session.expired",
             Self::SessionBusy => "mcp.session.busy",
@@ -128,6 +131,7 @@ mod tests {
             PathInputNotFile,
             InputByteLimitExceeded,
             OutputOverwriteDisallowed,
+            OutputWriteLimitAboveMaximum,
             SessionNotFound,
             SessionExpired,
             SessionBusy,

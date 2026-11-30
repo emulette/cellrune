@@ -169,6 +169,32 @@ async function assertEditsSave() {
   });
 }
 
+async function assertWriteLimits() {
+  const source = Workbook.create();
+  source.setNumber("Sheet1", "A1", 1);
+  await source.calculate();
+  const bytes = await source.toBytes({ writeLimits: { maxEntries: 64 } });
+  for (const [writeLimits, code] of [
+    [{ maxEntries: 1 }, "xlsx.write.resource_limit_exceeded"],
+    [{ maxEntries: 0 }, "interop.limit.invalid"],
+    [{ max_entries: 64 }, "interop.limit.payload_invalid"],
+    [{ maxEntrys: 64 }, "interop.limit.payload_invalid"],
+  ]) {
+    await assert.rejects(source.toBytes({ writeLimits }), (error) => {
+      assert.ok(error instanceof CellRuneError);
+      assert.equal(error.code, code, JSON.stringify(writeLimits));
+      return true;
+    });
+  }
+  const edited = await Workbook.fromBytes(bytes);
+  edited.setNumber("Sheet1", "A1", 2);
+  await edited.editsToBytes({ writeLimits: { maxEditedCells: 1 } });
+  await assert.rejects(
+    edited.editsToBytes({ writeLimits: { maxEntries: 1 } }),
+    (error) => error.code === "xlsx.write.resource_limit_exceeded",
+  );
+}
+
 async function assertLimits() {
   const workbook = Workbook.create();
   workbook.setFormula("Sheet1", "A1", "=SUM(B1:B200)");
@@ -1269,6 +1295,7 @@ async function main() {
   await assertDiagnostics();
   await assertCapabilityScan();
   await assertLimits();
+  await assertWriteLimits();
   await assertEditsSave();
   require("./function-usage.cjs")();
   await require("./compatibility.cjs")();

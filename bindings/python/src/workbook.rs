@@ -8,7 +8,8 @@ use cellrune_interop::{
     FinancialSolverSemanticsDto, InteropError, LocaleDto, LocaleProfileDto, PreviewCursorDto,
     RangeReadOptionsDto, RangeRequestDto, RangeValuesRequestDto, RangeWriteRequestDto,
     ReadLimitOptionsDto, RecalculationModeDto, SheetPageRequestDto, TransactionDetailSectionDto,
-    WorkbookPageRequestDto, WorkbookSession, WritableCellValueDto, WriteOptionsDto,
+    WorkbookPageRequestDto, WorkbookSession, WritableCellValueDto, WriteLimitOptionsDto,
+    WriteOptionsDto,
 };
 use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyBool, PyBytes, PyDict, PyInt, PyList};
@@ -843,36 +844,48 @@ impl Workbook {
             .map_err(|error| into_py_error(py, error))
     }
 
-    #[pyo3(signature = (*, invalidate_unavailable=false))]
+    #[pyo3(signature = (*, invalidate_unavailable=false, write_limits=None))]
     pub fn to_bytes<'py>(
         &self,
         py: Python<'py>,
         invalidate_unavailable: bool,
+        write_limits: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<Bound<'py, PyBytes>> {
+        let write_limits = limits_from_python::<WriteLimitOptionsDto>(py, write_limits)?;
         let result = py.detach(|| {
             self.lock_interop_wait()?.save_bytes(WriteOptionsDto {
                 invalidate_unavailable,
                 replace_existing: false,
+                write_limits,
             })
         });
         let (bytes, _) = result.map_err(|error| into_py_error(py, error))?;
         Ok(PyBytes::new(py, &bytes))
     }
 
-    #[pyo3(signature = (path, *, invalidate_unavailable=false, replace_existing=false))]
+    #[pyo3(signature = (
+        path,
+        *,
+        invalidate_unavailable=false,
+        replace_existing=false,
+        write_limits=None
+    ))]
     pub fn save<'py>(
         &self,
         py: Python<'py>,
         path: PathBuf,
         invalidate_unavailable: bool,
         replace_existing: bool,
+        write_limits: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<Bound<'py, PyDict>> {
+        let write_limits = limits_from_python::<WriteLimitOptionsDto>(py, write_limits)?;
         let result = py.detach(move || {
             self.lock_interop_wait()?.save_path(
                 path,
                 WriteOptionsDto {
                     invalidate_unavailable,
                     replace_existing,
+                    write_limits,
                 },
             )
         });
@@ -880,37 +893,49 @@ impl Workbook {
         conversion::write_report(py, &report)
     }
 
-    #[pyo3(signature = (*, saved_result_mark=false))]
+    #[pyo3(signature = (*, saved_result_mark=false, write_limits=None))]
     pub fn edits_to_bytes<'py>(
         &self,
         py: Python<'py>,
         saved_result_mark: bool,
+        write_limits: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<Bound<'py, PyBytes>> {
+        let write_limits = limits_from_python::<WriteLimitOptionsDto>(py, write_limits)?;
         let result = py.detach(|| {
             self.lock_interop_wait()?
                 .save_edits_bytes_with(EditWriteOptionsDto {
                     replace_existing: false,
                     saved_result_mark,
+                    write_limits,
                 })
         });
         let (bytes, _) = result.map_err(|error| into_py_error(py, error))?;
         Ok(PyBytes::new(py, &bytes))
     }
 
-    #[pyo3(signature = (path, *, replace_existing=false, saved_result_mark=false))]
+    #[pyo3(signature = (
+        path,
+        *,
+        replace_existing=false,
+        saved_result_mark=false,
+        write_limits=None
+    ))]
     pub fn save_edits<'py>(
         &self,
         py: Python<'py>,
         path: PathBuf,
         replace_existing: bool,
         saved_result_mark: bool,
+        write_limits: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<Bound<'py, PyDict>> {
+        let write_limits = limits_from_python::<WriteLimitOptionsDto>(py, write_limits)?;
         let result = py.detach(move || {
             self.lock_interop_wait()?.save_edits_path(
                 path,
                 EditWriteOptionsDto {
                     replace_existing,
                     saved_result_mark,
+                    write_limits,
                 },
             )
         });

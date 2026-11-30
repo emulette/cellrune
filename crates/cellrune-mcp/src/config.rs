@@ -8,6 +8,8 @@ use std::time::Duration;
 use cap_std::ambient_authority;
 use cap_std::fs::{Dir, File};
 
+use cellrune_interop::WriteLimitOptionsDto;
+
 use crate::error::McpError;
 
 /// Default maximum number of resident workbook sessions.
@@ -26,12 +28,17 @@ pub const MAX_RESPONSE_BYTES: usize = 16_777_216;
 pub const DEFAULT_MAX_WORKBOOK_BYTES: u64 = 104_857_600;
 /// Hard upper bound for an accepted workbook file.
 pub const MAX_WORKBOOK_BYTES: u64 = 1_073_741_824;
+/// Default multiple of each core write limit that a save may request.
+pub const DEFAULT_WRITE_LIMIT_MULTIPLIER: u64 = 1;
+/// Hard upper bound for the write limit multiple.
+pub const MAX_WRITE_LIMIT_MULTIPLIER: u64 = 64;
 
 const MIN_RESPONSE_BYTES: usize = 1_024;
 const DETAIL_MAX_SESSIONS: &str = "max_sessions must be between 1 and 256";
 const DETAIL_SESSION_TTL: &str = "session_ttl_seconds must be between 1 and 86400";
 const DETAIL_RESPONSE_BYTES: &str = "max_response_bytes must be between 1024 and 16777216";
 const DETAIL_WORKBOOK_BYTES: &str = "max_workbook_bytes must be between 1 and 1073741824";
+const DETAIL_WRITE_LIMIT_MULTIPLIER: &str = "write_limit_multiplier must be between 1 and 64";
 const DETAIL_PATH_METADATA: &str = "workbook path metadata is unavailable";
 const DETAIL_DESTINATION_PARENT: &str =
     "workbook destination must have an existing parent directory";
@@ -124,6 +131,7 @@ pub struct ServerConfig {
     max_response_bytes: usize,
     max_workbook_bytes: u64,
     allow_overwrite: bool,
+    write_limit_multiplier: u64,
 }
 
 impl ServerConfig {
@@ -194,7 +202,54 @@ impl ServerConfig {
             max_response_bytes,
             max_workbook_bytes,
             allow_overwrite,
+            write_limit_multiplier: DEFAULT_WRITE_LIMIT_MULTIPLIER,
         })
+    }
+
+    /// Sets the multiple of each core write limit that a save may request.
+    ///
+    /// # Errors
+    ///
+    /// Returns a stable configuration error when `multiplier` is outside 1 through 64.
+    pub fn with_write_limit_multiplier(mut self, multiplier: u64) -> Result<Self, McpError> {
+        if !(1..=MAX_WRITE_LIMIT_MULTIPLIER).contains(&multiplier) {
+            return Err(McpError::config_limit(
+                DETAIL_WRITE_LIMIT_MULTIPLIER.to_owned(),
+            ));
+        }
+        self.write_limit_multiplier = multiplier;
+        Ok(self)
+    }
+
+    /// Returns the multiple of each core write limit that a save may request.
+    pub const fn write_limit_multiplier(&self) -> u64 {
+        self.write_limit_multiplier
+    }
+
+    /// Accepts the write limits a save requests when each is at most the configured multiple of
+    /// its core default.
+    ///
+    /// # Errors
+    ///
+    /// Returns a stable policy error naming the first limit above its server maximum.
+    pub fn check_write_limits(&self, requested: &WriteLimitOptionsDto) -> Result<(), McpError> {
+        let requested = serde_json::to_value(requested)
+            .map_err(|error| McpError::serialization(error.to_string()))?;
+        let defaults = serde_json::to_value(WriteLimitOptionsDto::core_defaults())
+            .map_err(|error| McpError::serialization(error.to_string()))?;
+        let Some(requested) = requested.as_object() else {
+            return Ok(());
+        };
+        for (name, value) in requested {
+            let (Some(value), Some(default)) = (value.as_u64(), defaults[name].as_u64()) else {
+                continue;
+            };
+            let maximum = default.saturating_mul(self.write_limit_multiplier);
+            if value > maximum {
+                return Err(McpError::write_limit_above_maximum(name, value, maximum));
+            }
+        }
+        Ok(())
     }
 
     /// Returns the canonical allowed roots.
@@ -469,6 +524,21 @@ mod tests {
             false,
         )
         .expect("test configuration must be valid")
+    }
+
+    #[test]
+    fn the_write_limit_multiplier_is_bounded() {
+        let root = TestDirectory::new("write-limit-multiplier");
+        for multiplier in [0, MAX_WRITE_LIMIT_MULTIPLIER + 1] {
+            let error = config(&root.path)
+                .with_write_limit_multiplier(multiplier)
+                .expect_err("an out-of-range multiplier must fail");
+            assert_eq!(error.payload().code, "mcp.config.limit_invalid");
+        }
+        let config = config(&root.path)
+            .with_write_limit_multiplier(MAX_WRITE_LIMIT_MULTIPLIER)
+            .expect("the largest multiplier must be accepted");
+        assert_eq!(config.write_limit_multiplier(), MAX_WRITE_LIMIT_MULTIPLIER);
     }
 
     #[test]

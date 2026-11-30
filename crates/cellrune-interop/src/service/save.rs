@@ -8,7 +8,7 @@ use cellrune::{
 };
 
 use super::WorkbookSession;
-use crate::convert::{edit_write_report, write_options, write_report};
+use crate::convert::{edit_write_report, write_limits, write_options, write_report};
 use crate::{
     EditWriteOptionsDto, EditWriteReportDto, InteropError, WriteOptionsDto, WriteReportDto,
 };
@@ -42,7 +42,7 @@ impl WorkbookSession {
         let calculation = self
             .current_calculation()
             .ok_or_else(InteropError::calculation_required)?;
-        let converted_options = write_options(options, options.replace_existing);
+        let converted_options = write_options(options)?;
         let output = write_xlsx_draft_bytes(self.engine.draft(), calculation, converted_options)
             .map_err(|error| InteropError::from_write(error, self.engine.workbook()))?;
         let report = write_report(self.engine.workbook(), output.report());
@@ -106,7 +106,7 @@ impl WorkbookSession {
         &self,
         options: EditWriteOptionsDto,
     ) -> Result<PreparedEditsSave, InteropError> {
-        let write_options = WriteOptions::default()
+        let write_options = WriteOptions::new(write_limits(options.write_limits)?)
             .with_replace_existing(options.replace_existing)
             .with_saved_result_mark(options.saved_result_mark);
         let output = write_xlsx_draft_edits_bytes(self.engine.draft(), write_options)?;

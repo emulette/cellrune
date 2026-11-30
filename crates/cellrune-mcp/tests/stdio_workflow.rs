@@ -2204,10 +2204,8 @@ fn data_validations_are_a_bounded_stdio_page() {
     );
     assert_eq!(comments["next_offset"], 1);
 
-    let diagnostics = successful_tool(mcp.call_tool(
-        "workbook_diagnostics",
-        json!({"session_id": session_id}),
-    ));
+    let diagnostics =
+        successful_tool(mcp.call_tool("workbook_diagnostics", json!({"session_id": session_id})));
     assert_eq!(
         diagnostics,
         json!({"schema_version": 2, "total": 0, "offset": 0, "next_offset": null, "entries": []})
@@ -2590,4 +2588,56 @@ fn locale_profile_is_a_stdio_calculation_argument() {
 
     let (status, _, _) = mcp.finish();
     assert!(status.success());
+}
+
+#[test]
+fn save_write_limits_are_capped_by_the_server_multiplier() {
+    const DEFAULT_MAX_OUTPUT_ARCHIVE_BYTES: u64 = 512 * 1024 * 1024;
+    let root = TestDirectory::new("write-limits");
+    for (multiplier, raised_is_accepted) in [(None, false), (Some("2"), true)] {
+        let extra = multiplier.map_or_else(Vec::new, |multiplier| {
+            vec!["--write-limit-multiplier", multiplier]
+        });
+        let mut mcp = McpProcess::start(&root.path, &extra);
+        mcp.initialize();
+        let session_id = successful_tool(mcp.call_tool("workbook_create", json!({})))
+            ["session_id"]
+            .as_str()
+            .expect("create must return a session ID")
+            .to_owned();
+        successful_tool(mcp.call_tool(
+            "workbook_recalculate",
+            json!({"session_id": session_id, "mode": "full"}),
+        ));
+        let output = root.path.join(format!("limited-{raised_is_accepted}.xlsx"));
+        let lowered = failed_tool(mcp.call_tool(
+            "workbook_save_as",
+            json!({"session_id": session_id, "path": output, "write_limits": {"max_entries": 1}}),
+        ));
+        assert_eq!(lowered["code"], "xlsx.write.resource_limit_exceeded");
+        let raised = mcp.call_tool(
+            "workbook_save_as",
+            json!({
+                "session_id": session_id,
+                "path": output,
+                "write_limits": {"max_output_archive_bytes": 2 * DEFAULT_MAX_OUTPUT_ARCHIVE_BYTES}
+            }),
+        );
+        if raised_is_accepted {
+            successful_tool(raised);
+        } else {
+            let raised = failed_tool(raised);
+            assert_eq!(raised["code"], "mcp.output.write_limit_above_maximum");
+            assert_eq!(
+                raised["details"]["detail"],
+                format!(
+                    "max_output_archive_bytes: {} > {DEFAULT_MAX_OUTPUT_ARCHIVE_BYTES}",
+                    2 * DEFAULT_MAX_OUTPUT_ARCHIVE_BYTES
+                )
+            );
+            assert!(!output.exists());
+        }
+        let (status, _, _) = mcp.finish();
+        assert!(status.success());
+    }
 }

@@ -131,6 +131,7 @@ fn invalidating_save(session: &mut WorkbookSession) -> cellrune_interop::WriteRe
         .save_bytes(WriteOptionsDto {
             invalidate_unavailable: true,
             replace_existing: false,
+            ..WriteOptionsDto::default()
         })
         .expect("an invalidating save must succeed")
         .1
@@ -155,6 +156,7 @@ fn reopened_unavailable_formulas(formulas: u32) -> WorkbookSession {
             .save_bytes(WriteOptionsDto {
                 invalidate_unavailable: true,
                 replace_existing: false,
+                ..WriteOptionsDto::default()
             })
             .expect("source must save")
     };

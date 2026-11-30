@@ -448,6 +448,7 @@ fn capability_usage_catalog_and_incomplete_write_contracts_are_explicit() {
         .save_bytes(WriteOptionsDto {
             invalidate_unavailable: true,
             replace_existing: false,
+            ..WriteOptionsDto::default()
         })
         .expect("explicit invalidation must produce a verified package");
     assert!(!invalidated.complete);
@@ -544,6 +545,7 @@ fn path_open_and_save_respect_destination_replacement() {
             WriteOptionsDto {
                 invalidate_unavailable: false,
                 replace_existing: true,
+                ..WriteOptionsDto::default()
             },
         )
         .expect("explicit replacement must work");
@@ -690,6 +692,7 @@ fn edits_save_without_calculation_and_match_the_core_edit_writer() {
         .save_bytes(WriteOptionsDto {
             invalidate_unavailable: true,
             replace_existing: false,
+            ..WriteOptionsDto::default()
         })
         .expect("source package");
 

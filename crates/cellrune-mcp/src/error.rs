@@ -21,6 +21,8 @@ const MESSAGE_PATH_INVALID: &str = "workbook path cannot be resolved safely";
 const MESSAGE_INPUT_NOT_FILE: &str = "input workbook path is not a regular file";
 const MESSAGE_INPUT_TOO_LARGE: &str = "input workbook exceeds the configured byte limit";
 const MESSAGE_OVERWRITE_DISALLOWED: &str = "server policy does not allow replacing workbooks";
+const MESSAGE_WRITE_LIMIT_ABOVE_MAXIMUM: &str =
+    "requested write limit exceeds the server's maximum for it";
 const MESSAGE_SESSION_NOT_FOUND: &str = "workbook session does not exist";
 const MESSAGE_SESSION_EXPIRED: &str = "workbook session expired";
 const MESSAGE_SESSION_BUSY: &str = "workbook session is busy";
@@ -213,6 +215,18 @@ impl McpError {
             McpCode::OutputOverwriteDisallowed,
             MESSAGE_OVERWRITE_DISALLOWED,
             McpErrorDetails::default(),
+        )
+    }
+
+    pub(crate) fn write_limit_above_maximum(name: &str, requested: u64, maximum: u64) -> Self {
+        Self::new(
+            McpErrorKind::Policy,
+            McpCode::OutputWriteLimitAboveMaximum,
+            MESSAGE_WRITE_LIMIT_ABOVE_MAXIMUM,
+            McpErrorDetails {
+                detail: Some(format!("{name}: {requested} > {maximum}")),
+                ..McpErrorDetails::default()
+            },
         )
     }
 
