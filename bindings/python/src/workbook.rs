@@ -5,11 +5,11 @@ use cellrune_interop::{
     ArithmeticSemanticsDto, CalculationLimitOptionsDto, CalculationOptionsDto,
     CellDependencyRequestDto, CsvReadOptionsDto, CsvWriteRequestDto,
     DefinedNameInspectionRequestDto, EditBatchDto, EditBatchV2Dto, EditWriteOptionsDto,
-    FinancialSolverSemanticsDto, InteropError, LocaleDto, LocaleProfileDto, PreviewCursorDto,
-    RangeReadOptionsDto, RangeRequestDto, RangeValuesRequestDto, RangeWriteRequestDto,
-    ReadLimitOptionsDto, RecalculationModeDto, SheetPageRequestDto, TransactionDetailSectionDto,
-    WorkbookPageRequestDto, WorkbookSession, WritableCellValueDto, WriteLimitOptionsDto,
-    WriteOptionsDto,
+    FinancialSolverSemanticsDto, FormulaCheckRequestDto, InteropError, LocaleDto, LocaleProfileDto,
+    PreviewCursorDto, RangeReadOptionsDto, RangeRequestDto, RangeValuesRequestDto,
+    RangeWriteRequestDto, ReadLimitOptionsDto, RecalculationModeDto, SheetPageRequestDto,
+    TransactionDetailSectionDto, WorkbookPageRequestDto, WorkbookSession, WritableCellValueDto,
+    WriteLimitOptionsDto, WriteOptionsDto,
 };
 use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyBool, PyBytes, PyDict, PyInt, PyList};
@@ -433,6 +433,18 @@ impl Workbook {
         });
         let report = result.map_err(|error| into_py_error(py, error))?;
         conversion::defined_name_inspection(py, &report)
+    }
+
+    pub fn check_formula<'py>(
+        &self,
+        py: Python<'py>,
+        sheet: String,
+        formula: String,
+    ) -> PyResult<Bound<'py, PyDict>> {
+        let request = FormulaCheckRequestDto { sheet, formula };
+        let result = py.detach(move || self.lock_interop_wait()?.check_formula(&request));
+        let check = result.map_err(|error| into_py_error(py, error))?;
+        conversion::json_dict(py, &check)
     }
 
     pub fn function_usage<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {

@@ -4,8 +4,8 @@ use std::collections::BTreeSet;
 
 use crate::{
     CalculationIssueCode, CsvErrorCode, DefinedNameAnalysisErrorKind, DisplayFormatError,
-    SessionErrorCode, TargetCalculationErrorCode, ValidationErrorCode, XlsxErrorCode,
-    XlsxWriteErrorCode,
+    FormulaParseErrorCode, SessionErrorCode, TargetCalculationErrorCode, ValidationErrorCode,
+    XlsxErrorCode, XlsxWriteErrorCode,
 };
 
 /// Lists the codes of every variant of an enum. Naming each variant in an exhaustive match makes
@@ -262,6 +262,20 @@ fn registry() -> Vec<Vec<&'static str>> {
         ),
         codes!(DisplayFormatError::code;
             Unsupported,
+        ),
+        codes!(FormulaParseErrorCode::as_str;
+            UnexpectedCharacter,
+            UnterminatedString,
+            UnterminatedSheetName,
+            UnknownErrorLiteral,
+            UnterminatedStructuredReference,
+            UnexpectedToken,
+            UnexpectedEnd,
+            InvalidReference,
+            MismatchedRange,
+            InvalidStructuredReference,
+            InvalidExternalReference,
+            ResourceLimitExceeded,
         ),
         codes!(CalculationIssueCode::as_str;
             MissingFormulaText,

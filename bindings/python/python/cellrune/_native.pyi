@@ -29,6 +29,7 @@ from ._types import (
     EditReceiptV2,
     EditWriteReport,
     ErrorDetails,
+    FormulaCheck,
     FunctionCatalogReport,
     FunctionUsageReport,
     PreviewChanges,
@@ -134,6 +135,7 @@ class Workbook:
         *,
         current_sheet: str | None = None,
     ) -> DefinedNameInspection: ...
+    def check_formula(self, sheet: str, formula: str) -> FormulaCheck: ...
     def function_usage(self) -> FunctionUsageReport: ...
     def data_validations(
         self,

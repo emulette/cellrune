@@ -421,6 +421,34 @@ class HyperlinkPage(TypedDict):
     entries: list[Hyperlink]
 
 
+class FormulaParseError(TypedDict):
+    code: str
+    message: str
+    start_utf16: int
+    end_utf16: int
+    limit: str | None
+
+
+class FormulaCheckFunction(TypedDict):
+    name: str
+    supported: bool
+
+
+class FormulaCheckReference(TypedDict):
+    kind: Literal["area", "name", "table", "external"]
+    text: str
+    sheet: str | None
+    end_sheet: str | None
+
+
+class FormulaCheck(TypedDict):
+    schema_version: int
+    parses: bool
+    parse_error: FormulaParseError | None
+    functions: list[FormulaCheckFunction]
+    references: list[FormulaCheckReference]
+
+
 class DefinedName(TypedDict):
     name: str
     scope_sheet: str | None

@@ -437,6 +437,36 @@ def assert_diagnostics() -> None:
     }
 
 
+def assert_formula_check() -> None:
+    workbook = Workbook.create()
+    revision = workbook.summary()["semantic_revision"]
+    check = workbook.check_formula("Sheet1", "=SUM(Sheet1!A1:B2,C3)+MYSTERY()")
+    assert check["parses"] is True
+    assert check["parse_error"] is None
+    assert check["functions"] == [
+        {"name": "SUM", "supported": True},
+        {"name": "MYSTERY", "supported": False},
+    ]
+    assert [reference["text"] for reference in check["references"]] == ["Sheet1!A1:B2", "C3"]
+    assert check["references"][1]["sheet"] == "Sheet1"
+    failed = workbook.check_formula("Sheet1", "=\"가\"+SUM(")
+    assert failed["parses"] is False
+    assert failed["parse_error"] == {
+        "code": "formula.parse.unexpected_end",
+        "message": "unexpected end of formula",
+        "start_utf16": 9,
+        "end_utf16": 9,
+        "limit": None,
+    }
+    assert workbook.summary()["semantic_revision"] == revision
+    try:
+        workbook.check_formula("Missing", "=1")
+    except CellRuneError as error:
+        assert error.code == "interop.sheet.not_found"
+    else:
+        raise AssertionError("an unknown sheet was accepted")
+
+
 def assert_edits_save() -> None:
     source = Workbook.create()
     source.set_number("Sheet1", "A1", 2.0)
@@ -1281,6 +1311,7 @@ def main() -> None:
     assert_data_validations()
     assert_incomplete_save_names_cells()
     assert_diagnostics()
+    assert_formula_check()
     assert_capability_scan()
     assert_limits()
     assert_edits_save()

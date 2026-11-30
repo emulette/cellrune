@@ -106,6 +106,18 @@ pub(crate) struct WorkbookPageArgs {
     pub(crate) limit: u32,
 }
 
+/// Input for parsing one formula against a sheet without writing it.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct CheckFormulaArgs {
+    /// Opaque resident workbook session identifier.
+    pub(crate) session_id: String,
+    /// Case-insensitive name of the sheet unqualified references are read on.
+    pub(crate) sheet: String,
+    /// User formula text with a leading `=`.
+    pub(crate) formula: String,
+}
+
 /// Input for inspecting one defined name.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

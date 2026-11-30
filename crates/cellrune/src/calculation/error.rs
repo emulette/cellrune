@@ -10,6 +10,7 @@ pub(crate) const ERROR_PARSE_UNEXPECTED_TOKEN: &str = "unexpected token";
 pub(crate) const ERROR_PARSE_UNEXPECTED_END: &str = "unexpected end of formula";
 pub(crate) const ERROR_PARSE_INVALID_REFERENCE: &str = "invalid cell reference";
 pub(crate) const ERROR_PARSE_MISMATCHED_RANGE: &str = "mismatched range endpoints";
+pub(crate) const ERROR_PARSE_RESOURCE_LIMIT: &str = "formula exceeds a parse limit";
 
 pub(super) const MESSAGE_ANALYSIS_CACHE_POISONED: &str = "workbook analysis cache is poisoned";
 pub(super) const MESSAGE_CALLABLE_CLASSIFICATION_FRAME: &str =

@@ -4,8 +4,8 @@ use cellrune::{
     CellAddress, CellRange, DateSystem, DefinedNameAnalysis, DefinedNameDynamicKind,
     DefinedNameExternalTargetKind, DefinedNameInvalidReason, DefinedNameReferenceArea,
     DefinedNameSheetSpan, DefinedNameUnsupportedReason, FormulaCapability, FunctionSupport, Row,
-    SheetId, WorkbookSnapshot, analyze_defined_name, scan_formula_capabilities_with_options,
-    scan_function_usage, supported_function_catalog,
+    SheetId, WorkbookSnapshot, analyze_defined_name, check_formula,
+    scan_formula_capabilities_with_options, scan_function_usage, supported_function_catalog,
 };
 
 use super::WorkbookSession;
@@ -13,16 +13,18 @@ use crate::convert::{
     calculation_options, cell_dto, cell_reference, count_u64, document_kind, range_text,
     visibility_name, workbook_fingerprint,
 };
+use crate::formula_check::formula_check_dto;
 use crate::phonetic::frozen_pane_dto;
 use crate::{
     CalculationOptionsDto, CapabilityEntryDto, CapabilityPageDto, DefinedNameDynamicKindDto,
     DefinedNameExternalTargetKindDto, DefinedNameInspectionDto, DefinedNameInspectionRequestDto,
     DefinedNameInspectionResultDto, DefinedNameInvalidReasonDto, DefinedNameReferenceAreaDto,
-    DefinedNameSheetSpanDto, DefinedNameUnsupportedReasonDto, FunctionCatalogEntryDto,
-    FunctionCatalogPageDto, FunctionCatalogPageRequestDto, FunctionCatalogReportDto,
-    FunctionUsageEntryDto, FunctionUsageReportDto, INTEROP_FUNCTION_USAGE_SCHEMA_VERSION,
-    INTEROP_SCHEMA_VERSION, InteropError, RangePageDto, RangeRequestDto, SheetSummaryDto,
-    TableColumnDto, TableSummaryDto, WorkbookSummaryDto,
+    DefinedNameSheetSpanDto, DefinedNameUnsupportedReasonDto, FormulaCheckDto,
+    FormulaCheckRequestDto, FunctionCatalogEntryDto, FunctionCatalogPageDto,
+    FunctionCatalogPageRequestDto, FunctionCatalogReportDto, FunctionUsageEntryDto,
+    FunctionUsageReportDto, INTEROP_FUNCTION_USAGE_SCHEMA_VERSION, INTEROP_SCHEMA_VERSION,
+    InteropError, RangePageDto, RangeRequestDto, SheetSummaryDto, TableColumnDto, TableSummaryDto,
+    WorkbookSummaryDto,
 };
 
 const UNKNOWN_RESULT_VARIANT: &str = "core_result_variant";
@@ -190,6 +192,25 @@ impl WorkbookSession {
             schema_version: INTEROP_SCHEMA_VERSION,
             result: defined_name_result(workbook, result)?,
         })
+    }
+
+    /// Parses one formula as a cell of the requested sheet would store it, without writing it,
+    /// and reports where and why it does not parse or what it calls and refers to.
+    ///
+    /// # Errors
+    ///
+    /// Returns `interop.sheet.not_found` for an unknown sheet, or a validation error for a
+    /// formula without its leading `=`.
+    pub fn check_formula(
+        &self,
+        request: &FormulaCheckRequestDto,
+    ) -> Result<FormulaCheckDto, InteropError> {
+        let workbook = self.engine.workbook();
+        let sheet = workbook
+            .sheet_by_name(&request.sheet)
+            .ok_or_else(InteropError::sheet_not_found)?;
+        let check = check_formula(workbook, sheet.id(), &request.formula)?;
+        Ok(formula_check_dto(&request.formula, &check))
     }
 
     /// Scans formula capabilities and returns a bounded deterministic page.

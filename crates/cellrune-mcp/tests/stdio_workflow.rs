@@ -2671,10 +2671,8 @@ fn defined_names_are_listed_and_inspected_over_stdio() {
             ]
         }),
     ));
-    let listed = successful_tool(mcp.call_tool(
-        "workbook_defined_names",
-        json!({"session_id": session_id}),
-    ));
+    let listed =
+        successful_tool(mcp.call_tool("workbook_defined_names", json!({"session_id": session_id})));
     let direct = {
         let mut direct = WorkbookSession::create();
         direct
@@ -2693,7 +2691,10 @@ fn defined_names_are_listed_and_inspected_over_stdio() {
             .defined_names(cellrune_interop::WorkbookPageRequestDto::default())
             .expect("direct names must list")
     };
-    assert_eq!(listed, serde_json::to_value(direct).expect("page serializes"));
+    assert_eq!(
+        listed,
+        serde_json::to_value(direct).expect("page serializes")
+    );
     assert_eq!(listed["total"], 2);
     let inspected = successful_tool(mcp.call_tool(
         "workbook_inspect_defined_name",
@@ -2708,6 +2709,42 @@ fn defined_names_are_listed_and_inspected_over_stdio() {
         json!({"session_id": session_id, "name": "Local"}),
     ));
     assert_eq!(missing["result"]["kind"], "not_found");
+    let (status, _, _) = mcp.finish();
+    assert!(status.success());
+}
+
+#[test]
+fn formulas_are_checked_over_stdio_without_writing() {
+    let root = TestDirectory::new("check-formula");
+    let mut mcp = McpProcess::start(&root.path, &[]);
+    mcp.initialize();
+    let session_id = successful_tool(mcp.call_tool("workbook_create", json!({})))["session_id"]
+        .as_str()
+        .expect("create must return a session ID")
+        .to_owned();
+    let request = cellrune_interop::FormulaCheckRequestDto {
+        sheet: "Sheet1".to_owned(),
+        formula: "=SUM(A1:B2)+[Book.xlsx]Data!A1".to_owned(),
+    };
+    let checked = successful_tool(mcp.call_tool(
+        "workbook_check_formula",
+        json!({"session_id": session_id, "sheet": request.sheet, "formula": request.formula}),
+    ));
+    let direct = WorkbookSession::create()
+        .check_formula(&request)
+        .expect("direct check");
+    assert_eq!(checked, serde_json::to_value(direct).expect("check serializes"));
+    assert_eq!(checked["references"][1]["kind"], "external");
+    let failed = successful_tool(mcp.call_tool(
+        "workbook_check_formula",
+        json!({"session_id": session_id, "sheet": "Sheet1", "formula": "=SUM("}),
+    ));
+    assert_eq!(failed["parse_error"]["code"], "formula.parse.unexpected_end");
+    let summary = successful_tool(mcp.call_tool(
+        "workbook_summary",
+        json!({"session_id": session_id}),
+    ));
+    assert_eq!(summary["summary"]["semantic_revision"], 0);
     let (status, _, _) = mcp.finish();
     assert!(status.success());
 }

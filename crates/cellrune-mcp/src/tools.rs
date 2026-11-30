@@ -6,10 +6,10 @@ use cellrune_interop::{
     DataValidationPageDto, DefinedNameInspectionDto, DefinedNameInspectionRequestDto,
     DefinedNamePageDto, DiagnosticPageDto, DisplayFormatRequestDto, DisplayFormatResultDto,
     EditReceiptDto, EditReceiptV2Dto, EditWriteOptionsDto, FinancialSolverSemanticsDto,
-    FunctionUsageReportDto, HyperlinkPageDto, InteropError, LocaleProfileDto, PhoneticPageDto,
-    PreviewChangesDto, RangePageDto, RangeReadOptionsDto, RangeRequestDto, SheetPageRequestDto,
-    TransactionImpactPageDto, WorkbookPageRequestDto, WorkbookSession,
-    WorkbookTransactionReceiptDto, WriteOptionsDto,
+    FormulaCheckDto, FormulaCheckRequestDto, FunctionUsageReportDto, HyperlinkPageDto,
+    InteropError, LocaleProfileDto, PhoneticPageDto, PreviewChangesDto, RangePageDto,
+    RangeReadOptionsDto, RangeRequestDto, SheetPageRequestDto, TransactionImpactPageDto,
+    WorkbookPageRequestDto, WorkbookSession, WorkbookTransactionReceiptDto, WriteOptionsDto,
 };
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::{Json, tool, tool_router};
@@ -18,12 +18,12 @@ use tokio_util::sync::CancellationToken;
 
 use crate::error::McpError;
 use crate::model::{
-    ApplyChangesArgs, ApplyChangesV2Args, CapabilityArgs, ChangesSinceArgs, CreateWorkbookArgs,
-    CsvExported, ExportCsvArgs, ImportSheetArgs, InspectDefinedNameArgs, OpenCsvArgs,
-    OpenWorkbookArgs, PreviewChangesArgs, PreviewChangesPageArgs, PreviewDiscarded, PreviewIdArgs,
-    ReadFormatsArgs, ReadRangeArgs, RecalculateArgs, SaveEditsArgs, SaveWorkbookArgs, SessionArgs,
-    SessionClosed, SessionStarted, SessionSummary, SheetPageArgs, WorkbookEditsSaved,
-    WorkbookPageArgs, WorkbookSaved,
+    ApplyChangesArgs, ApplyChangesV2Args, CapabilityArgs, ChangesSinceArgs, CheckFormulaArgs,
+    CreateWorkbookArgs, CsvExported, ExportCsvArgs, ImportSheetArgs, InspectDefinedNameArgs,
+    OpenCsvArgs, OpenWorkbookArgs, PreviewChangesArgs, PreviewChangesPageArgs, PreviewDiscarded,
+    PreviewIdArgs, ReadFormatsArgs, ReadRangeArgs, RecalculateArgs, SaveEditsArgs,
+    SaveWorkbookArgs, SessionArgs, SessionClosed, SessionStarted, SessionSummary, SheetPageArgs,
+    WorkbookEditsSaved, WorkbookPageArgs, WorkbookSaved,
 };
 use crate::server::{CellruneMcpServer, json_size};
 
@@ -417,6 +417,42 @@ workbook content returned verbatim.",
         let page = self.fitting_format_page(&*handle.workbook().lock().await, request)?;
         self.sessions.touch(&args.session_id)?;
         Ok(Json(page))
+    }
+
+    /// Check a formula without writing it.
+    #[tool(
+        name = "workbook_check_formula",
+        input_schema = crate::schema::mcp_schema::<CheckFormulaArgs>(),
+        output_schema = crate::schema::mcp_schema::<FormulaCheckDto>(),
+        description = "Parse one formula (with its leading =) as a cell of the given sheet would \
+store it, without writing it or changing the revision. Returns whether it parses; if not, the \
+stable parse error code, message, and UTF-16 offsets of the failing text; if it does, each \
+function it calls with whether CellRune calculates it, and each distinct area, name, table, or \
+external reference it writes, unqualified areas placed on the given sheet. Use it to validate a \
+formula before workbook_apply_changes.",
+        annotations(
+            title = "Check a formula",
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn workbook_check_formula(
+        &self,
+        Parameters(args): Parameters<CheckFormulaArgs>,
+    ) -> Result<Json<FormulaCheckDto>, McpError> {
+        let handle = self.sessions.get(&args.session_id)?;
+        let check = handle
+            .workbook()
+            .lock()
+            .await
+            .check_formula(&FormulaCheckRequestDto {
+                sheet: args.sheet,
+                formula: args.formula,
+            })?;
+        self.sessions.touch(&args.session_id)?;
+        self.bounded_json(check)
     }
 
     /// List workbook defined names.

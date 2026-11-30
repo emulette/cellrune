@@ -18,6 +18,7 @@ mod display_format;
 mod error;
 mod eval;
 mod excel_digits;
+mod formula_check;
 mod formula_rebase;
 pub(crate) mod formula_references;
 pub(crate) mod formula_rewrite;
@@ -78,6 +79,10 @@ pub use defined_name_analysis::{
     analyze_defined_name_with_options,
 };
 pub use display_format::{DisplayFormatError, format_display_text};
+pub use formula_check::{
+    FormulaCheck, FormulaCheckFunction, FormulaCheckReference, FormulaParseError,
+    FormulaParseErrorCode, FormulaReferenceKind, check_formula,
+};
 pub use limits::{CalculationLimitKind, CalculationLimits, CalculationOptionsError};
 pub use locale::{Locale, LocaleProfile};
 pub use session::{

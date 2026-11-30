@@ -4,10 +4,11 @@ use cellrune_binding_support::{SharedWorkbookSession, WorkbookSessionGuard};
 use cellrune_interop::{
     ArithmeticSemanticsDto, CalculationLimitOptionsDto, CalculationOptionsDto,
     CellDependencyRequestDto, DefinedNameInspectionRequestDto, EditBatchDto, EditBatchV2Dto,
-    EditWriteOptionsDto, FinancialSolverSemanticsDto, InteropError, LocaleDto, LocaleProfileDto,
-    PreviewCursorDto, RangeReadOptionsDto, RangeRequestDto, RangeValuesRequestDto,
-    RangeWriteRequestDto, RecalculationModeDto, SheetPageRequestDto, TransactionDetailSectionDto,
-    WorkbookPageRequestDto, WorkbookSession, WritableCellValueDto, WriteOptionsDto,
+    EditWriteOptionsDto, FinancialSolverSemanticsDto, FormulaCheckRequestDto, InteropError,
+    LocaleDto, LocaleProfileDto, PreviewCursorDto, RangeReadOptionsDto, RangeRequestDto,
+    RangeValuesRequestDto, RangeWriteRequestDto, RecalculationModeDto, SheetPageRequestDto,
+    TransactionDetailSectionDto, WorkbookPageRequestDto, WorkbookSession, WritableCellValueDto,
+    WriteOptionsDto,
 };
 use napi::bindgen_prelude::{AsyncTask, Buffer};
 use napi_derive::napi;
@@ -315,6 +316,15 @@ impl NativeWorkbook {
             })
             .map(crate::defined_name::defined_name_inspection)
             .map_err(napi_error)
+    }
+
+    #[napi(catch_unwind)]
+    pub fn check_formula(&self, sheet: String, formula: String) -> napi::Result<String> {
+        let check = self
+            .lock()?
+            .check_formula(&FormulaCheckRequestDto { sheet, formula })
+            .map_err(napi_error)?;
+        serde_json::to_string(&check).map_err(|_| napi_error(InteropError::serialization()))
     }
 
     #[napi(catch_unwind)]

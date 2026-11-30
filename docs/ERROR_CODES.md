@@ -302,6 +302,26 @@ These codes come from the `cellrune` crate. Interop, Python, Node.js, and MCP re
 | --- | --- |
 | `display_format.unsupported` | The format code uses a construct whose Excel display has not been established, such as a `*` fill, or the number needs more digits than the format engine renders. |
 
+### Formula checks (`FormulaParseErrorCode`)
+
+`FormulaParseError::code()` when `check_formula` finds that a formula does not parse. Its span
+names where parsing failed; a resource limit also names the limit.
+
+| Code | Meaning |
+| --- | --- |
+| `formula.lex.unexpected_character` | A character no token begins with. |
+| `formula.lex.unterminated_string` | A text literal lacks its closing quote. |
+| `formula.lex.unterminated_sheet_name` | A quoted sheet name lacks its closing quote. |
+| `formula.lex.unknown_error_literal` | A `#` literal is no Excel error. |
+| `formula.lex.unterminated_structured_reference` | A structured reference lacks its closing bracket. |
+| `formula.parse.unexpected_token` | A token stands where the grammar allows none of its kind. |
+| `formula.parse.unexpected_end` | The formula ends where the grammar needs more. |
+| `formula.parse.invalid_reference` | A cell, column, or row reference is malformed or outside the grid. |
+| `formula.parse.mismatched_range` | A range's two ends are of different kinds. |
+| `formula.parse.invalid_structured_reference` | A structured reference is malformed. |
+| `formula.parse.invalid_external_reference` | A reference to another workbook is malformed. |
+| `formula.parse.resource_limit_exceeded` | The formula exceeds its length, token, node, or nesting limit. |
+
 ### Calculation issues (`CalculationIssueCode`)
 
 `CalculationIssue::code()`: not an error but the `code` of an unavailable result, which leaves other formulas calculating. A resource-limit issue also names its `limit`.

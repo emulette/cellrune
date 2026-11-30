@@ -10,6 +10,7 @@ import {
   type HyperlinkPage,
   type DiagnosticPage,
   type DefinedNamePage,
+  type FormulaCheck,
   type DataValidationPage,
   type CalculationLimitOptions,
   type ReadLimitOptions,
@@ -177,6 +178,9 @@ async function check(): Promise<void> {
   ]);
   const csv: Buffer = Workbook.fromCsv(new Uint8Array([49, 44, 50]), { delimiter: "," }).toCsv("Sheet1");
   csv.byteLength.toFixed(0);
+  const checked: FormulaCheck = reopened.checkFormula("Sheet1", "=SUM(A1:A2)");
+  checked.parseError?.code.toUpperCase();
+  checked.references[0]?.endSheet?.toUpperCase();
   const names: DefinedNamePage = reopened.definedNames({ offset: 0 });
   names.entries[0]?.scopeSheet?.toUpperCase();
   const diagnostics: DiagnosticPage = reopened.diagnostics({ limit: 10 });

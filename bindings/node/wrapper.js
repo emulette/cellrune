@@ -314,6 +314,36 @@ class Workbook {
     );
   }
 
+  checkFormula(sheet, formula) {
+    requireString(sheet, "sheet");
+    requireString(formula, "formula");
+    const check = JSON.parse(
+      withSyncErrors(() => this.#session().checkFormula(sheet, formula)),
+    );
+    const error = check.parse_error;
+    return {
+      schemaVersion: check.schema_version,
+      parses: check.parses,
+      parseError:
+        error === null
+          ? null
+          : {
+              code: error.code,
+              message: error.message,
+              startUtf16: error.start_utf16,
+              endUtf16: error.end_utf16,
+              limit: error.limit,
+            },
+      functions: check.functions,
+      references: check.references.map((reference) => ({
+        kind: reference.kind,
+        text: reference.text,
+        sheet: reference.sheet,
+        endSheet: reference.end_sheet,
+      })),
+    };
+  }
+
   functionUsage() {
     return normalizeFunctionUsage(
       withSyncErrors(() => this.#session().functionUsage()),

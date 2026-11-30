@@ -364,6 +364,45 @@ export interface DataValidation {
   readonly promptMessage: string | null;
 }
 
+/** Where and why a checked formula does not parse. */
+export interface FormulaParseError {
+  /** Stable code, such as `formula.parse.unexpected_end`. */
+  readonly code: string;
+  readonly message: string;
+  /** UTF-16 offset in the formula, leading `=` included, where the failing text begins. */
+  readonly startUtf16: number;
+  /** UTF-16 offset where the failing text ends; equal to the start at the end of the formula. */
+  readonly endUtf16: number;
+  /** The exceeded calculation limit for `formula.parse.resource_limit_exceeded`. */
+  readonly limit: string | null;
+}
+
+export interface FormulaCheckFunction {
+  /** Canonical uppercase name without storage prefixes such as `_xlfn.`. */
+  readonly name: string;
+  readonly supported: boolean;
+}
+
+export interface FormulaCheckReference {
+  readonly kind: "area" | "name" | "table" | "external";
+  /** The reference as the formula stores it, sheet qualifier included. */
+  readonly text: string;
+  /** Its qualifier, or for an unqualified area the checked sheet. */
+  readonly sheet: string | null;
+  /** The last sheet of a 3-D reference. */
+  readonly endSheet: string | null;
+}
+
+/** Whether a formula parses and, when it does, what it calls and refers to. */
+export interface FormulaCheck {
+  readonly schemaVersion: number;
+  readonly parses: boolean;
+  readonly parseError: FormulaParseError | null;
+  readonly functions: readonly FormulaCheckFunction[];
+  /** Distinct references in written order; `LET` and `LAMBDA` locals are not references. */
+  readonly references: readonly FormulaCheckReference[];
+}
+
 /** One workbook or sheet-local defined name, in the shape `setDefinedName` takes. */
 export interface DefinedName {
   readonly name: string;
@@ -1513,6 +1552,11 @@ export class Workbook {
     name: string,
     options?: { readonly currentSheet?: string },
   ): DefinedNameInspection;
+  /**
+   * Parses one formula as a cell of `sheet` would store it, without writing it, and reports where
+   * and why it does not parse or what it calls and refers to.
+   */
+  checkFormula(sheet: string, formula: string): FormulaCheck;
   functionUsage(): FunctionUsageReport;
   /** Reads one bounded page of cell formats with column widths and row heights. */
   readFormats(

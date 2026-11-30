@@ -119,6 +119,35 @@ async function assertDiagnostics() {
   });
 }
 
+function assertFormulaCheck() {
+  const workbook = Workbook.create();
+  const revision = workbook.summary().semanticRevision;
+  const check = workbook.checkFormula("Sheet1", "=SUM(Sheet1!A1:B2,C3)+MYSTERY()");
+  assert.equal(check.parses, true);
+  assert.equal(check.parseError, null);
+  assert.deepEqual(check.functions, [
+    { name: "SUM", supported: true },
+    { name: "MYSTERY", supported: false },
+  ]);
+  assert.deepEqual(check.references, [
+    { kind: "area", text: "Sheet1!A1:B2", sheet: "Sheet1", endSheet: null },
+    { kind: "area", text: "C3", sheet: "Sheet1", endSheet: null },
+  ]);
+  const failed = workbook.checkFormula("Sheet1", '="가"+SUM(');
+  assert.deepEqual(failed.parseError, {
+    code: "formula.parse.unexpected_end",
+    message: "unexpected end of formula",
+    startUtf16: 9,
+    endUtf16: 9,
+    limit: null,
+  });
+  assert.equal(workbook.summary().semanticRevision, revision);
+  assert.throws(
+    () => workbook.checkFormula("Missing", "=1"),
+    (error) => error.code === "interop.sheet.not_found",
+  );
+}
+
 async function assertEditsSave() {
   const source = Workbook.create();
   source.setNumber("Sheet1", "A1", 2);
@@ -1312,6 +1341,7 @@ async function main() {
   await assertDataValidations();
   await assertIncompleteSaveNamesCells();
   await assertDiagnostics();
+  assertFormulaCheck();
   await assertCapabilityScan();
   await assertLimits();
   await assertWriteLimits();

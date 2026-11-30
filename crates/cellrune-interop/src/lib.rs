@@ -16,6 +16,7 @@ mod error;
 mod error_code;
 mod format_convert;
 mod format_dto;
+mod formula_check;
 mod json_object;
 mod phonetic;
 mod service;
@@ -67,6 +68,10 @@ pub use format_dto::{
     AlignmentDto, AlignmentEditDto, BorderDto, BorderEdgeDto, BorderEditDto, CellFormatDto,
     CellFormatEntryDto, CellFormatPageDto, ColorDto, ColumnWidthDto, FillDto, FontDto, FontEditDto,
     FormatChangeV2Dto, PatternFillDto, RowHeightDto,
+};
+pub use formula_check::{
+    FormulaCheckDto, FormulaCheckFunctionDto, FormulaCheckReferenceDto, FormulaCheckRequestDto,
+    FormulaParseErrorDto,
 };
 pub use json_object::{deserialize_object, deserialize_objects, deserialize_optional_object};
 pub use phonetic::{

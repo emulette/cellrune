@@ -9,6 +9,7 @@ from cellrune import (
     HyperlinkPage,
     DiagnosticPage,
     DefinedNamePage,
+    FormulaCheck,
     SetCellFormatChange,
     DataValidationPage,
     SetDataValidationChange,
@@ -159,6 +160,12 @@ def check() -> None:
     csv_workbook.calculate()
     exported: bytes = csv_workbook.to_csv("Sheet1")
     exported.hex()
+    checked: FormulaCheck = reopened.check_formula("Sheet1", "=SUM(A1:A2)")
+    if checked["parse_error"] is not None:
+        checked["parse_error"]["code"].upper()
+    for reference in checked["references"]:
+        if reference["kind"] == "area" and reference["sheet"] is not None:
+            reference["sheet"].upper()
     names: DefinedNamePage = reopened.defined_names(offset=0)
     for defined in names["entries"]:
         defined["formula"].upper()

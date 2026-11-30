@@ -36,6 +36,7 @@ export declare class NativeWorkbook {
   dataValidations(sheet: string, offset: number, limit: number): NativeDataValidationPage
   scanCapabilities(offset: number, limit: number, todaySerial?: number | undefined | null, nowSerial?: number | undefined | null): Promise<NativeCapabilityPage>
   inspectDefinedName(name: string, currentSheet?: string | undefined | null): NativeDefinedNameInspection
+  checkFormula(sheet: string, formula: string): string
   functionUsage(): NativeFunctionUsageReport
   calculate(options?: NativeCalculationOptions | undefined | null, limitsJson?: string | undefined | null, cancellation?: NativeCancellation | undefined | null): Promise<NativeCalculationReport>
   recalculate(mode: string, options?: NativeCalculationOptions | undefined | null, limitsJson?: string | undefined | null, cancellation?: NativeCancellation | undefined | null): Promise<NativeCalculationDelta>
