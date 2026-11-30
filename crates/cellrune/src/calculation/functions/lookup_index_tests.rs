@@ -298,6 +298,45 @@ fn repeated_xmatch_lookup_and_inexact_xlookup_searches_index_their_ranges() {
     }
 }
 
+#[test]
+fn computed_lookup_arrays_are_evaluated_once() {
+    let last = ROWS;
+    let computed = |array: &str| format!("LET(x,SUM($A$1:$A${last}),{array})");
+    let sheet = SheetId::new(1).expect("default sheet");
+    let calculate = |formula: &str, options: CalculationOptions| {
+        let draft = workbook(&[formula.to_owned()]);
+        let (snapshot, _, work) =
+            calculate_and_compile(draft.workbook(), options, || false).expect("calculation");
+        (
+            snapshot
+                .cell(CalculationCellId::new(sheet, address(1, 4)))
+                .cloned(),
+            work.reference_cells,
+        )
+    };
+    let (_, argument_cells) = calculate(&computed("{1,2,3}"), CalculationOptions::default());
+    // An array cell limit the argument's cells fit once but not twice.
+    let limited = CalculationOptions::default().with_limits(
+        CalculationLimits::default()
+            .with_max_array_cells(u64::from(last) + 30)
+            .expect("array cell limit"),
+    );
+    for (formula, expected) in [
+        (format!("XMATCH(2,{})", computed("{1,2,3}")), 2.0),
+        (format!("LOOKUP(2,{})", computed("{1,2,3}")), 2.0),
+        (format!("LOOKUP(2,{{1,2,3}},{})", computed("{4,5,6}")), 5.0),
+    ] {
+        let number =
+            crate::CalculationCellResult::Value(CellValue::number(expected).expect("finite"));
+        assert_eq!(
+            calculate(&formula, CalculationOptions::default()),
+            (Some(number.clone()), argument_cells),
+            "{formula}"
+        );
+        assert_eq!(calculate(&formula, limited).0, Some(number), "{formula}");
+    }
+}
+
 /// Searches of a range's whole length after which the range is indexed.
 const SCANNED_LENGTHS: usize = super::SCANNED_LENGTHS_BEFORE_INDEXING as usize;
 

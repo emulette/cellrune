@@ -185,8 +185,8 @@ fn lookup(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr]) -> Value
     }
     // A reference whose lookup cells are indexed is searched without building its array;
     // otherwise the array is built and the read recorded toward indexing them.
-    let lookup_array = match engine.resolve_rect_expr(context, &args[1]) {
-        Ok(rect) => {
+    let lookup_array = match engine.written_reference_rect(context, &args[1]) {
+        Some(Ok(rect)) => {
             let source = TypedLookupSource::new(engine, rect, args.len() == 3);
             if let Some(source) = &source
                 && let Some(value) = indexed_lookup(engine, context, args, &lookup_value, source)
@@ -198,7 +198,7 @@ fn lookup(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr]) -> Value
             }
             engine.reference_array(context, rect)
         }
-        Err(_) => engine.eval_array(context, &args[1]),
+        Some(Err(_)) | None => engine.eval_array(context, &args[1]),
     };
     let lookup_array = match lookup_array {
         Ok(array) => array,
@@ -279,8 +279,8 @@ fn indexed_lookup(
     let length = source.area.length();
     let result = match args.get(2) {
         None => None,
-        Some(results) => Some(match engine.resolve_rect_expr(context, results) {
-            Ok(rect) => {
+        Some(results) => Some(match engine.written_reference_rect(context, results) {
+            Some(Ok(rect)) => {
                 let results = TypedLookupSource::new(engine, rect, true);
                 match results {
                     Some(results) if fits(results.cells) => {
@@ -295,7 +295,7 @@ fn indexed_lookup(
                     },
                 }
             }
-            Err(_) => match engine.eval_array(context, results) {
+            Some(Err(_)) | None => match engine.eval_array(context, results) {
                 Ok(array) => LookupResults::Array(array),
                 Err(kind) => return Some(Value::Error(kind)),
             },

@@ -357,6 +357,56 @@ impl Engine<'_> {
             .single_area_span()
     }
 
+    /// The rectangle `expr` names when it is written as a reference: references, and ranges,
+    /// unions, intersections, and spills of them, defined names whose formulas are such references, and bindings holding a
+    /// reference, none of which resolving evaluates. `None` for any other expression, which only
+    /// evaluating gives a reference or an array, so a caller that builds its array instead reads
+    /// it without evaluating the expression twice.
+    pub(in crate::calculation) fn written_reference_rect(
+        &self,
+        context: EvalContext<'_>,
+        expr: &Expr,
+    ) -> Option<Result<Rect, ErrorKind>> {
+        self.is_written_reference(context, expr, 0)
+            .then(|| self.resolve_rect_expr(context, expr))
+    }
+
+    fn is_written_reference(&self, context: EvalContext<'_>, expr: &Expr, names: u64) -> bool {
+        crate::calculation::stack::grow(|| match expr {
+            Expr::Paren(inner) | Expr::SpillRef(inner) => {
+                self.is_written_reference(context, inner, names)
+            }
+            Expr::Ref(_) | Expr::StructuredRef(_) => true,
+            Expr::Range {
+                start: left,
+                end: right,
+            }
+            | Expr::ReferenceUnion { left, right }
+            | Expr::ReferenceIntersection { left, right } => {
+                self.is_written_reference(context, left, names)
+                    && self.is_written_reference(context, right, names)
+            }
+            Expr::Name(name) if context.binding(name).is_some() => {
+                matches!(context.binding(name), Some(ScopeValue::Reference(_)))
+            }
+            Expr::Name(_) | Expr::QualifiedName { .. } => {
+                names < self.calculation_limits().max_formula_nesting_depth()
+                    && self
+                        .resolve_named_expr(context, expr)
+                        .is_some_and(|(id, named)| {
+                            self.is_written_reference(
+                                context
+                                    .without_bindings()
+                                    .with_defined_name_scope(Some(id.scope())),
+                                named,
+                                names + 1,
+                            )
+                        })
+            }
+            _ => false,
+        })
+    }
+
     pub fn resolve_rect_expr(
         &self,
         context: EvalContext<'_>,

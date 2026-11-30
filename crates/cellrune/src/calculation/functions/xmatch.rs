@@ -21,8 +21,8 @@ pub(super) fn xmatch(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr
     }
     // A reference of one row or column is read through its lookup index, once it has one, without
     // building the array; otherwise the array is built and the read recorded toward indexing it.
-    let array = match engine.resolve_rect_expr(context, &args[1]) {
-        Ok(rect) => {
+    let array = match engine.written_reference_rect(context, &args[1]) {
+        Some(Ok(rect)) => {
             let area = vector_area(engine, rect);
             match area.and_then(|area| indexed_array(engine, context, area)) {
                 Some(Ok(indexed)) => {
@@ -37,7 +37,7 @@ pub(super) fn xmatch(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr
                 }
             }
         }
-        Err(_) => engine.eval_array(context, &args[1]),
+        Some(Err(_)) | None => engine.eval_array(context, &args[1]),
     };
     let array = match array {
         Ok(array) => array,
