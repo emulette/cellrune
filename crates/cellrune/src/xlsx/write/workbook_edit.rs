@@ -611,7 +611,7 @@ struct SourceSheetContext<'a> {
 }
 
 /// Reads the source `<sheet>` element at the next tab position and returns its tab's ID with the
-/// start tag to write: a chartsheet, dialogsheet, or macrosheet as it is, a worksheet patched from
+/// start tag to write: a tab that is not a worksheet as it is, a worksheet patched from
 /// the draft, and `None` for a deleted worksheet. A worksheet's relationship attribute is read
 /// either way, so a workbook whose source worksheets were all deleted still declares the sheets
 /// it added.

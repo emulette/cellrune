@@ -2,7 +2,8 @@ use std::sync::Arc;
 
 use super::{SheetId, SheetName, SheetVisibility};
 
-/// A workbook tab that is not a worksheet: a chartsheet, dialogsheet, or macrosheet.
+/// A workbook tab that is not a worksheet: a chartsheet, dialogsheet, macrosheet, or Excel 5
+/// module sheet.
 ///
 /// Such a tab holds no cells and is excluded from calculation, but it keeps its place in the
 /// workbook tab order, which Excel counts in `SHEET`, `SHEETS`, and sheet-scoped defined names.

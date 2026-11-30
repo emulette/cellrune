@@ -216,7 +216,9 @@ fn process_element(
                 .with_observed(count));
         }
         let sheet = parse_sheet(attributes, budget)?;
-        if !state.relationship_ids.insert(sheet.relationship_id.clone()) {
+        if !sheet.relationship_id.is_empty()
+            && !state.relationship_ids.insert(sheet.relationship_id.clone())
+        {
             return Err(budget
                 .error(XlsxErrorCode::InvalidWorkbook)
                 .with_detail(detail::DUPLICATE_SHEET_RELATIONSHIP));
@@ -243,7 +245,12 @@ fn parse_sheet(
     let relationship_id = attributes
         .namespaced(DOCUMENT_RELATIONSHIPS_TRANSITIONAL, "id")
         .or_else(|| attributes.namespaced(DOCUMENT_RELATIONSHIPS_STRICT, "id"));
-    let relationship_id = required(relationship_id, "relationship id", budget)?;
+    // Excel writes an Excel 5 module sheet of a macro-enabled workbook with an empty `r:id`.
+    let relationship_id = relationship_id.ok_or_else(|| {
+        budget
+            .error(XlsxErrorCode::InvalidWorkbook)
+            .with_detail(format!("{} relationship id", detail::MISSING_ATTRIBUTE))
+    })?;
     let id = sheet_id.parse::<u32>().map_err(|error| {
         budget
             .error(XlsxErrorCode::InvalidWorkbook)

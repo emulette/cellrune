@@ -117,6 +117,80 @@ fn assert_non_worksheet_tab_is_skipped(document: &XlsxDocument) {
 }
 
 #[test]
+fn module_sheets_with_an_empty_relationship_id_are_tabs_that_are_not_worksheets() {
+    // Excel writes the Excel 5 module sheets of a macro-enabled workbook with an empty `r:id`.
+    let workbook = WORKBOOK
+        .replace(
+            r#"<sheet name="Chart" sheetId="7" r:id="rId3"/>"#,
+            r#"<sheet name="Chart" sheetId="7" state="veryHidden" r:id=""/>"#,
+        )
+        .replace(
+            "  </sheets>",
+            r#"    <sheet name="Module2" sheetId="9" state="veryHidden" r:id=""/>
+  </sheets>"#,
+        );
+    let relationships = WORKBOOK_RELATIONSHIPS.replace(
+        r#"  <Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/chartsheet" Target="chartsheets/sheet1.xml"/>
+"#,
+        "",
+    );
+    let document = open_xlsx_document_bytes(
+        &build_archive_with_workbook(&workbook, &relationships),
+        OpenOptions::default(),
+    )
+    .expect("module sheets");
+    let names = |document: &XlsxDocument| {
+        document
+            .workbook()
+            .sheets()
+            .iter()
+            .map(|sheet| sheet.name().as_str().to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(names(&document), ["Data", "Summary"]);
+    assert_eq!(
+        document
+            .workbook()
+            .diagnostics()
+            .iter()
+            .filter(|diagnostic| diagnostic.code().as_str() == "xlsx.sheet.non_worksheet")
+            .count(),
+        2
+    );
+    assert_eq!(
+        document.workbook().defined_names()[1].scope(),
+        DefinedNameScope::Sheet(sheet_id(2))
+    );
+    assert_tab_results(&document, 4.0);
+
+    let mut draft = WorkbookDraft::from_document(&document);
+    draft
+        .set_cell_value(
+            sheet_id(2),
+            CellAddress::from_a1("B1").expect("address"),
+            CellValue::number(6.0).expect("finite"),
+        )
+        .expect("edit");
+    let output = crate::write_xlsx_draft_edits_bytes(&draft, crate::WriteOptions::default())
+        .expect("minimal write");
+    let workbook_xml = part_text(output.bytes(), "xl/workbook.xml");
+    for kept in [
+        r#"<sheet name="Chart" sheetId="7" state="veryHidden" r:id=""/><sheet r:id="rId2" name="Summary""#,
+        r#"<sheet name="Module2" sheetId="9" state="veryHidden" r:id=""/>"#,
+        r#"name="Local" localSheetId="2""#,
+    ] {
+        assert!(workbook_xml.contains(kept), "{kept}: {workbook_xml}");
+    }
+    let reopened =
+        open_xlsx_document_bytes(output.bytes(), OpenOptions::default()).expect("reopen");
+    assert_eq!(names(&reopened), ["Data", "Summary"]);
+    assert_eq!(
+        reopened.workbook().defined_names()[1].scope(),
+        DefinedNameScope::Sheet(sheet_id(2))
+    );
+}
+
+#[test]
 fn chartsheets_survive_a_source_linked_write_in_their_tab_position() {
     let source = build_archive();
     let document =
@@ -210,10 +284,14 @@ fn build_archive() -> Vec<u8> {
 }
 
 fn build_archive_with_relationships(relationships: &str) -> Vec<u8> {
+    build_archive_with_workbook(WORKBOOK, relationships)
+}
+
+fn build_archive_with_workbook(workbook: &str, relationships: &str) -> Vec<u8> {
     let entries = [
         ("[Content_Types].xml", CONTENT_TYPES),
         ("_rels/.rels", ROOT_RELATIONSHIPS),
-        ("xl/workbook.xml", WORKBOOK),
+        ("xl/workbook.xml", workbook),
         ("xl/_rels/workbook.xml.rels", relationships),
         ("xl/worksheets/sheet1.xml", DATA_SHEET),
         ("xl/worksheets/sheet2.xml", SUMMARY_SHEET),

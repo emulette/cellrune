@@ -196,7 +196,10 @@ pub(super) fn read_xlsx_with_identity<R: Read + Seek>(
     for (position, metadata) in workbook.sheets.into_iter().enumerate() {
         let Some(worksheet_part) = package.worksheet_part(&metadata.relationship_id).cloned()
         else {
-            if !package.is_non_worksheet_sheet(&metadata.relationship_id) {
+            // A sheet with an empty relationship ID is an Excel 5 module sheet.
+            if !metadata.relationship_id.is_empty()
+                && !package.is_non_worksheet_sheet(&metadata.relationship_id)
+            {
                 return Err(XlsxReadError::new(XlsxErrorCode::MissingSheetRelationship)
                     .with_detail(detail::UNKNOWN_SHEET_RELATIONSHIP)
                     .at_source(workbook_part.source_id()));
