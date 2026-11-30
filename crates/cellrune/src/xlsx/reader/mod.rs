@@ -1,7 +1,7 @@
 mod alternate_content;
 mod auto_filter;
 mod cell_value;
-mod comments;
+pub(in crate::xlsx) mod comments;
 mod data_validation;
 mod defined_name;
 mod formula_cell;

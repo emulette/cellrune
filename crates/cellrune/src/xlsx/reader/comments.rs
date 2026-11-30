@@ -19,8 +19,8 @@ struct PendingComment {
 
 /// Parses `comments` in part order. Comments were not read before they were modeled, so the
 /// caller drops them on any error instead of failing the read; a comment whose `ref` does not
-/// parse is skipped.
-pub(super) fn parse(
+/// parse is skipped, and an empty author reads as none.
+pub(in crate::xlsx) fn parse(
     bytes: &[u8],
     source: &PartPath,
     limits: ReadLimits,
@@ -108,7 +108,11 @@ pub(super) fn parse(
         .filter_map(|comment: PendingComment| {
             Some(Comment::from_xlsx(
                 comment.address?,
-                comment.author.and_then(|index| authors.get(index)).cloned(),
+                comment
+                    .author
+                    .and_then(|index| authors.get(index))
+                    .filter(|author| !author.is_empty())
+                    .cloned(),
                 comment.text.into_boxed_str(),
             ))
         })

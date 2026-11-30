@@ -92,7 +92,7 @@ pub enum UnrestoredContentKind {
     /// Hyperlinks of the sheet. Inverses bring hyperlinks back, so none lists this kind; it
     /// stays for the identifiers bindings accept.
     Hyperlinks,
-    /// Comments of the sheet.
+    /// Threaded comments of the sheet, which no change writes; notes come back.
     Comments,
     /// Which rows of the sheet are hidden. Inverses bring hidden rows back, so none lists
     /// this kind; it stays for the identifiers bindings accept.
@@ -1071,6 +1071,15 @@ fn presentation_changes(
     Ok(())
 }
 
+/// Returns the threaded comments of `sheet`.
+fn threads(sheet: &Sheet) -> Vec<&crate::Comment> {
+    sheet
+        .comments()
+        .iter()
+        .filter(|comment| comment.is_thread())
+        .collect()
+}
+
 /// Records the sheet structures no change expresses that differ between `sheet` and `current`.
 fn structure_differences(
     before: &WorkbookDraft,
@@ -1089,7 +1098,7 @@ fn structure_differences(
             UnrestoredContentKind::DataValidations,
         ),
         (
-            sheet.comments() != current.comments(),
+            threads(sheet) != threads(current),
             UnrestoredContentKind::Comments,
         ),
         (
@@ -1219,6 +1228,8 @@ pub(super) const fn has_inverse(change: &WorkbookChange) -> bool {
             | WorkbookChange::SetColumnOutline { .. }
             | WorkbookChange::SetHyperlink { .. }
             | WorkbookChange::ClearHyperlinks { .. }
+            | WorkbookChange::SetComment { .. }
+            | WorkbookChange::ClearComment { .. }
     ) || is_validation_change(change)
 }
 

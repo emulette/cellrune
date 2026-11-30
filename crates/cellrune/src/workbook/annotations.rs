@@ -166,14 +166,16 @@ fn hyperlink_text(attribute: &'static str, text: String) -> Result<Box<str>, Val
     Ok(text.into_boxed_str())
 }
 
-/// One cell comment, read-only: a legacy note, or the first comment of an Excel 365 comment
-/// thread, whose replies follow it.
+/// One cell comment: a legacy note, or the first comment of an Excel 365 comment thread, whose
+/// replies follow it. [`crate::WorkbookChange::SetComment`] sets a note built with
+/// [`Self::note`]; threads are read only.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Comment {
     address: CellAddress,
     author: Option<Box<str>>,
     text: Box<str>,
     replies: Vec<CommentReply>,
+    thread: bool,
 }
 
 /// One reply in a comment thread, read-only.
@@ -210,12 +212,53 @@ impl Comment {
             author,
             text,
             replies: Vec::new(),
+            thread: false,
         }
     }
 
+    /// Returns this comment as the first comment of a thread, with its replies.
     pub(crate) fn with_replies(mut self, replies: Vec<CommentReply>) -> Self {
         self.replies = replies;
+        self.thread = true;
         self
+    }
+
+    /// Creates a note on `address` holding the plain text `text`, without an author.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ValidationError::CommentTextInvalid`] for text holding a character XML 1.0
+    /// cannot carry.
+    pub fn note(address: CellAddress, text: impl Into<String>) -> Result<Self, ValidationError> {
+        let text = text.into();
+        if !text.chars().all(is_xml_10_character) {
+            return Err(ValidationError::CommentTextInvalid { attribute: "text" });
+        }
+        Ok(Self::from_xlsx(address, None, text.into_boxed_str()))
+    }
+
+    /// Returns this note by `author`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ValidationError::CommentTextInvalid`] for an empty author or one holding a
+    /// character XML 1.0 cannot carry.
+    pub fn with_author(self, author: impl Into<String>) -> Result<Self, ValidationError> {
+        let author = author.into();
+        if author.is_empty() || !author.chars().all(is_xml_10_character) {
+            return Err(ValidationError::CommentTextInvalid {
+                attribute: "author",
+            });
+        }
+        Ok(Self {
+            author: Some(author.into_boxed_str()),
+            ..self
+        })
+    }
+
+    /// Returns whether this comment starts an Excel 365 thread rather than being a note.
+    pub(crate) const fn is_thread(&self) -> bool {
+        self.thread
     }
 
     /// Returns the replies of a comment thread in order; a legacy note has none.

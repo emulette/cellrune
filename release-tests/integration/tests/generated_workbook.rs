@@ -17,6 +17,7 @@ mod generated_workbook {
     mod hyperlink_write;
     mod merge_write;
     mod new_cell_style_write;
+    mod note_write;
     mod producer;
     mod range_clear_write;
     mod recalculation_write;

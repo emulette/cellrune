@@ -1,5 +1,5 @@
-//! The changes that bring back a sheet's hidden rows and columns, its outlines, and its
-//! hyperlinks.
+//! The changes that bring back a sheet's hidden rows and columns, its outlines, its hyperlinks,
+//! and its notes.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -97,7 +97,44 @@ pub(super) fn outline_changes(
         }
     }
     changes.extend(hyperlink_changes(sheet, current, target));
+    changes.extend(note_changes(sheet, current, target));
     changes
+}
+
+/// Returns the changes that give `current` the notes of `sheet`: a clear of each note it gained
+/// on a cell `sheet` had none on, and each note it lost or changed set again. Threaded comments
+/// stay as they are.
+fn note_changes(sheet: &Sheet, current: &Sheet, target: SheetId) -> Vec<WorkbookChange> {
+    fn notes(sheet: &Sheet) -> BTreeMap<crate::CellAddress, &crate::Comment> {
+        sheet
+            .comments()
+            .iter()
+            .filter(|comment| !comment.is_thread())
+            .map(|comment| (comment.address(), comment))
+            .collect()
+    }
+    let (wanted, now) = (notes(sheet), notes(current));
+    let cleared = now
+        .keys()
+        .filter(|address| !wanted.contains_key(*address))
+        .filter(|address| {
+            !sheet
+                .comments()
+                .iter()
+                .any(|comment| comment.address() == **address)
+        })
+        .map(|address| WorkbookChange::clear_comment(target, *address));
+    let set = wanted
+        .iter()
+        .filter(|(address, note)| now.get(*address) != Some(*note))
+        .filter(|(address, _)| {
+            !current
+                .comments()
+                .iter()
+                .any(|comment| comment.address() == **address && comment.is_thread())
+        })
+        .map(|(_, note)| WorkbookChange::set_comment(target, (*note).clone()));
+    cleared.chain(set).collect()
 }
 
 /// Returns the changes that give `current` the hyperlinks of `sheet`: clears of the ranges of

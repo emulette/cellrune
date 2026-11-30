@@ -146,6 +146,9 @@ const MESSAGE_SHEET_IMPORT_UNSUPPORTED: &str =
     "a sheet cannot be imported with content the target workbook cannot hold";
 const MESSAGE_MERGED_RANGE_OVERLAP: &str = "a merged range cannot overlap another merged range, a table, an array formula, or a spill range";
 const MESSAGE_HYPERLINK_TEXT_INVALID: &str = "a hyperlink target, location, display text, or tooltip must not be empty or hold a character XML 1.0 cannot carry";
+const MESSAGE_COMMENT_TEXT_INVALID: &str = "a note's text or author must hold only characters XML 1.0 can carry, and an author must not be empty";
+const MESSAGE_COMMENT_THREADED: &str =
+    "a cell holding a threaded comment cannot have a note set or cleared";
 const MESSAGE_NUMBER_FORMAT_BUILTIN_ID: &str = "built-in number format ID must be less than 164";
 const MESSAGE_NUMBER_FORMAT_CUSTOM_ID: &str = "custom number format ID must be at least 164";
 const MESSAGE_NUMBER_FORMAT_CODE_EMPTY: &str = "custom number format code must not be empty";
@@ -380,6 +383,10 @@ pub enum ValidationErrorCode {
     /// A hyperlink target, location, display text, or tooltip is empty or holds a character
     /// XML 1.0 cannot carry.
     HyperlinkTextInvalid,
+    /// A note's text or author holds a character XML 1.0 cannot carry, or its author is empty.
+    CommentTextInvalid,
+    /// A note edit names a cell holding a threaded comment.
+    CommentThreaded,
 }
 
 impl ValidationErrorCode {
@@ -505,6 +512,8 @@ impl ValidationErrorCode {
             Self::SheetImportUnsupported => "validation.sheet_import_unsupported",
             Self::MergedRangeOverlap => "validation.merged_range_overlap",
             Self::HyperlinkTextInvalid => "validation.hyperlink_text_invalid",
+            Self::CommentTextInvalid => "validation.comment_text_invalid",
+            Self::CommentThreaded => "validation.comment_threaded",
         }
     }
 }
@@ -1049,6 +1058,20 @@ pub enum ValidationError {
         /// The OOXML attribute holding the text: `target`, `location`, `display`, or `tooltip`.
         attribute: &'static str,
     },
+    /// A note's text or author holds a character XML 1.0 cannot carry, or its author is empty.
+    CommentTextInvalid {
+        /// The invalid part: `text` or `author`.
+        attribute: &'static str,
+    },
+    /// A note edit names a cell holding a threaded comment.
+    CommentThreaded {
+        /// Sheet of the cell.
+        sheet_id: u32,
+        /// One-based row of the cell.
+        row: u32,
+        /// One-based column of the cell.
+        column: u32,
+    },
 }
 
 impl ValidationError {
@@ -1216,6 +1239,8 @@ impl ValidationError {
             Self::SheetImportUnsupported { .. } => ValidationErrorCode::SheetImportUnsupported,
             Self::MergedRangeOverlap { .. } => ValidationErrorCode::MergedRangeOverlap,
             Self::HyperlinkTextInvalid { .. } => ValidationErrorCode::HyperlinkTextInvalid,
+            Self::CommentTextInvalid { .. } => ValidationErrorCode::CommentTextInvalid,
+            Self::CommentThreaded { .. } => ValidationErrorCode::CommentThreaded,
         }
     }
 }
@@ -1643,6 +1668,17 @@ impl fmt::Display for ValidationError {
             Self::HyperlinkTextInvalid { attribute } => {
                 write!(formatter, "{MESSAGE_HYPERLINK_TEXT_INVALID}: {attribute}")
             }
+            Self::CommentTextInvalid { attribute } => {
+                write!(formatter, "{MESSAGE_COMMENT_TEXT_INVALID}: {attribute}")
+            }
+            Self::CommentThreaded {
+                sheet_id,
+                row,
+                column,
+            } => write!(
+                formatter,
+                "{MESSAGE_COMMENT_THREADED}: sheet {sheet_id}, row {row}, column {column}"
+            ),
         }
     }
 }
@@ -2076,6 +2112,14 @@ mod tests {
             (
                 ValidationErrorCode::HyperlinkTextInvalid,
                 "validation.hyperlink_text_invalid",
+            ),
+            (
+                ValidationErrorCode::CommentTextInvalid,
+                "validation.comment_text_invalid",
+            ),
+            (
+                ValidationErrorCode::CommentThreaded,
+                "validation.comment_threaded",
             ),
         ];
         let mut seen_codes = BTreeSet::new();

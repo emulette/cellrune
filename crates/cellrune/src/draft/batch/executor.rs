@@ -1274,6 +1274,16 @@ impl WorkbookDraft {
                         presentation.advance_revision()?;
                     }
                 }
+                WorkbookChange::SetComment { sheet_id, comment } => {
+                    if sheet_by_id_mut(&mut sheets, *sheet_id)?.set_comment(comment.clone())? {
+                        presentation.advance_revision()?;
+                    }
+                }
+                WorkbookChange::ClearComment { sheet_id, address } => {
+                    if sheet_by_id_mut(&mut sheets, *sheet_id)?.clear_comment(*address)? {
+                        presentation.advance_revision()?;
+                    }
+                }
                 WorkbookChange::SetTabColor { sheet_id, color } => {
                     sheet_by_id_mut(&mut sheets, *sheet_id)?;
                     presentation.set_tab_color(*sheet_id, *color)?;

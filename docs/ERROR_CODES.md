@@ -225,6 +225,8 @@ These codes come from the `cellrune` crate. Interop, Python, Node.js, and MCP re
 | `validation.sheet_import_unsupported` | An imported sheet holds content the target workbook cannot hold as Excel would: a reference to another sheet or workbook, a name that reads another sheet, a different date system, or content the model does not write, such as data validations, comments, conditional formats, or drawings. The detail names it. |
 | `validation.merged_range_overlap` | A merge would overlap another merged range, a table, a legacy array or data-table formula, or a dynamic array's spill range. |
 | `validation.hyperlink_text_invalid` | A hyperlink target, location, display text, or tooltip is empty or holds a character XML 1.0 cannot carry. The detail names the attribute. |
+| `validation.comment_text_invalid` | A note's text or author holds a character XML 1.0 cannot carry, or its author is empty. The detail names which. |
+| `validation.comment_threaded` | A note edit names a cell holding a threaded comment, which notes do not replace or clear. |
 
 ### Calculation sessions (`SessionErrorCode`)
 

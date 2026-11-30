@@ -1,5 +1,5 @@
 use crate::{
-    CalculationHints, CellAddress, CellFormatEdit, CellRange, CellValue, Color, Column,
+    CalculationHints, CellAddress, CellFormatEdit, CellRange, CellValue, Color, Column, Comment,
     DataValidation, DateSystem, DefinedName, DefinedNameScope, FormulaText, FrozenPane, Hyperlink,
     NumberFormat, Outline, PhoneticRun, PhoneticWriteOptions, Row, SheetId, SheetName,
     SheetVisibility, TableColumnId, TableColumnName, TableId, TableName, ValidationError,
@@ -501,6 +501,22 @@ pub enum WorkbookChange {
         sheet_id: SheetId,
         /// Cells whose hyperlinks are removed.
         range: CellRange,
+    },
+    /// Sets a note on its cell, replacing the note there, a presentation change. Fails on a cell
+    /// holding a threaded comment.
+    SetComment {
+        /// Target sheet.
+        sheet_id: SheetId,
+        /// The note.
+        comment: Comment,
+    },
+    /// Removes the note on a cell, a presentation change. Fails on a cell holding a threaded
+    /// comment.
+    ClearComment {
+        /// Target sheet.
+        sheet_id: SheetId,
+        /// The cell.
+        address: CellAddress,
     },
     /// Sets or clears the color of a worksheet's tab, a presentation change.
     SetTabColor {
@@ -1115,6 +1131,16 @@ impl WorkbookChange {
     /// Constructs a change removing the hyperlinks overlapping `range`.
     pub const fn clear_hyperlinks(sheet_id: SheetId, range: CellRange) -> Self {
         Self::ClearHyperlinks { sheet_id, range }
+    }
+
+    /// Constructs a change setting the note `comment` on its cell.
+    pub const fn set_comment(sheet_id: SheetId, comment: Comment) -> Self {
+        Self::SetComment { sheet_id, comment }
+    }
+
+    /// Constructs a change removing the note on `address`.
+    pub const fn clear_comment(sheet_id: SheetId, address: CellAddress) -> Self {
+        Self::ClearComment { sheet_id, address }
     }
 
     /// Constructs a tab color change; `None` removes the color.

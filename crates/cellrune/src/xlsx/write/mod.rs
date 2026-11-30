@@ -14,6 +14,7 @@ mod hyperlink_xml;
 mod layout_patch;
 mod materialization;
 mod merge_cells_patch;
+mod note_parts;
 mod options;
 mod package;
 mod package_additions;

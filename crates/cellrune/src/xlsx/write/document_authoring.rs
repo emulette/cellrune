@@ -8,9 +8,14 @@ use super::hyperlink_xml::{WorksheetRelationships, generated_relationships, patc
 use super::layout_patch::{LayoutChanges, SheetLines, patch_sheet_layout};
 use super::materialization::{MaterializationAction, MaterializationPlan};
 use super::merge_cells_patch::rewrite_merge_cells;
+use super::note_parts::{
+    PackageParts, VML_CONTENT_TYPE, VML_EXTENSION, notes, write_added_sheet_notes,
+    write_sheet_notes,
+};
 use super::package::{PackageReader, PackageWritePlan};
 use super::package_additions::{
     NewRelationship, RelationshipIdAllocator, append_content_type_overrides, append_relationships,
+    ensure_default_content_types,
 };
 use super::package_metadata_patch::{
     remove_calculation_chain_relationship, remove_content_type_overrides, remove_relationships,
@@ -116,6 +121,7 @@ pub(crate) fn write_document_draft(
         && auto_filter_sheets.is_empty()
         && changed_merge_sheets(draft, document).is_empty()
         && changed_hyperlink_sheets(draft, document).is_empty()
+        && changed_note_sheets(draft, document).is_empty()
         && changed_validation_sheets(draft, document).is_empty()
         && format_edits(draft).is_empty()
         && layout_sheets(draft, document, document.presentation()).is_empty()
@@ -315,6 +321,7 @@ pub(super) fn write_document_package(
     let auto_filter_sheets = changed_auto_filter_sheets(draft, document);
     let merge_sheets = changed_merge_sheets(draft, document);
     let hyperlink_sheets = changed_hyperlink_sheets(draft, document);
+    let note_sheets = changed_note_sheets(draft, document);
     let format_edits = format_edits(draft);
     let source_presentation = moved_source_presentation(draft, document);
     let layout_changes = layout_sheets(draft, document, &source_presentation);
@@ -452,6 +459,7 @@ pub(super) fn write_document_package(
         .chain(auto_filter_sheets.iter().copied())
         .chain(merge_sheets.iter().copied())
         .chain(hyperlink_sheets.iter().copied())
+        .chain(note_sheets.iter().copied())
         .chain(date_typed_literals.keys().copied())
         .chain(format_edits.keys().copied())
         .chain(layout_changes.keys().copied())
@@ -1275,11 +1283,75 @@ pub(super) fn write_document_package(
         }
     }
 
+    // Notes are matched once structural edits have moved the comments parts and drawings; a new
+    // drawing takes the `o:idmap` block after every other drawing's.
+    let mut vml_written = false;
+    let mut next_vml_block = 0;
+    let added_notes = added_parts.keys().any(|sheet_id| {
+        draft
+            .workbook()
+            .sheet_by_id(*sheet_id)
+            .is_some_and(|sheet| !notes(sheet).is_empty())
+    });
+    if !note_sheets.is_empty() || added_notes {
+        let mut drawings = document
+            .link_part_paths()
+            .iter()
+            .filter(|part| part.extension() == Some(VML_EXTENSION))
+            .map(|part| source_reader.read_part(part))
+            .collect::<Result<Vec<_>, _>>()?;
+        drawings.extend(
+            additions
+                .iter()
+                .filter(|(part, _)| part.extension() == Some(VML_EXTENSION))
+                .map(|(_, bytes)| bytes.clone()),
+        );
+        next_vml_block = highest_vml_block(&drawings) + 1;
+    }
+    for sheet_id in &note_sheets {
+        let sheet = draft
+            .workbook()
+            .sheet_by_id(*sheet_id)
+            .ok_or_else(|| invalid_plan(DETAIL_MISSING_SHEET_PART))?;
+        let part = match copy_parts.get(sheet_id) {
+            Some(part) => part.clone(),
+            None => document
+                .worksheet_part_path(*sheet_id)
+                .cloned()
+                .ok_or_else(|| invalid_plan(DETAIL_MISSING_SHEET_PART))?,
+        };
+        let mut parts = PackageParts {
+            reader: &mut source_reader,
+            replacements: &mut replacements,
+            additions: &mut additions,
+            content_types: &mut new_content_types,
+            next_vml_block,
+            vml_written,
+        };
+        write_sheet_notes(
+            &mut parts,
+            &part,
+            sheet,
+            (document.read_options().limits(), limits),
+        )?;
+        (next_vml_block, vml_written) = (parts.next_vml_block, parts.vml_written);
+    }
+
     for (sheet_id, part) in &added_parts {
         let sheet = draft
             .workbook()
             .sheet_by_id(*sheet_id)
             .ok_or_else(|| invalid_plan(DETAIL_MISSING_SHEET_PART))?;
+        let mut parts = PackageParts {
+            reader: &mut source_reader,
+            replacements: &mut replacements,
+            additions: &mut additions,
+            content_types: &mut new_content_types,
+            next_vml_block,
+            vml_written,
+        };
+        write_added_sheet_notes(&mut parts, part, sheet, limits)?;
+        (next_vml_block, vml_written) = (parts.next_vml_block, parts.vml_written);
         // An added sheet's worksheet names its tables `rIdCellRuneTable` and the table ID, and
         // the targets of its external hyperlinks `rIdCellRuneLink` and the hyperlink's position.
         let hyperlink_relationships = generated_relationships(sheet);
@@ -1412,7 +1484,10 @@ pub(super) fn write_document_package(
 
     let mut optional_removals = deletion.removed_parts;
     optional_removals.extend(table_removal.parts);
-    if !chain_removals.is_empty() || !optional_removals.is_empty() || !new_content_types.is_empty()
+    if !chain_removals.is_empty()
+        || !optional_removals.is_empty()
+        || !new_content_types.is_empty()
+        || vml_written
     {
         let content_types_part = PartPath::from_archive_name(CONTENT_TYPES_PART)
             .map_err(|error| invalid_plan_with_cause(workbook_part, error))?;
@@ -1428,14 +1503,20 @@ pub(super) fn write_document_package(
                 limits,
             )?
         };
+        let with_overrides = append_content_type_overrides(
+            &without_removed,
+            &content_types_part,
+            &new_content_types,
+            limits,
+        )?;
+        let defaults = if vml_written {
+            &[(VML_EXTENSION, VML_CONTENT_TYPE)][..]
+        } else {
+            &[]
+        };
         replacements.insert(
             content_types_part.clone(),
-            append_content_type_overrides(
-                &without_removed,
-                &content_types_part,
-                &new_content_types,
-                limits,
-            )?,
+            ensure_default_content_types(&with_overrides, &content_types_part, defaults, limits)?,
         );
     }
     let mut removals = chain_removals;
@@ -1687,6 +1768,25 @@ fn replayed_auto_filter(
         filter = filter.and_then(|filter| filter.grid_mapped(*edit));
     }
     filter
+}
+
+/// Existing sheets, copies included, whose notes differ from those of the source sheet their part
+/// comes from; the patch leaves a part whose notes the structural edits already moved to the
+/// draft's as it is.
+fn changed_note_sheets(draft: &WorkbookDraft, document: &XlsxDocument) -> BTreeSet<SheetId> {
+    draft
+        .workbook()
+        .sheets()
+        .iter()
+        .filter(|sheet| !draft.added_sheets().contains(&sheet.id()))
+        .filter(|sheet| {
+            document
+                .workbook()
+                .sheet_by_id(source_sheet_id(draft, sheet.id()))
+                .is_some_and(|source| notes(source) != notes(sheet))
+        })
+        .map(Sheet::id)
+        .collect()
 }
 
 /// Existing sheets, copies included, whose hyperlinks differ from those of the source sheet their

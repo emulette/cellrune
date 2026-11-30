@@ -32,11 +32,16 @@ pub(crate) fn table_relationship_id(table: &Table) -> String {
     format!("rIdCellRuneTable{}", table.id().get())
 }
 
-/// Returns the relationship part of a generated worksheet of `sheet`: its tables and the targets
-/// of its external hyperlinks.
-pub(crate) fn worksheet_relationships_xml(sheet: &Sheet) -> Result<Option<String>, XlsxWriteError> {
+/// Returns the relationship part of a generated worksheet of `sheet`, sheet `sheet_index` of
+/// the workbook: its tables, the targets of its external hyperlinks, and its notes' comments part
+/// and drawing.
+pub(crate) fn worksheet_relationships_xml(
+    sheet: &Sheet,
+    sheet_index: usize,
+) -> Result<Option<String>, XlsxWriteError> {
     let hyperlinks = super::hyperlink_xml::generated_relationships(sheet);
-    if sheet.tables().is_empty() && hyperlinks.is_empty() {
+    let notes = !super::note_parts::notes(sheet).is_empty();
+    if sheet.tables().is_empty() && hyperlinks.is_empty() && !notes {
         return Ok(None);
     }
     let mut xml = String::from(
@@ -50,6 +55,16 @@ pub(crate) fn worksheet_relationships_xml(sheet: &Sheet) -> Result<Option<String
         xml.push_str("\" Target=\"../tables/table");
         xml.push_str(&table.id().get().to_string());
         xml.push_str(".xml\"/>");
+    }
+    if notes {
+        let number = sheet_index + 1;
+        xml.push_str(&format!(
+            r#"<Relationship Id="{}" Type="{}" Target="../comments{number}.xml"/><Relationship Id="{}" Type="{}" Target="../drawings/vmlDrawing{number}.vml"/>"#,
+            super::note_parts::GENERATED_COMMENTS_ID,
+            super::note_parts::COMMENTS_RELATIONSHIP,
+            super::note_parts::GENERATED_DRAWING_ID,
+            super::note_parts::VML_RELATIONSHIP,
+        ));
     }
     for relationship in hyperlinks {
         xml.push_str(&format!(

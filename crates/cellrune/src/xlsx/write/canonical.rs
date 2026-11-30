@@ -119,10 +119,21 @@ pub(crate) fn write_canonical_draft(
             )?
             .into_bytes(),
         );
-        if let Some(relationships) = super::table::worksheet_relationships_xml(sheet)? {
+        if let Some(relationships) = super::table::worksheet_relationships_xml(sheet, index)? {
             parts.insert(
                 super::table::worksheet_relationships_part_name(index),
                 relationships.into_bytes(),
+            );
+        }
+        let notes = super::note_parts::notes(sheet);
+        if !notes.is_empty() {
+            parts.insert(
+                format!("xl/comments{}.xml", index + 1),
+                super::note_parts::comments_xml(&notes)?.into_bytes(),
+            );
+            parts.insert(
+                format!("xl/drawings/vmlDrawing{}.vml", index + 1),
+                super::note_parts::vml_xml(&notes, index as u32 + 1).into_bytes(),
             );
         }
         for table in sheet.tables() {
@@ -479,7 +490,11 @@ pub(super) fn generated_worksheet_xml(
     let mut xml = String::from(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main""#,
     );
-    if !sheet.tables().is_empty() || super::hyperlink_xml::has_external_hyperlinks(sheet) {
+    let notes = super::note_parts::notes(sheet);
+    if !sheet.tables().is_empty()
+        || super::hyperlink_xml::has_external_hyperlinks(sheet)
+        || !notes.is_empty()
+    {
         xml.push_str(
             r#" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships""#,
         );
@@ -596,6 +611,12 @@ pub(super) fn generated_worksheet_xml(
     }
     super::data_validation_xml::push_data_validations(&mut xml, sheet)?;
     super::hyperlink_xml::push_hyperlinks(&mut xml, sheet)?;
+    if !notes.is_empty() {
+        xml.push_str(&format!(
+            "<legacyDrawing r:id=\"{}\"/>",
+            super::note_parts::GENERATED_DRAWING_ID
+        ));
+    }
     super::table::push_table_parts(&mut xml, sheet);
     super::data_validation_xml::push_extension_validations(&mut xml, sheet)?;
     xml.push_str("</worksheet>");
@@ -880,6 +901,24 @@ fn content_types_xml(workbook: &WorkbookSnapshot) -> Result<String, XlsxWriteErr
         xml.push_str("<Override PartName=\"/xl/worksheets/sheet");
         xml.push_str(&(index + 1).to_string());
         xml.push_str(".xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/>");
+    }
+    let mut notes = false;
+    for (index, sheet) in workbook.sheets().iter().enumerate() {
+        if !super::note_parts::notes(sheet).is_empty() {
+            notes = true;
+            xml.push_str(&format!(
+                "<Override PartName=\"/xl/comments{}.xml\" ContentType=\"{}\"/>",
+                index + 1,
+                super::note_parts::COMMENTS_CONTENT_TYPE
+            ));
+        }
+    }
+    if notes {
+        xml.push_str(&format!(
+            "<Default Extension=\"{}\" ContentType=\"{}\"/>",
+            super::note_parts::VML_EXTENSION,
+            super::note_parts::VML_CONTENT_TYPE
+        ));
     }
     for sheet in workbook.sheets() {
         for table in sheet.tables() {

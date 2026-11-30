@@ -140,7 +140,16 @@ pub(crate) fn is_hyperlink(value: &str) -> bool {
     matches!(value, HYPERLINK | HYPERLINK_STRICT)
 }
 
-pub(super) fn is_comments(value: &str) -> bool {
+/// Returns whether `value` is the relationship type of a VML drawing.
+pub(crate) fn is_vml_drawing(value: &str) -> bool {
+    matches!(
+        value,
+        "http://schemas.openxmlformats.org/officeDocument/2006/relationships/vmlDrawing"
+            | "http://purl.oclc.org/ooxml/officeDocument/relationships/vmlDrawing"
+    )
+}
+
+pub(crate) fn is_comments(value: &str) -> bool {
     matches!(value, COMMENTS | COMMENTS_STRICT)
 }
 

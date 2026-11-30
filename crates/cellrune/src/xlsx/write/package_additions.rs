@@ -292,6 +292,74 @@ pub(crate) fn append_content_type_overrides(
     Ok(output)
 }
 
+/// Adds a `<Default>` for each extension in `defaults` the content types part lacks.
+pub(crate) fn ensure_default_content_types(
+    bytes: &[u8],
+    source: &PartPath,
+    defaults: &[(&str, &str)],
+    limits: WriteLimits,
+) -> Result<Vec<u8>, XlsxWriteError> {
+    if defaults.is_empty() {
+        return Ok(bytes.to_vec());
+    }
+    enforce_bytes(bytes.len(), limits, source)?;
+    let mut xml = configured_reader(bytes, limits);
+    let mut writer = Writer::new(Cursor::new(Vec::new()));
+    let mut buffer = Vec::new();
+    let mut depth = 0_u64;
+    let mut root_name = None::<String>;
+    let mut extensions = BTreeSet::new();
+    loop {
+        let event =
+            read_event(&mut xml, &mut buffer).map_err(|error| invalid_xml(source, error))?;
+        match event {
+            Event::Start(element) => {
+                depth = depth.saturating_add(1);
+                enforce_depth(depth, limits, source)?;
+                if depth == 1 && element.local_name().as_ref() == "Types" {
+                    root_name = Some(element.name().as_ref().to_owned());
+                }
+                write_event(&mut writer, Event::Start(element.into_owned()), source)?;
+            }
+            Event::Empty(element) => {
+                if depth == 1 && element.local_name().as_ref() == "Default" {
+                    extensions.insert(
+                        required_attribute(&element, "Extension", source)?.to_ascii_lowercase(),
+                    );
+                }
+                write_event(&mut writer, Event::Empty(element.into_owned()), source)?;
+            }
+            Event::End(element) => {
+                if depth == 1 {
+                    for (extension, content_type) in defaults {
+                        if extensions.insert(extension.to_ascii_lowercase()) {
+                            let name = qualified_sibling_name(
+                                root_name.as_deref().unwrap_or("Types"),
+                                "Default",
+                            );
+                            let mut generated = BytesStart::new(name);
+                            generated.push_attribute(("Extension", *extension));
+                            generated.push_attribute(("ContentType", *content_type));
+                            write_event(&mut writer, Event::Empty(generated), source)?;
+                        }
+                    }
+                }
+                write_event(&mut writer, Event::End(element.into_owned()), source)?;
+                depth = depth.saturating_sub(1);
+            }
+            Event::Eof => break,
+            other => write_event(&mut writer, other.into_owned(), source)?,
+        }
+        buffer.clear();
+    }
+    if root_name.is_none() {
+        return Err(invalid_generated(source, DETAIL_CONTENT_TYPES_ROOT));
+    }
+    let output = writer.into_inner().into_inner();
+    enforce_bytes(output.len(), limits, source)?;
+    Ok(output)
+}
+
 fn required_attribute(
     element: &BytesStart<'_>,
     name: &str,

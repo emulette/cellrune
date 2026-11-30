@@ -829,6 +829,69 @@ impl Sheet {
         true
     }
 
+    /// Sets `note` on its cell, replacing the note there, and returns whether the comments
+    /// changed.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ValidationError::CommentThreaded`] when the cell holds a threaded comment.
+    pub(crate) fn set_comment(&mut self, note: Comment) -> Result<bool, ValidationError> {
+        if note.is_thread() {
+            return Err(self.threaded(note.address()));
+        }
+        let position = self.comment_position(note.address())?;
+        match position {
+            Ok(index) if self.comments[index] == note => return Ok(false),
+            Ok(index) => Arc::make_mut(&mut self.comments)[index] = note,
+            Err(index) => Arc::make_mut(&mut self.comments).insert(index, note),
+        }
+        Ok(true)
+    }
+
+    /// Removes the note on `address` and returns whether there was one.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ValidationError::CommentThreaded`] when the cell holds a threaded comment.
+    pub(crate) fn clear_comment(&mut self, address: CellAddress) -> Result<bool, ValidationError> {
+        let Ok(index) = self.comment_position(address)? else {
+            return Ok(false);
+        };
+        Arc::make_mut(&mut self.comments).remove(index);
+        Ok(true)
+    }
+
+    fn threaded(&self, address: CellAddress) -> ValidationError {
+        ValidationError::CommentThreaded {
+            sheet_id: self.id.get(),
+            row: address.row().get(),
+            column: address.column().get(),
+        }
+    }
+
+    /// Returns where the comment on `address` is, or would go, in the sheet's comments; a
+    /// comment added after the sorted ones goes last.
+    fn comment_position(
+        &self,
+        address: CellAddress,
+    ) -> Result<Result<usize, usize>, ValidationError> {
+        if let Some(index) = self
+            .comments
+            .iter()
+            .position(|comment| comment.address() == address)
+        {
+            if self.comments[index].is_thread() {
+                return Err(self.threaded(address));
+            }
+            return Ok(Ok(index));
+        }
+        Ok(Err(self
+            .comments
+            .iter()
+            .position(|comment| comment.address() > address)
+            .unwrap_or(self.comments.len())))
+    }
+
     pub(crate) fn hyperlinks_mut(&mut self) -> &mut [Hyperlink] {
         Arc::make_mut(&mut self.hyperlinks).as_mut_slice()
     }
