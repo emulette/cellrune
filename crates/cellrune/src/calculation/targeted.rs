@@ -359,14 +359,6 @@ pub fn evaluate_formula(
     )
     .map_err(FormulaEvaluationError::Calculation)?;
     let spill = result.spills.remove(&cell);
-    if let Some((range, _)) = &spill {
-        let count = u64::from(range.height()) * u64::from(range.width());
-        if count > limits.max_result_cells() as u64 {
-            return Err(FormulaEvaluationError::Calculation(
-                TargetCalculationError::result_limit(count),
-            ));
-        }
-    }
     let result = result
         .cells
         .remove(&cell)

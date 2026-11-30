@@ -101,6 +101,7 @@ impl<'workbook> Engine<'workbook> {
         let mut cells = BTreeMap::new();
         let mut saved_precedents = BTreeMap::new();
         let mut spills = BTreeMap::new();
+        let mut cycle_groups = None;
         for target in targets {
             if cancelled() {
                 return Err(cancelled_error());
@@ -110,7 +111,12 @@ impl<'workbook> Engine<'workbook> {
                 let result = if let Some(owner) = owner {
                     let owner_result =
                         planner.substituted.get(&owner).cloned().unwrap_or_else(|| {
-                            crate::calculation::pipeline::target_result(workbook, &engine, owner)
+                            crate::calculation::pipeline::target_result(
+                                workbook,
+                                &engine,
+                                owner,
+                                &mut cycle_groups,
+                            )
                         });
                     match owner_result {
                         CalculationCellResult::Unavailable(_) => owner_result,
@@ -134,7 +140,7 @@ impl<'workbook> Engine<'workbook> {
                 }
                 if collect_spills
                     && owner == Some(cell)
-                    && let Some(spill) = spill_values(&engine, cell, &cancelled)?
+                    && let Some(spill) = spill_values(&engine, cell, limits, &cancelled)?
                 {
                     spills.insert(*target, spill);
                 }
@@ -161,9 +167,15 @@ impl<'workbook> Engine<'workbook> {
 }
 
 /// The range and row-major values of the array `anchor` spills, when it spills more than itself.
+///
+/// # Errors
+///
+/// Returns the result-cell limit error, before reading any value, for a spill of more cells than
+/// `limits` allows results, or the cancellation error.
 fn spill_values(
     engine: &Engine<'_>,
     anchor: CellId,
+    limits: TargetCalculationLimits,
     cancelled: &impl Fn() -> bool,
 ) -> Result<Option<(crate::CellRange, Vec<crate::CellValue>)>, TargetCalculationError> {
     let Some(rect) = engine.dynamic_spill(anchor) else {
@@ -171,6 +183,11 @@ fn spill_values(
     };
     if rect.row_start == rect.row_end && rect.col_start == rect.col_end {
         return Ok(None);
+    }
+    let count =
+        u64::from(rect.row_end - rect.row_start + 1) * u64::from(rect.col_end - rect.col_start + 1);
+    if count > limits.max_result_cells() as u64 {
+        return Err(TargetCalculationError::result_limit(count));
     }
     let corner = |row, column| {
         CellAddress::from_indices(row, column).expect(super::super::targeted::VALIDATED_RANGE)
@@ -231,7 +248,9 @@ impl Planner<'_> {
         let Some(trust) = self.saved else {
             return;
         };
-        let result = crate::calculation::pipeline::target_result(engine.workbook, engine, cell);
+        // Planning has not classified cycles yet, so no cycle groups carry over between calls.
+        let result =
+            crate::calculation::pipeline::target_result(engine.workbook, engine, cell, &mut None);
         if !matches!(result, CalculationCellResult::Unavailable(_)) || reads_volatile(engine, cell)
         {
             return;

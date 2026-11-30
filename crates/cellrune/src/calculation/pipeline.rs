@@ -1549,10 +1549,13 @@ fn inspect_let(
     local_scope.truncate(previous_len);
 }
 
+/// Returns the result of one requested cell; `cycle_groups` keeps the engine's cycle groups once
+/// a cycle formula needs them, for the request's other cells.
 pub(super) fn target_result(
     workbook: &WorkbookSnapshot,
     engine: &Engine<'_>,
     internal_id: super::runtime::CellId,
+    cycle_groups: &mut Option<BTreeMap<super::runtime::CellId, Arc<[CalculationCellId]>>>,
 ) -> CalculationCellResult {
     if let Some(result) = engine.retained_result(internal_id) {
         return result.clone();
@@ -1567,8 +1570,9 @@ pub(super) fn target_result(
     }
     let direct_unavailable = BTreeSet::new();
     if engine.cycle_cells.contains(&internal_id) {
+        let groups = cycle_groups.get_or_insert_with(|| engine.cycle_groups());
         return CalculationCellResult::Unavailable(CalculationIssue::circular(Arc::clone(
-            &engine.cycle_groups()[&internal_id],
+            &groups[&internal_id],
         )));
     }
     if engine.blocked_cells.contains(&internal_id) {
