@@ -1310,7 +1310,7 @@ fn renaming_a_column_writes_simple_references_with_single_brackets() {
         ("SUM(Orders[[qty_ordered]])", 6.0),
         ("SUM(Orders[[#Data],[qty_ordered]])", 6.0),
         ("SUM(Orders[[#Data],[qty_ordered]])", 6.0),
-        ("SUM(Orders[[price+tax]])", 12.0),
+        ("SUM(Orders[price+tax])", 12.0),
         ("SUM(Orders[a@b])", 18.0),
         ("SUM(Orders[unit_price])", 24.0),
     ]) {

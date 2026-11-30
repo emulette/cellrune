@@ -1321,7 +1321,10 @@ mod tests {
         rewrite_formula,
     };
     use crate::SheetId;
+    use crate::calculation::ast::StructuredColumns;
+    use crate::calculation::lexer::{Token, lex_spanned};
     use crate::calculation::sheet_changes::{TabEntry, TabStep};
+    use crate::calculation::structured_reference::parse_structured_reference;
     use crate::calculation::table_conversion::TableArea;
 
     fn rewrite(source: &str, request: FormulaRewriteRequest<'_>) -> Option<String> {
@@ -1392,6 +1395,61 @@ mod tests {
                 ),
                 Some(rewritten.to_owned()),
                 "{new_name}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_renamed_column_holding_special_characters_reparses_from_single_brackets() {
+        // Excel 16.115.2 saves a table-qualified reference to one column with every character but
+        // `[`, `]`, `#`, and `'` as written, such as `Sales[Company / Account]`.
+        for (old_name, new_name, source, rewritten) in [
+            (
+                "Amount",
+                "Company / Account",
+                "Sales[Amount]+Sales[[#Data],[Amount]]",
+                "Sales[Company / Account]+Sales[[#Data],[Company / Account]]",
+            ),
+            (
+                "Company / Account",
+                "Net, Total: a+b",
+                "Sales[Company / Account]",
+                "Sales[Net, Total: a+b]",
+            ),
+            ("e,f", "g$h", "SUM(Sales[e,f])", "SUM(Sales[g$h])"),
+            ("a:b", "x#y", "Sales[a:b]", "Sales[[x'#y]]"),
+        ] {
+            let request = FormulaRewriteRequest::TableColumn {
+                table_name: "Sales",
+                old_name,
+                new_name,
+                owner_is_target_table: false,
+            };
+            assert_eq!(
+                rewrite(source, request),
+                Some(rewritten.to_owned()),
+                "{new_name}"
+            );
+            let columns = lex_spanned(rewritten, u64::MAX)
+                .expect(rewritten)
+                .tokens
+                .into_iter()
+                .filter_map(|token| match token.token {
+                    Token::StructuredRef(raw) => Some(
+                        parse_structured_reference(&raw)
+                            .expect(rewritten)
+                            .reference
+                            .columns,
+                    ),
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            assert!(!columns.is_empty());
+            assert!(
+                columns
+                    .iter()
+                    .all(|column| column == &Some(StructuredColumns::Single(new_name.into()))),
+                "{rewritten}: {columns:?}"
             );
         }
     }

@@ -242,7 +242,14 @@ pub(super) fn parse_structured_reference(
 
     let selector = trimmed_outer;
     let listed = split_top_level(selector, ',');
-    let grouped = selector.starts_with('[') || listed.len() > 1;
+    // A table-qualified selector whose members are all without brackets is one column, whose
+    // name may hold a comma, as Excel 16.115.2 reads `Table1[e,f]`.
+    let grouped = selector.starts_with('[')
+        || (listed.len() > 1
+            && (table.is_none()
+                || listed
+                    .iter()
+                    .any(|member| trim_syntax_spaces(member).starts_with('['))));
     let components = if grouped { listed } else { vec![selector] };
     let mut items = Vec::new();
     let mut columns = None;
@@ -275,7 +282,12 @@ pub(super) fn parse_structured_reference(
             )?));
             continue;
         }
-        let ranges = split_top_level(component, ':');
+        // A column span needs brackets around each end.
+        let ranges = if grouped {
+            split_top_level(component, ':')
+        } else {
+            vec![component]
+        };
         if ranges.len() > 2 {
             return Err(StructuredReferenceError::TooManyColumns);
         }
@@ -429,10 +441,7 @@ mod tests {
             "Table1[[@Header]:[Amount]]",
             "Table1[[A[B]],[Amount]]",
             "Table1[@#Headers]",
-            "Table1[A:B]",
-            "Table1[Col,1]",
             "Table1[@% Commission]",
-            "Table1['#ok,comma]",
         ] {
             assert!(
                 parse_structured_reference(invalid).is_err(),
@@ -454,6 +463,18 @@ mod tests {
             ("Table1[a-b]", "a-b"),
             ("Table1[a@b]", "a@b"),
             ("Table1[a&b=c]", "a&b=c"),
+            // Excel 16.115.2 reads and saves these as written too.
+            ("Table2[Company / Account]", "Company / Account"),
+            ("Table1[c+d]", "c+d"),
+            ("Table1[Col,1]", "Col,1"),
+            ("Table1[A:B]", "A:B"),
+            ("Table1[i*j]", "i*j"),
+            ("Table1[k$l]", "k$l"),
+            ("Table1[m{n}]", "m{n}"),
+            ("Table1[o\"p]", "o\"p"),
+            ("Table1[q\tr]", "q\tr"),
+            ("Table1[s>t<u^v]", "s>t<u^v"),
+            ("Table1['#ok,comma]", "#ok,comma"),
         ] {
             let parsed = parse_structured_reference(input).expect(input);
             assert!(parsed.reference.items.is_empty(), "{input}");
@@ -470,7 +491,7 @@ mod tests {
             "[[#This Row],a.b]",
             "Table1[@Under_score]",
             "[Under_score]",
-            "Table1[a/b]",
+            "[a/b]",
             "Table1[a#b]",
         ] {
             assert!(parse_structured_reference(invalid).is_err(), "{invalid}");

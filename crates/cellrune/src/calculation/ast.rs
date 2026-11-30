@@ -512,27 +512,11 @@ pub(super) fn structured_simple_column_needs_grouping(column: &str) -> bool {
 }
 
 /// Whether a character needs a column's own brackets in a table-qualified reference to one column,
-/// such as `Table1[unit_price]`. Excel reads and saves the underscore, `\ ! ( ) % ? ; ~`, the
-/// backtick, and `. - @ & =` there as written, though a selector list needs them bracketed.
+/// such as `Table1[unit_price]` or `Table1[Company / Account]`. Excel 16.115.2 reads and saves
+/// every character there as written except `[`, `]`, and `#`, which need brackets, and the `'`
+/// escape, though a selector list needs the other special characters bracketed.
 pub(super) const fn structured_simple_column_character_needs_grouping(character: char) -> bool {
-    structured_column_character_needs_grouping(character)
-        && !matches!(
-            character,
-            '_' | '\\'
-                | '!'
-                | '('
-                | ')'
-                | '%'
-                | '?'
-                | ';'
-                | '~'
-                | '`'
-                | '.'
-                | '-'
-                | '@'
-                | '&'
-                | '='
-        )
+    matches!(character, '[' | ']' | '#')
 }
 
 fn write_structured_reference(

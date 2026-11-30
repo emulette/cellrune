@@ -1844,7 +1844,7 @@ mod tests {
             "Table1[[A],[B]]",
             "Table1[[#Headers]:[Amount]]",
             "Table1[@#Headers]",
-            "Table1[A:B]",
+            "Table1[A#B]",
         ] {
             let error = parse_formula_with_limits(invalid, CalculationLimits::default())
                 .expect_err(invalid);
