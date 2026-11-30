@@ -146,5 +146,6 @@ const fn compatibility_version_name(version: CompatibilityVersion) -> &'static s
         CompatibilityVersion::V0_1_22 => "0.1.22",
         CompatibilityVersion::V0_1_26 => "0.1.26",
         CompatibilityVersion::V0_1_27 => "0.1.27",
+        CompatibilityVersion::V0_2_2 => "0.2.2",
     }
 }

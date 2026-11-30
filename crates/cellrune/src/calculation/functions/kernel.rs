@@ -741,6 +741,8 @@ function_enum!(LegacyArrayFunction {
     IfError,
     IfNa,
     Index,
+    Row,
+    Column,
 });
 
 function_enum!(DynamicArrayFunction {

@@ -1070,3 +1070,46 @@ fn a_range_argument_given_by_a_call_or_name_stays_a_reference_while_another_argu
         );
     }
 }
+
+#[test]
+fn row_and_column_of_a_range_are_arrays_in_array_contexts() {
+    // Mac Excel 16.115.2: `ROW` and `COLUMN` of a range return its row and column numbers as an
+    // array, which an argument taking an array reads whole and a dynamic formula spills.
+    for (entry, formula, expected) in [
+        (
+            Entry::Dynamic,
+            "ROW(A1:A3)",
+            grid(&[&["1"], &["2"], &["3"]]),
+        ),
+        (
+            Entry::Dynamic,
+            "ROW(A1:B3)",
+            grid(&[&["1"], &["2"], &["3"]]),
+        ),
+        (Entry::Dynamic, "COLUMN(A1:C2)", grid(&[&["1", "2", "3"]])),
+        (Entry::Dynamic, "ROW()+0", grid(&[&["2"]])),
+        (Entry::Legacy, "ROW(A1:A3)", grid(&[&["1"]])),
+        (Entry::Legacy, "ROW(A:A)", grid(&[&["1"]])),
+        (Entry::Legacy, "INDEX(ROW(A1:A3),2)", grid(&[&["2"]])),
+        (Entry::Dynamic, "INDEX(ROW(A1:A3),2,1)", grid(&[&["2"]])),
+        (Entry::Legacy, "INDEX(COLUMN(A1:C1),1,2)", grid(&[&["2"]])),
+        (Entry::Legacy, "ROWS(ROW(A1:A3))", grid(&[&["3"]])),
+        (Entry::Legacy, "COLUMNS(COLUMN(A1:C1))", grid(&[&["3"]])),
+        (Entry::Legacy, "TAKE(ROW(A1:A3),-1)", grid(&[&["3"]])),
+        (Entry::Legacy, "SUMPRODUCT(ROW(A1:A3))", grid(&[&["6"]])),
+        (Entry::Dynamic, "SUM(ROW(A1:A3))", grid(&[&["6"]])),
+        (Entry::Dynamic, "MAX(COLUMN(A1:C1))", grid(&[&["3"]])),
+        (Entry::Legacy, "SEQUENCE(ROW(A3))", grid(&[&["1"]])),
+    ] {
+        assert_eq!(results(entry, formula, &[]), expected, "{formula}");
+    }
+    let whole_column = CalculationOptions::default().with_limits(
+        CalculationLimits::default()
+            .with_max_array_cells(1_048_576)
+            .expect("array limit"),
+    );
+    assert_eq!(
+        results_with(Entry::Legacy, "ROWS(ROW(A:A))", &[], whole_column),
+        grid(&[&["1048576"]])
+    );
+}

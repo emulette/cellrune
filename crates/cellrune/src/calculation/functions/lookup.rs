@@ -153,6 +153,32 @@ fn column(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr]) -> Value
     }
 }
 
+/// `COLUMN` in an array context: the column number of each column of its reference, in a row, as
+/// Excel 16.115.2 reads `INDEX(COLUMN(A1:C1),1,2)` and `COLUMNS(COLUMN(A1:C1))`.
+pub(super) fn column_array(
+    engine: &Engine<'_>,
+    context: EvalContext<'_>,
+    args: &[Expr],
+) -> Result<Array, ErrorKind> {
+    let (start, end) = match args {
+        [] => (context.column(), context.column()),
+        [reference] => {
+            let rect = engine.resolve_rect_expr(context, reference)?;
+            (rect.col_start, rect.col_end)
+        }
+        _ => return Err(ErrorKind::Value),
+    };
+    let cols = end - start + 1;
+    engine.ensure_array_cells(u64::from(cols))?;
+    Ok(Array {
+        rows: 1,
+        cols,
+        data: (start..=end)
+            .map(|column| Value::Number(f64::from(column)))
+            .collect(),
+    })
+}
+
 fn hyperlink(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr]) -> Value {
     if args.is_empty() || args.len() > 2 {
         return Value::Error(ErrorKind::Value);
@@ -1187,6 +1213,32 @@ fn dimension(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr], rows:
         },
     };
     Value::Number(if rows { height } else { width } as f64)
+}
+
+/// `ROW` in an array context: the row number of each row of its reference, in a column, as Excel
+/// 16.115.2 reads `INDEX(ROW(A1:A3),2)` and `ROWS(ROW(A1:A3))`.
+pub(super) fn row_array(
+    engine: &Engine<'_>,
+    context: EvalContext<'_>,
+    args: &[Expr],
+) -> Result<Array, ErrorKind> {
+    let (start, end) = match args {
+        [] => (context.row(), context.row()),
+        [reference] => {
+            let rect = engine.resolve_rect_expr(context, reference)?;
+            (rect.row_start, rect.row_end)
+        }
+        _ => return Err(ErrorKind::Value),
+    };
+    let rows = end - start + 1;
+    engine.ensure_array_cells(u64::from(rows))?;
+    Ok(Array {
+        rows,
+        cols: 1,
+        data: (start..=end)
+            .map(|row| Value::Number(f64::from(row)))
+            .collect(),
+    })
 }
 
 fn row(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr]) -> Value {

@@ -50,6 +50,8 @@ pub(super) fn call_legacy_array(
         LegacyArrayFunction::IfError => Some(if_error_array(engine, context, args, false)),
         LegacyArrayFunction::IfNa => Some(if_error_array(engine, context, args, true)),
         LegacyArrayFunction::Index => Some(index_array(engine, context, args)),
+        LegacyArrayFunction::Row => Some(super::lookup::row_array(engine, context, args)),
+        LegacyArrayFunction::Column => Some(super::lookup::column_array(engine, context, args)),
     }
 }
 

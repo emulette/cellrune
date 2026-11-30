@@ -147,6 +147,7 @@ pub(super) enum CompatibilityVersion {
     V0_1_22,
     V0_1_26,
     V0_1_27,
+    V0_2_2,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -218,6 +219,18 @@ impl FunctionDescriptor {
     /// `TYPE` does to answer 64 for an array.
     const fn with_scalar_array_evaluator(mut self, evaluator: ArrayEvaluator) -> Self {
         self.array_evaluator = Some(evaluator);
+        self
+    }
+
+    /// Evaluates a function with `evaluator` in an array context from `minimum_version` on, where
+    /// it reads one value outside one.
+    const fn with_scalar_array_evaluator_from(
+        mut self,
+        evaluator: ArrayEvaluator,
+        minimum_version: CompatibilityVersion,
+    ) -> Self {
+        self.array_evaluator = Some(evaluator);
+        self.array_result_minimum_version = minimum_version;
         self
     }
 
@@ -746,7 +759,10 @@ const DESCRIPTORS: &[FunctionDescriptor] = &[
     function!(Address, "ADDRESS", Lookup),
     function!(Choose, "CHOOSE", Lookup)
         .with_array_evaluator(ArrayEvaluator::Selection(SelectionFunction::Choose)),
-    function!(Column, "COLUMN", Lookup),
+    function!(Column, "COLUMN", Lookup).with_scalar_array_evaluator_from(
+        ArrayEvaluator::Legacy(LegacyArrayFunction::Column),
+        CompatibilityVersion::V0_2_2,
+    ),
     function!(Columns, "COLUMNS", Lookup),
     function!(HLookup, "HLOOKUP", Lookup),
     function!(Hyperlink, "HYPERLINK", Lookup),
@@ -763,7 +779,10 @@ const DESCRIPTORS: &[FunctionDescriptor] = &[
             DynamicReferenceKind::Offset,
         )),
     function!(Rows, "ROWS", Lookup),
-    function!(Row, "ROW", Lookup),
+    function!(Row, "ROW", Lookup).with_scalar_array_evaluator_from(
+        ArrayEvaluator::Legacy(LegacyArrayFunction::Row),
+        CompatibilityVersion::V0_2_2,
+    ),
     function!(Sheet, "SHEET", Lookup)
         .with_dependency_kind(DependencyKind::ReferenceMetadataOnly(
             ReferenceMetadataKind::SheetIndex,
