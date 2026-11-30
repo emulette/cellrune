@@ -484,12 +484,18 @@ pub(crate) fn range_page<'py>(
             let item = PyDict::new(py);
             item.set_item("address", &entry.address)?;
             item.set_item("value", range_value(py, &entry.value)?)?;
+            if let Some(display_text) = &entry.display_text {
+                item.set_item("display_text", display_text)?;
+            }
             entries.append(item)?;
         }
         result.set_item("values", entries)?;
     }
     if let Some(rows) = &value.rows {
         result.set_item("rows", range_value_rows(py, rows)?)?;
+    }
+    if let Some(display_rows) = &value.display_rows {
+        result.set_item("display_rows", display_rows)?;
     }
     Ok(result)
 }
@@ -773,6 +779,9 @@ fn cell_dict<'py>(py: Python<'py>, cell: &CellDto) -> PyResult<Bound<'py, PyDict
     number_format.set_item("code", cell.number_format.code.as_deref())?;
     number_format.set_item("kind", &cell.number_format.kind)?;
     result.set_item("number_format", number_format)?;
+    if let Some(display_text) = &cell.display_text {
+        result.set_item("display_text", display_text)?;
+    }
     Ok(result)
 }
 

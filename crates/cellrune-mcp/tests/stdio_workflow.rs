@@ -2799,6 +2799,12 @@ fn formulas_are_evaluated_over_stdio_without_writing() {
         invalid["code"],
         "validation.user_formula_missing_leading_equals"
     );
+    let displayed = successful_tool(mcp.call_tool(
+        "workbook_read_range",
+        json!({"session_id": session_id, "sheet": "Sheet1", "start": "A1", "end": "A1",
+               "values_only": true, "display_text": true}),
+    ));
+    assert_eq!(displayed["values"][0]["display_text"], "4");
     let (status, _, _) = mcp.finish();
     assert!(status.success());
 }

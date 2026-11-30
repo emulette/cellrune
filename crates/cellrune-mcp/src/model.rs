@@ -231,6 +231,11 @@ pub(crate) struct ReadRangeArgs {
     #[serde(default)]
     #[schemars(range(min = 1))]
     pub(crate) max_bytes: Option<u64>,
+    /// Add each cell's display text: its value rendered with its number format, in the
+    /// workbook's date system and the current calculation's locale. A cell without an established
+    /// display has none.
+    #[serde(default)]
+    pub(crate) display_text: bool,
 }
 
 /// Input for a bounded static formula-capability page.

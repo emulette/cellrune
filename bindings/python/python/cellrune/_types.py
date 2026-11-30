@@ -194,7 +194,11 @@ class NumberFormat(TypedDict):
     kind: Literal["general", "number", "date", "time", "date_time", "duration"]
 
 
-class Cell(TypedDict):
+class DisplayTextOptions(TypedDict, total=False):
+    display_text: str
+
+
+class Cell(DisplayTextOptions):
     address: str
     formula: str | None
     source_value: CellValue
@@ -203,7 +207,7 @@ class Cell(TypedDict):
     number_format: NumberFormat
 
 
-class RangeCellValue(TypedDict):
+class RangeCellValue(DisplayTextOptions):
     address: str
     value: "RangeValue"
 
@@ -211,6 +215,7 @@ class RangeCellValue(TypedDict):
 class RangePageOptions(TypedDict, total=False):
     values: list[RangeCellValue]
     rows: list[list["RangeValue"]]
+    display_rows: list[list[str | None]]
 
 
 class RangePage(RangePageOptions):

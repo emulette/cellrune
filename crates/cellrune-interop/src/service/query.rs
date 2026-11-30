@@ -163,6 +163,7 @@ impl WorkbookSession {
             cells,
             values: None,
             rows: None,
+            display_rows: None,
         })
     }
 

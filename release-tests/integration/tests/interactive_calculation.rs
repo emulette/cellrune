@@ -5412,15 +5412,13 @@ fn blocked_and_circular_issues_name_their_cause_and_cycle_in_every_mode() {
     let incremental = session.calculation().expect("calculation installed");
     let full = calculate_workbook(session.workbook(), CalculationOptions::default());
     let cell = |text: &str| CalculationCellId::new(sheet_id, address(text));
-    let issue = |snapshot: &cellrune::CalculationSnapshot, text: &str| {
-        match snapshot
-            .materialized_cell(cell(text))
-            .expect("formula result")
-            .result()
-        {
-            CalculationCellResult::Unavailable(issue) => issue.clone(),
-            CalculationCellResult::Value(value) => panic!("{text} calculated {value:?}"),
-        }
+    let issue = |snapshot: &cellrune::CalculationSnapshot, text: &str| match snapshot
+        .materialized_cell(cell(text))
+        .expect("formula result")
+        .result()
+    {
+        CalculationCellResult::Unavailable(issue) => issue.clone(),
+        CalculationCellResult::Value(value) => panic!("{text} calculated {value:?}"),
     };
     for text in ["A1", "B1", "C1", "E1", "F1", "G1"] {
         assert_eq!(issue(incremental, text), issue(&full, text), "{text}");
@@ -5440,7 +5438,10 @@ fn blocked_and_circular_issues_name_their_cause_and_cycle_in_every_mode() {
 
     let targeted = calculate_targets(
         session.workbook(),
-        &[CalculationTarget::cell(cell("C1")), CalculationTarget::cell(cell("A1"))],
+        &[
+            CalculationTarget::cell(cell("C1")),
+            CalculationTarget::cell(cell("A1")),
+        ],
         CalculationOptions::default(),
         TargetCalculationLimits::default(),
         CancellationToken::new(),

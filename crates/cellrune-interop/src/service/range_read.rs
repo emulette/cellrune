@@ -1,7 +1,10 @@
 //! Range pages in their optional forms: without empty cells, values only, compact, or within a
 //! byte limit.
 
-use cellrune::{CellAddress, CellRange};
+use cellrune::{
+    CalculationCellId, CalculationCellResult, CalculationSnapshot, CellAddress, CellContent,
+    CellRange, CellValue, LocaleProfile, NumberFormat, SavedResult, Sheet, WorkbookSnapshot,
+};
 
 use super::WorkbookSession;
 use super::query::normalized_limit;
@@ -18,6 +21,7 @@ struct Position {
     empty: bool,
     cell: Option<CellDto>,
     value: Option<RangeValueDto>,
+    display: Option<String>,
 }
 
 impl WorkbookSession {
@@ -64,12 +68,20 @@ impl WorkbookSession {
             )?;
             let value = range_value(workbook, sheet, calculation, address);
             let empty = value.is_none();
+            let display = if options.display_text && !empty {
+                display_text(workbook, sheet, calculation, address)
+            } else {
+                None
+            };
             positions.push(Position {
                 address,
                 empty,
-                cell: (!(values || (options.omit_empty && empty)))
-                    .then(|| cell_dto(workbook, calculation, sheet.id(), address)),
+                cell: (!(values || (options.omit_empty && empty))).then(|| CellDto {
+                    display_text: display.clone(),
+                    ..cell_dto(workbook, calculation, sheet.id(), address)
+                }),
                 value: values.then(|| value.unwrap_or(RangeValueDto::Value(CellValueDto::Blank))),
+                display,
             });
         }
         let page = |count: usize| {
@@ -86,9 +98,18 @@ impl WorkbookSession {
                 cells: Vec::new(),
                 values: None,
                 rows: None,
+                display_rows: None,
             };
             if options.compact {
-                page.rows = Some(compact_rows(window, options.omit_empty));
+                page.rows = Some(compact_rows(window, options.omit_empty, |position| {
+                    position.value.clone()
+                }));
+                if options.display_text {
+                    page.display_rows =
+                        Some(compact_rows(window, options.omit_empty, |position| {
+                            Some(position.display.clone())
+                        }));
+                }
             } else if options.values_only {
                 page.values = Some(
                     window
@@ -98,6 +119,7 @@ impl WorkbookSession {
                             position.value.clone().map(|value| RangeCellValueDto {
                                 address: position.address.to_string(),
                                 value,
+                                display_text: position.display.clone(),
                             })
                         })
                         .collect(),
@@ -142,8 +164,52 @@ impl WorkbookSession {
     }
 }
 
-/// Groups positions by worksheet row; with `omit_empty`, each row drops its trailing empty cells.
-fn compact_rows(positions: &[Position], omit_empty: bool) -> Vec<Vec<RangeValueDto>> {
+/// Returns the text the cell at `address` shows: the value the page reports for it rendered with
+/// its number format by `cellrune::format_display_text`, in the workbook's date system and the
+/// locale of `calculation`. `None` for an unavailable result and for a format whose display is not
+/// established, including a built-in format other than General without a known code.
+fn display_text(
+    workbook: &WorkbookSnapshot,
+    sheet: &Sheet,
+    calculation: Option<&CalculationSnapshot>,
+    address: CellAddress,
+) -> Option<String> {
+    let calculated = calculation.and_then(|calculation| {
+        calculation.materialized_cell(CalculationCellId::new(sheet.id(), address))
+    });
+    let value = match calculated.map(|cell| cell.result()) {
+        Some(CalculationCellResult::Value(value)) => value.clone(),
+        Some(CalculationCellResult::Unavailable(_)) => return None,
+        None => match sheet.cell(address).map(|cell| cell.content()) {
+            Some(CellContent::Literal(value)) => value.clone(),
+            Some(CellContent::Formula(formula)) => match formula.saved_result() {
+                SavedResult::Present(value) => value.clone(),
+                _ => CellValue::Blank,
+            },
+            None => CellValue::Blank,
+        },
+    };
+    let format = sheet
+        .cell(address)
+        .map_or_else(NumberFormat::default, |cell| cell.number_format().clone());
+    let code = match format.code() {
+        Some(code) => code,
+        None if format.id() == 0 => "General",
+        None => return None,
+    };
+    let profile = calculation.map_or_else(LocaleProfile::default, |calculation| {
+        calculation.options().locale_profile()
+    });
+    cellrune::format_display_text(&value, code, workbook.date_system(), profile).ok()
+}
+
+/// Groups what `item` takes of each position by worksheet row; with `omit_empty`, each row drops
+/// its trailing empty cells.
+fn compact_rows<T>(
+    positions: &[Position],
+    omit_empty: bool,
+    item: impl Fn(&Position) -> Option<T>,
+) -> Vec<Vec<T>> {
     let mut rows: Vec<(u32, Vec<&Position>)> = Vec::new();
     for position in positions {
         let row = position.address.row().get();
@@ -159,10 +225,7 @@ fn compact_rows(positions: &[Position], omit_empty: bool) -> Vec<Vec<RangeValueD
                     members.pop();
                 }
             }
-            members
-                .into_iter()
-                .filter_map(|position| position.value.clone())
-                .collect()
+            members.into_iter().filter_map(&item).collect()
         })
         .collect()
 }

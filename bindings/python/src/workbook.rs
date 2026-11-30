@@ -154,7 +154,8 @@ impl Workbook {
         omit_empty=false,
         values_only=false,
         compact=false,
-        max_bytes=None
+        max_bytes=None,
+        display_text=false
     ))]
     #[allow(clippy::too_many_arguments)]
     pub fn read_range<'py>(
@@ -169,6 +170,7 @@ impl Workbook {
         values_only: bool,
         compact: bool,
         max_bytes: Option<&Bound<'_, PyAny>>,
+        display_text: bool,
     ) -> PyResult<Bound<'py, PyDict>> {
         let offset = page_offset_from_python(offset).map_err(|error| into_py_error(py, error))?;
         let limit = page_limit_from_python(limit).map_err(|error| into_py_error(py, error))?;
@@ -179,6 +181,7 @@ impl Workbook {
             values_only,
             compact,
             max_bytes,
+            display_text,
         };
         let result = py.detach(move || {
             self.lock_interop_wait()?.read_range_with_options(

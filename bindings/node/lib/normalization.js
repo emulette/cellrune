@@ -147,6 +147,7 @@ function normalizeRangePage(page) {
         code: cell.numberFormat.code ?? null,
         kind: cell.numberFormat.kind,
       },
+      ...(cell.displayText == null ? {} : { displayText: cell.displayText }),
     })),
     ...(page.values == null
       ? {}
@@ -154,11 +155,15 @@ function normalizeRangePage(page) {
           values: page.values.map((entry) => ({
             address: entry.address,
             value: normalizeRangeValue(entry.value),
+            ...(entry.displayText == null ? {} : { displayText: entry.displayText }),
           })),
         }),
     ...(page.rows == null
       ? {}
       : { rows: page.rows.map((row) => row.map(normalizeRangeValue)) }),
+    ...(page.displayRows == null
+      ? {}
+      : { displayRows: page.displayRows.map((row) => row.map((text) => text ?? null)) }),
   };
 }
 

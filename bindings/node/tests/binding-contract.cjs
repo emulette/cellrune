@@ -213,6 +213,37 @@ async function assertIssueCells() {
   });
 }
 
+async function assertDisplayText() {
+  const workbook = Workbook.create();
+  workbook.setNumber("Sheet1", "A1", 1234.5);
+  workbook.setFormula("Sheet1", "A2", "=A1*2");
+  workbook.applyChanges(
+    workbook.summary().semanticRevision,
+    ["A1", "A2"].map((address) => ({
+      kind: "setNumberFormat",
+      sheet: "Sheet1",
+      address,
+      id: 164,
+      code: "#,##0.00",
+      formatKind: "number",
+    })),
+  );
+  await workbook.calculate();
+  const full = workbook.readRange("Sheet1", "A1", "A3", { displayText: true });
+  assert.deepEqual(
+    full.cells.map((cell) => cell.displayText),
+    ["1,234.50", "2,469.00", undefined],
+  );
+  const values = workbook.readRange("Sheet1", "A1", "A2", {
+    valuesOnly: true,
+    displayText: true,
+  });
+  assert.equal(values.values[1].displayText, "2,469.00");
+  const compact = workbook.readRange("Sheet1", "A1", "A3", { compact: true, displayText: true });
+  assert.deepEqual(compact.displayRows, [["1,234.50"], ["2,469.00"], [null]]);
+  assert.equal("displayText" in workbook.readRange("Sheet1", "A1", "A1").cells[0], false);
+}
+
 async function assertEditsSave() {
   const source = Workbook.create();
   source.setNumber("Sheet1", "A1", 2);
@@ -1409,6 +1440,7 @@ async function main() {
   assertFormulaCheck();
   await assertFormulaEvaluation();
   await assertIssueCells();
+  await assertDisplayText();
   await assertCapabilityScan();
   await assertLimits();
   await assertWriteLimits();

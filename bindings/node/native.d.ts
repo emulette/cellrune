@@ -154,6 +154,7 @@ export interface NativeCell {
   sourceValueState: string
   calculated?: NativeCalculationResult
   numberFormat: NativeNumberFormat
+  displayText?: string
 }
 
 export interface NativeCellReference {
@@ -402,6 +403,7 @@ export interface NativeNumberFormat {
 export interface NativeRangeCellValue {
   address: string
   value: NativeCalculationResult
+  displayText?: string
 }
 
 export interface NativeRangePage {
@@ -415,6 +417,7 @@ export interface NativeRangePage {
   cells: Array<NativeCell>
   values?: Array<NativeRangeCellValue>
   rows?: Array<Array<NativeCalculationResult>>
+  displayRows?: Array<Array<string | undefined | null>>
 }
 
 /**
@@ -429,6 +432,7 @@ export interface NativeRangeReadOptions {
   valuesOnly?: boolean
   compact?: boolean
   maxBytes?: number
+  displayText?: boolean
 }
 
 export interface NativeSheetSummary {

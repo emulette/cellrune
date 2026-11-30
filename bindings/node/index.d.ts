@@ -121,6 +121,8 @@ export interface Cell {
   readonly sourceValueState: "literal" | "saved" | "missing" | "invalid";
   readonly calculated: CalculationResult | null;
   readonly numberFormat: NumberFormat;
+  /** With `displayText`: the text the cell shows; absent when its display is not established. */
+  readonly displayText?: string;
 }
 
 export interface RangePage {
@@ -133,13 +135,19 @@ export interface RangePage {
   readonly nextOffset: number | null;
   /** Full cell objects; empty when the read asked for `valuesOnly` or `compact`. */
   readonly cells: readonly Cell[];
-  /** With `valuesOnly`: each returned cell's address and value. */
-  readonly values?: readonly { readonly address: string; readonly value: RangeValue }[];
+  /** With `valuesOnly`: each returned cell's address, value, and with `displayText` its text. */
+  readonly values?: readonly {
+    readonly address: string;
+    readonly value: RangeValue;
+    readonly displayText?: string;
+  }[];
   /**
    * With `compact`: the page's values grouped by worksheet row; only the first row can start
    * after the range's first column.
    */
   readonly rows?: readonly (readonly RangeValue[])[];
+  /** With `compact` and `displayText`: each value's display text, shaped as `rows`. */
+  readonly displayRows?: readonly (readonly (string | null)[])[];
 }
 
 /** Optional forms of a range page; offset and limit always count positions of the range. */
@@ -152,6 +160,11 @@ export interface RangeReadOptions {
   readonly compact?: boolean;
   /** Largest serialized page in bytes; the page is then the longest prefix that fits. */
   readonly maxBytes?: number;
+  /**
+   * Adds each cell's display text: its value rendered with its number format, in the workbook's
+   * date system and the current calculation's locale.
+   */
+  readonly displayText?: boolean;
 }
 
 export type Color =

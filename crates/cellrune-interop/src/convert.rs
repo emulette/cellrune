@@ -512,6 +512,7 @@ pub(crate) fn cell_dto(
     let number_format =
         cell.map_or_else(NumberFormat::default, |cell| cell.number_format().clone());
     CellDto {
+        display_text: None,
         address: address.to_string(),
         formula,
         source_value,

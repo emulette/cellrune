@@ -108,6 +108,10 @@ pub struct RangeReadOptionsDto {
     /// fits, and `next_offset` continues after it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_bytes: Option<u64>,
+    /// Adds each cell's display text: its value rendered with its number format, in the workbook's
+    /// date system and the locale of the current calculation.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub display_text: bool,
 }
 
 /// One cell's address and value in a values-only range page.
@@ -119,4 +123,9 @@ pub struct RangeCellValueDto {
     /// The cell's current calculated result once the session has calculated the current revision,
     /// otherwise its literal or saved value.
     pub value: RangeValueDto,
+    /// The text the cell shows with its number format, as `format_display_text` renders it, when
+    /// the request asked for display text; omitted when the format's display is not established,
+    /// for an unavailable result, and for an empty cell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_text: Option<String>,
 }

@@ -164,7 +164,7 @@ class Workbook {
     const limit = options.limit ?? 0;
     requireNonNegativeInteger(offset, "offset");
     requireNonNegativeInteger(limit, "limit");
-    for (const name of ["omitEmpty", "valuesOnly", "compact"]) {
+    for (const name of ["omitEmpty", "valuesOnly", "compact", "displayText"]) {
       requireOptionalBoolean(options[name], name);
     }
     if (options.maxBytes !== undefined) {
@@ -175,6 +175,7 @@ class Workbook {
       valuesOnly: options.valuesOnly,
       compact: options.compact,
       maxBytes: options.maxBytes,
+      displayText: options.displayText,
     };
     return normalizeRangePage(
       withSyncErrors(() =>

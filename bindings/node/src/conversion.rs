@@ -36,6 +36,7 @@ pub struct NativeCell {
     pub source_value_state: String,
     pub calculated: Option<NativeCalculationResult>,
     pub number_format: NativeNumberFormat,
+    pub display_text: Option<String>,
 }
 
 #[napi(object)]
@@ -57,12 +58,14 @@ pub struct NativeRangePage {
     pub cells: Vec<NativeCell>,
     pub values: Option<Vec<NativeRangeCellValue>>,
     pub rows: Option<Vec<Vec<NativeCalculationResult>>>,
+    pub display_rows: Option<Vec<Vec<Option<String>>>>,
 }
 
 #[napi(object)]
 pub struct NativeRangeCellValue {
     pub address: String,
     pub value: NativeCalculationResult,
+    pub display_text: Option<String>,
 }
 
 #[napi(object)]
@@ -440,6 +443,7 @@ pub(crate) fn range_page(value: RangePageDto) -> NativeRangePage {
                 .map(|entry| NativeRangeCellValue {
                     address: entry.address,
                     value: range_value(entry.value),
+                    display_text: entry.display_text,
                 })
                 .collect()
         }),
@@ -448,6 +452,7 @@ pub(crate) fn range_page(value: RangePageDto) -> NativeRangePage {
                 .map(|row| row.into_iter().map(range_value).collect())
                 .collect()
         }),
+        display_rows: value.display_rows,
     }
 }
 
@@ -590,6 +595,7 @@ fn cell(value: CellDto) -> NativeCell {
             code: value.number_format.code,
             kind: value.number_format.kind,
         },
+        display_text: value.display_text,
     }
 }
 

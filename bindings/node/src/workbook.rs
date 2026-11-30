@@ -105,6 +105,7 @@ impl NativeWorkbook {
                 values_only: options.values_only.unwrap_or(false),
                 compact: options.compact.unwrap_or(false),
                 max_bytes: options.max_bytes.map(|bytes| bytes as u64),
+                display_text: options.display_text.unwrap_or(false),
             }
         });
         self.lock()?
@@ -811,6 +812,7 @@ pub struct NativeRangeReadOptions {
     pub values_only: Option<bool>,
     pub compact: Option<bool>,
     pub max_bytes: Option<f64>,
+    pub display_text: Option<bool>,
 }
 
 #[napi(object)]

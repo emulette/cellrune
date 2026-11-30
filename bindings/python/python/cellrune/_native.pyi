@@ -120,6 +120,7 @@ class Workbook:
         values_only: bool = False,
         compact: bool = False,
         max_bytes: int | None = None,
+        display_text: bool = False,
     ) -> RangePage: ...
     def read_formats(
         self,

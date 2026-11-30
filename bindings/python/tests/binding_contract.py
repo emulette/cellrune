@@ -527,6 +527,32 @@ def assert_issue_cells() -> None:
     assert value.get("cause") == {"sheet_id": 1, "sheet_name": "Sheet1", "address": "D1"}
 
 
+def assert_display_text() -> None:
+    workbook = Workbook.create()
+    workbook.set_number("Sheet1", "A1", 1234.5)
+    workbook.set_formula("Sheet1", "A2", "=A1*2")
+    workbook.apply_changes(
+        workbook.summary()["semantic_revision"],
+        [
+            {
+                "kind": "set_number_format",
+                "sheet": "Sheet1",
+                "address": address,
+                "id": 164,
+                "code": "#,##0.00",
+                "format_kind": "number",
+            }
+            for address in ("A1", "A2")
+        ],
+    )
+    workbook.calculate()
+    full = workbook.read_range("Sheet1", "A1", "A3", display_text=True)
+    assert [cell.get("display_text") for cell in full["cells"]] == ["1,234.50", "2,469.00", None]
+    compact = workbook.read_range("Sheet1", "A1", "A3", compact=True, display_text=True)
+    assert compact.get("display_rows") == [["1,234.50"], ["2,469.00"], [None]]
+    assert "display_text" not in workbook.read_range("Sheet1", "A1", "A1")["cells"][0]
+
+
 def assert_edits_save() -> None:
     source = Workbook.create()
     source.set_number("Sheet1", "A1", 2.0)
@@ -1374,6 +1400,7 @@ def main() -> None:
     assert_formula_check()
     assert_formula_evaluation()
     assert_issue_cells()
+    assert_display_text()
     assert_capability_scan()
     assert_limits()
     assert_edits_save()

@@ -193,3 +193,99 @@ fn a_byte_limit_returns_the_longest_fitting_prefix_and_continues_after_it() {
         assert_eq!(error.code(), "interop.page.byte_limit_exceeded");
     }
 }
+
+fn formatted_session() -> WorkbookSession {
+    let mut session = WorkbookSession::create();
+    session
+        .set_value(
+            "Sheet1",
+            "A1",
+            cellrune_interop::WritableCellValueDto::Number { value: 1234.5 },
+        )
+        .expect("value");
+    session
+        .set_formula("Sheet1", "A2", "=A1*2", None)
+        .expect("formula");
+    session
+        .set_formula("Sheet1", "A3", "=MYSTERY()", None)
+        .expect("formula");
+    session
+        .set_value(
+            "Sheet1",
+            "A4",
+            cellrune_interop::WritableCellValueDto::Text {
+                value: "x".to_owned(),
+            },
+        )
+        .expect("value");
+    session
+        .set_value(
+            "Sheet1",
+            "A6",
+            cellrune_interop::WritableCellValueDto::Number { value: 7.0 },
+        )
+        .expect("value");
+    let revision = session.summary().semantic_revision;
+    let format = |address: &str, code: &str| cellrune_interop::WorkbookChangeDto::SetNumberFormat {
+        sheet: "Sheet1".to_owned(),
+        address: address.to_owned(),
+        id: 164,
+        code: Some(code.to_owned()),
+        format_kind: "number".to_owned(),
+    };
+    session
+        .apply_changes(
+            revision,
+            cellrune_interop::EditBatchDto {
+                changes: vec![
+                    format("A1", "#,##0.00"),
+                    format("A2", "#,##0.00"),
+                    format("A6", "*-0"),
+                ],
+            },
+        )
+        .expect("formats");
+    session
+        .calculate(CalculationOptionsDto::default())
+        .expect("calculation");
+    session
+}
+
+#[test]
+fn display_text_follows_each_cells_number_format_in_every_form() {
+    let session = formatted_session();
+    let range = request("A1", "A6", 0, 0);
+    let full = read(&session, &range, json!({"display_text": true}));
+    let texts = full["cells"]
+        .as_array()
+        .expect("cells")
+        .iter()
+        .map(|cell| cell.get("display_text").cloned())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        texts,
+        [
+            Some(json!("1,234.50")),
+            Some(json!("2,469.00")),
+            None,
+            Some(json!("x")),
+            None,
+            None,
+        ]
+    );
+    let values = read(&session, &range, json!({"display_text": true, "values_only": true}));
+    assert_eq!(values["values"][1]["display_text"], "2,469.00");
+    assert!(values["values"][2].get("display_text").is_none());
+    let compact = read(&session, &range, json!({"display_text": true, "compact": true}));
+    assert_eq!(
+        compact["display_rows"],
+        json!([["1,234.50"], ["2,469.00"], [null], ["x"], [null], [null]])
+    );
+    let plain = read(&session, &range, json!({"compact": true}));
+    assert!(plain.get("display_rows").is_none());
+    assert!(
+        read(&session, &range, json!({}))["cells"][0]
+            .get("display_text")
+            .is_none()
+    );
+}

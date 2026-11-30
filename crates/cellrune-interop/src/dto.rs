@@ -1281,6 +1281,11 @@ pub struct CellDto {
     pub calculated: Option<CalculationResultDto>,
     /// Number format the cell displays its value with; a date or time kind marks a serial.
     pub number_format: NumberFormatDto,
+    /// The text the cell shows with its number format, as `format_display_text` renders it, when
+    /// the request asked for display text; omitted when the format's display is not established,
+    /// for an unavailable result, and for an empty cell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_text: Option<String>,
 }
 
 /// Number format of one cell.
@@ -1344,6 +1349,10 @@ pub struct RangePageDto {
     /// Omitted otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rows: Option<Vec<Vec<crate::RangeValueDto>>>,
+    /// With the compact form and display text: each value's display text, shaped as `rows`, null
+    /// where a cell has none. Omitted otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_rows: Option<Vec<Vec<Option<String>>>>,
 }
 
 /// Request for one workbook or sheet-local defined-name inspection.
