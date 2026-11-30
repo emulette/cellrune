@@ -31,8 +31,8 @@ pub(crate) struct OpenCsvArgs {
     /// Field delimiter: `,`, `;`, a tab, `|`, or a space; omitted selects `,`.
     #[serde(default)]
     pub(crate) delimiter: Option<String>,
-    /// Most cells holding a value the input may give; omitted selects the read limit on the
-    /// cells of one worksheet.
+    /// Most cells holding a value the input may give, at most the read limit on the cells of one
+    /// worksheet, which a larger value or an omitted one selects.
     #[serde(default)]
     pub(crate) max_cells: Option<u64>,
 }

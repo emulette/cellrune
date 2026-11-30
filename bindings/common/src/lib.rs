@@ -57,9 +57,8 @@ pub fn evaluate_formula(
     cancellation: CancellationToken,
 ) -> Result<cellrune_interop::FormulaEvaluationDto, InteropError> {
     let operation = session.cancellable_operation_with(cancellation)?;
-    session
-        .lock()?
-        .evaluate_formula(request, operation.token().clone())
+    let prepared = session.lock()?.prepare_formula_evaluation(request)?;
+    prepared.run(operation.token().clone())
 }
 
 /// Owns a workbook session shared by one language-binding object and its background tasks.

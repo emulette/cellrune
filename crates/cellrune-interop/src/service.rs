@@ -15,7 +15,7 @@ mod sheet_metadata;
 mod targeted;
 mod values;
 mod workbook_lists;
-pub use targeted::{CompletedTargetRequest, PreparedTargetRequest};
+pub use targeted::{CompletedTargetRequest, PreparedFormulaEvaluation, PreparedTargetRequest};
 
 use std::collections::BTreeMap;
 use std::path::Path;

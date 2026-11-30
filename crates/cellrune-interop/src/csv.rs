@@ -19,6 +19,14 @@ pub struct CsvReadOptionsDto {
     pub max_cells: Option<u64>,
 }
 
+impl CsvReadOptionsDto {
+    /// Returns the cell limit a read without `max_cells` applies: the read limit on the cells of
+    /// one worksheet.
+    pub fn default_max_cells() -> u64 {
+        cellrune::ReadLimits::default().max_cells_per_sheet()
+    }
+}
+
 /// One sheet to export as CSV.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

@@ -28,6 +28,19 @@ impl WorkbookSession {
         request: &FormulaEvaluationRequestDto,
         cancellation: CancellationToken,
     ) -> Result<FormulaEvaluationDto, InteropError> {
+        self.prepare_formula_evaluation(request)?.run(cancellation)
+    }
+
+    /// Captures what [`Self::evaluate_formula`] calculates, so the calculation can run without
+    /// the session.
+    ///
+    /// # Errors
+    ///
+    /// Returns `interop.sheet.not_found` or an address or formula validation error.
+    pub fn prepare_formula_evaluation(
+        &self,
+        request: &FormulaEvaluationRequestDto,
+    ) -> Result<PreparedFormulaEvaluation, InteropError> {
         let sheet = self
             .engine
             .workbook()
@@ -40,15 +53,12 @@ impl WorkbookSession {
             .calculation()
             .map(|calculation| calculation.options())
             .unwrap_or_default();
-        let evaluation = evaluate_formula(
-            self.engine.draft(),
+        Ok(PreparedFormulaEvaluation {
+            draft: self.engine.draft().clone(),
             cell,
             formula,
             options,
-            TargetCalculationLimits::default(),
-            cancellation,
-        )?;
-        Ok(formula_evaluation_dto(self.engine.workbook(), &evaluation))
+        })
     }
 
     /// Prepares a partial request and supersedes the previous active calculation.
@@ -231,5 +241,36 @@ impl CompletedTargetRequest {
     /// Returns the complete response for byte-budget validation before publication.
     pub const fn response(&self) -> &TargetCalculationResultDto {
         &self.response
+    }
+}
+
+/// A formula evaluation captured from a session, run without it.
+#[derive(Debug)]
+pub struct PreparedFormulaEvaluation {
+    draft: cellrune::WorkbookDraft,
+    cell: CalculationCellId,
+    formula: FormulaText,
+    options: cellrune::CalculationOptions,
+}
+
+impl PreparedFormulaEvaluation {
+    /// Calculates the captured formula.
+    ///
+    /// # Errors
+    ///
+    /// Returns the calculation errors of [`WorkbookSession::evaluate_formula`].
+    pub fn run(
+        self,
+        cancellation: CancellationToken,
+    ) -> Result<FormulaEvaluationDto, InteropError> {
+        let evaluation = evaluate_formula(
+            &self.draft,
+            self.cell,
+            self.formula,
+            self.options,
+            TargetCalculationLimits::default(),
+            cancellation,
+        )?;
+        Ok(formula_evaluation_dto(self.draft.workbook(), &evaluation))
     }
 }

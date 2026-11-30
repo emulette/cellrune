@@ -26,7 +26,7 @@ mod targeted;
 mod usage_count;
 mod validation_dto;
 mod values;
-pub use service::{CompletedTargetRequest, PreparedTargetRequest};
+pub use service::{CompletedTargetRequest, PreparedFormulaEvaluation, PreparedTargetRequest};
 pub use targeted::{
     CalculationTargetDto, TargetCalculationCellDto, TargetCalculationLimitsDto,
     TargetCalculationRequestDto, TargetCalculationResultDto, TargetCalculationScopeDto,
