@@ -95,6 +95,7 @@ fn parse_formula(
         node_sources: Vec::new(),
         map_sources,
         pending_trim: None,
+        pending_items: Vec::new(),
     };
     let leading_prefix = parser.eat(&Token::Plus);
     let mut root = parser.parse_expr(0, true)?;
@@ -249,6 +250,9 @@ struct Parser<'a> {
     map_sources: bool,
     /// The trim mode of the reference body just parsed, which the reference it makes takes.
     pending_trim: Option<TrimMode>,
+    /// The call arguments and array elements still being parsed, innermost last, which a
+    /// finished list leaves as a list of exactly its length.
+    pending_items: Vec<Expr>,
 }
 
 /// The function a trim reference stands for.
@@ -1229,37 +1233,48 @@ impl Parser<'_> {
         components
     }
 
+    /// Parses call arguments up to the closing parenthesis. The parsed formula keeps the list, so
+    /// it holds exactly its arguments: an `Expr` is large, and a growing list's spare capacity
+    /// would double a one-argument call.
     fn parse_call_args(&mut self) -> Result<(Vec<Expr>, SourceSpan), ParseError> {
-        let mut args = Vec::new();
+        let first = self.pending_items.len();
+        let end = self.parse_call_items();
+        // A failed parse discards the whole formula, so only a finished list needs its items.
+        let args = self.pending_items.drain(first..).collect();
+        Ok((args, end?))
+    }
+
+    fn parse_call_items(&mut self) -> Result<SourceSpan, ParseError> {
         if let Some(end) = self.eat(&Token::RParen) {
-            return Ok((args, end));
+            return Ok(end);
         }
         loop {
             if let Some(span) = self.eat(&Token::Comma) {
                 self.track_missing(span)?;
-                args.push(Expr::Missing);
+                self.pending_items.push(Expr::Missing);
                 continue;
             }
             if let Some(end) = self.eat(&Token::RParen) {
                 self.track_missing(end)?;
-                args.push(Expr::Missing);
-                return Ok((args, end));
+                self.pending_items.push(Expr::Missing);
+                return Ok(end);
             }
-            args.push(self.parse_expr(0, false)?.expr);
+            let item = self.parse_expr(0, false)?.expr;
+            self.pending_items.push(item);
             if self.eat(&Token::Comma).is_some() {
                 continue;
             }
-            let end = self.expect(&Token::RParen)?;
-            return Ok((args, end));
+            return self.expect(&Token::RParen);
         }
     }
 
     fn parse_array_literal(&mut self) -> Result<SpannedExpr, ParseError> {
         let start = self.expect(&Token::LBrace)?;
         let mut rows = Vec::new();
-        let mut current = Vec::new();
+        let mut row_start = self.pending_items.len();
         loop {
-            current.push(self.parse_expr(0, false)?.expr);
+            let item = self.parse_expr(0, false)?.expr;
+            self.pending_items.push(item);
             match self.advance() {
                 Some(SpannedToken {
                     token: Token::Comma,
@@ -1268,12 +1283,16 @@ impl Parser<'_> {
                 Some(SpannedToken {
                     token: Token::Semicolon,
                     ..
-                }) => rows.push(std::mem::take(&mut current)),
+                }) => {
+                    rows.push(self.pending_items.drain(row_start..).collect());
+                    row_start = self.pending_items.len();
+                }
                 Some(SpannedToken {
                     token: Token::RBrace,
                     span,
                 }) => {
-                    rows.push(current);
+                    rows.push(self.pending_items.drain(row_start..).collect());
+                    rows.shrink_to_fit();
                     return self.track(Expr::Array(rows), start.merge(span));
                 }
                 Some(token) => {
