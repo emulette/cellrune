@@ -812,11 +812,21 @@ impl WorkbookCalculationSession {
         &mut self,
         completed: CompletedCalculation,
     ) -> Result<CalculationDelta, SessionError> {
-        let delta = self.preview_install(&completed)?;
-        let history_delta = delta
-            .clone_cancellable(&|| completed.cancellation.is_cancelled())
+        self.check_install(&completed)?;
+        let CompletedCalculation {
+            options,
+            compiled,
+            calculation,
+            mut delta,
+            cancellation,
+            ..
+        } = completed;
+        delta.cursor = self.next_cursor;
+        // The history keeps the delta the calculation made, and the caller receives a copy.
+        let returned = delta
+            .clone_cancellable(&|| cancellation.is_cancelled())
             .map_err(|()| SessionError::new(SessionErrorCode::Cancelled, None))?;
-        if completed.cancellation.is_cancelled() {
+        if cancellation.is_cancelled() {
             return Err(SessionError::new(SessionErrorCode::Cancelled, None));
         }
         self.next_cursor = delta.cursor().checked_add(1).ok_or_else(|| {
@@ -825,18 +835,18 @@ impl WorkbookCalculationSession {
                 Some("delta cursor exhausted".to_owned()),
             )
         })?;
-        self.compiled = Some(completed.compiled);
-        self.calculation = Some(completed.calculation);
-        self.calculation_options = Some(completed.options);
+        self.compiled = Some(compiled);
+        self.calculation = Some(calculation);
+        self.calculation_options = Some(options);
         self.dirty.clear();
         self.formula_edits.clear();
         self.calculation_changes_pending = false;
         self.requires_full_rebuild = false;
-        self.history.push_back(history_delta);
+        self.history.push_back(delta);
         while self.history.len() > self.limits.max_retained_deltas {
             self.history.pop_front();
         }
-        Ok(delta)
+        Ok(returned)
     }
 
     /// Returns the exact delta that installing a completed calculation would commit.
@@ -851,6 +861,21 @@ impl WorkbookCalculationSession {
         &self,
         completed: &CompletedCalculation,
     ) -> Result<CalculationDelta, SessionError> {
+        self.check_install(completed)?;
+        let mut delta = completed
+            .delta
+            .clone_cancellable(&|| completed.cancellation.is_cancelled())
+            .map_err(|()| SessionError::new(SessionErrorCode::Cancelled, None))?;
+        if completed.cancellation.is_cancelled() {
+            return Err(SessionError::new(SessionErrorCode::Cancelled, None));
+        }
+        delta.cursor = self.next_cursor;
+        Ok(delta)
+    }
+
+    /// Checks that a completed calculation is not cancelled and was made from the current
+    /// workbook revision and delta cursor, which has a successor.
+    fn check_install(&self, completed: &CompletedCalculation) -> Result<(), SessionError> {
         if completed.cancellation.is_cancelled() {
             return Err(SessionError::new(SessionErrorCode::Cancelled, None));
         }
@@ -879,15 +904,7 @@ impl WorkbookCalculationSession {
                 Some("delta cursor exhausted".to_owned()),
             )
         })?;
-        let mut delta = completed
-            .delta
-            .clone_cancellable(&|| completed.cancellation.is_cancelled())
-            .map_err(|()| SessionError::new(SessionErrorCode::Cancelled, None))?;
-        if completed.cancellation.is_cancelled() {
-            return Err(SessionError::new(SessionErrorCode::Cancelled, None));
-        }
-        delta.cursor = self.next_cursor;
-        Ok(delta)
+        Ok(())
     }
 
     /// Prepares, runs, and installs one calculation synchronously.
