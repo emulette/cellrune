@@ -11,6 +11,7 @@ use super::super::xml::{
     validate_processing_instruction, validate_xml_declaration,
 };
 use super::super::{ReadLimits, XlsxErrorCode, XlsxReadError};
+use crate::table::{OutOfRangeTableMetadata, separate_out_of_range_metadata};
 use crate::{
     CellAddress, CellRange, Diagnostic, DiagnosticCode, DiagnosticSeverity, SheetId,
     SourceLocation, Table, TableAutoFilter, TableCalendarType, TableColorFilter, TableColumn,
@@ -472,15 +473,43 @@ pub(super) fn parse(
         columns,
     ) {
         Ok(table) => {
+            let (auto_filter, sort_state, out_of_range) = separate_out_of_range_metadata(
+                table.range(),
+                table.totals_row_count(),
+                state.auto_filter,
+                state.sort_state,
+            );
             match table.try_with_metadata(
                 state.table_type,
                 state.totals_row_shown,
-                state.auto_filter,
-                state.sort_state,
+                auto_filter,
+                sort_state,
                 state.style_info,
                 state.has_opaque_metadata.then(|| bytes.to_vec()),
             ) {
-                Ok(table) => Ok(Some(table)),
+                Ok(table) => {
+                    for metadata in &out_of_range {
+                        push_table_diagnostic(
+                            diagnostics,
+                            compatibility::TABLE_METADATA_OUTSIDE_RANGE_CODE,
+                            compatibility::TABLE_METADATA_OUTSIDE_RANGE_MESSAGE,
+                            match metadata {
+                                OutOfRangeTableMetadata::FilterRange => {
+                                    compatibility::TABLE_FILTER_RANGE_READ_AS_TABLE
+                                }
+                                OutOfRangeTableMetadata::FilterSortState => {
+                                    compatibility::TABLE_FILTER_SORT_STATE_UNREAD
+                                }
+                                OutOfRangeTableMetadata::SortState => {
+                                    compatibility::TABLE_SORT_STATE_UNREAD
+                                }
+                            },
+                            sheet_id,
+                            &budget,
+                        )?;
+                    }
+                    Ok(Some(table.with_unread_sort_states(&out_of_range)))
+                }
                 Err(error) => {
                     push_invalid_diagnostic(diagnostics, &error.to_string(), sheet_id, &budget)?;
                     Ok(None)

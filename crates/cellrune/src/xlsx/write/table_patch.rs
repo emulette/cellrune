@@ -136,12 +136,13 @@ pub(crate) fn patch_table_xml(
                     && (root_depth.is_some_and(|root| depth == root + 1)
                         || auto_filter_depth.is_some_and(|filter| depth == filter + 1))
                 {
-                    let state = if auto_filter_depth.is_some_and(|filter| depth == filter + 1) {
-                        table.auto_filter().and_then(|filter| filter.sort_state())
-                    } else {
-                        table.sort_state()
-                    }
-                    .ok_or_else(|| invalid_structure(source))?;
+                    let nested = auto_filter_depth.is_some_and(|filter| depth == filter + 1);
+                    let Some(state) = model_sort_state(table, nested, source)? else {
+                        // The source keeps a sort state the model left unread.
+                        write_event(&mut writer, Event::Start(element.into_owned()), source)?;
+                        buffer.clear();
+                        continue;
+                    };
                     let patched = patch_attributes(
                         &element,
                         source,
@@ -258,21 +259,21 @@ pub(crate) fn patch_table_xml(
                     && (root_depth.is_some_and(|root| element_depth == root + 1)
                         || auto_filter_depth.is_some_and(|filter| element_depth == filter + 1))
                 {
-                    let state =
-                        if auto_filter_depth.is_some_and(|filter| element_depth == filter + 1) {
-                            table.auto_filter().and_then(|filter| filter.sort_state())
-                        } else {
-                            table.sort_state()
+                    let nested =
+                        auto_filter_depth.is_some_and(|filter| element_depth == filter + 1);
+                    match model_sort_state(table, nested, source)? {
+                        Some(state) => {
+                            if !state.conditions().is_empty() {
+                                return Err(invalid_structure(source));
+                            }
+                            patch_attributes(
+                                &element,
+                                source,
+                                &[("ref", Some(range_text(state.range())))],
+                            )?
                         }
-                        .ok_or_else(|| invalid_structure(source))?;
-                    if !state.conditions().is_empty() {
-                        return Err(invalid_structure(source));
+                        None => element.into_owned(),
                     }
-                    patch_attributes(
-                        &element,
-                        source,
-                        &[("ref", Some(range_text(state.range())))],
-                    )?
                 } else if spreadsheet
                     && local == "sortCondition"
                     && active_sort
@@ -478,6 +479,28 @@ pub(crate) fn remove_table_columns(
         buffer.clear();
     }
     Ok(writer.into_inner().into_inner())
+}
+
+/// Returns the model sort state a source `sortState` element patches, or `None` when the model
+/// left the source sort state unread and the element is kept as the source spells it.
+fn model_sort_state<'a>(
+    table: &'a Table,
+    nested: bool,
+    source: &PartPath,
+) -> Result<Option<&'a TableSortState>, XlsxWriteError> {
+    let (state, unread) = if nested {
+        (
+            table.auto_filter().and_then(|filter| filter.sort_state()),
+            table.has_unread_filter_sort_state(),
+        )
+    } else {
+        (table.sort_state(), table.has_unread_sort_state())
+    };
+    match state {
+        Some(state) => Ok(Some(state)),
+        None if unread => Ok(None),
+        None => Err(invalid_structure(source)),
+    }
 }
 
 fn column_for_element<'a>(

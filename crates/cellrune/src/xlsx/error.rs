@@ -82,6 +82,14 @@ pub(crate) mod compatibility {
     pub(crate) const TABLE_NORMALIZED_CODE: &str = "xlsx.table.normalized";
     pub(crate) const TABLE_NORMALIZED_MESSAGE: &str =
         "table metadata was normalized from its semantic children";
+    pub(crate) const TABLE_METADATA_OUTSIDE_RANGE_CODE: &str = "xlsx.table.metadata_outside_range";
+    pub(crate) const TABLE_METADATA_OUTSIDE_RANGE_MESSAGE: &str =
+        "table filter or sort metadata extends outside its owner range";
+    pub(crate) const TABLE_FILTER_RANGE_READ_AS_TABLE: &str =
+        "autoFilter range was read as the table's filter range";
+    pub(crate) const TABLE_FILTER_SORT_STATE_UNREAD: &str =
+        "autoFilter sortState is preserved but not read";
+    pub(crate) const TABLE_SORT_STATE_UNREAD: &str = "sortState is preserved but not read";
     pub(crate) const TABLE_DUPLICATE_DISPLAY_NAME_CODE: &str = "xlsx.table.duplicate_display_name";
     pub(crate) const TABLE_DUPLICATE_DISPLAY_NAME_MESSAGE: &str =
         "table display name duplicates an earlier table and was dropped";

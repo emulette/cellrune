@@ -3409,7 +3409,7 @@ fn table_child_sequences_and_filter_column_choice_are_enforced() {
 }
 
 #[test]
-fn table_filter_and_sort_ranges_must_stay_inside_the_table() {
+fn table_filter_columns_must_stay_inside_the_filter_range() {
     let filter_column_outside_filter_range = TABLE_ONE.replace(
         "  <tableColumns",
         r#"  <autoFilter ref="B1:C3"><filterColumn colId="2"/></autoFilter>
@@ -3420,27 +3420,7 @@ fn table_filter_and_sort_ranges_must_stay_inside_the_table() {
         r#"  <autoFilter ref="A1:C3"><filterColumn colId="1"/><filterColumn colId="1"/></autoFilter>
   <tableColumns"#,
     );
-    for invalid_table in [
-        TABLE_WITH_METADATA.replacen(r#"autoFilter ref="A1:C3""#, r#"autoFilter ref="A1:D3""#, 1),
-        TABLE_WITH_METADATA.replacen(
-            r#"<sortState ref="A2:C3" columnSort="1" sortMethod="pinYin">"#,
-            r#"<sortState ref="A2:D3" columnSort="1" sortMethod="pinYin">"#,
-            1,
-        ),
-        TABLE_WITH_METADATA
-            .replacen(
-                r#"<sortState ref="A2:C3" columnSort="1" sortMethod="pinYin">"#,
-                r#"<sortState ref="A2:B3" columnSort="1" sortMethod="pinYin">"#,
-                1,
-            )
-            .replacen(
-                r#"<sortCondition ref="A2:C2""#,
-                r#"<sortCondition ref="C2:C3""#,
-                1,
-            ),
-        filter_column_outside_filter_range,
-        duplicate_filter_column,
-    ] {
+    for invalid_table in [filter_column_outside_filter_range, duplicate_filter_column] {
         let archive = build_table_archive(
             SHEET_WITH_TABLE,
             &[
@@ -3460,6 +3440,156 @@ fn table_filter_and_sort_ranges_must_stay_inside_the_table() {
             1
         );
     }
+}
+
+const SHEET_WITH_SORTED_TABLE: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+           xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <sheetData>
+    <row r="1"><c r="A1" t="inlineStr"><is><t>k</t></is></c><c r="B1" t="inlineStr"><is><t>v</t></is></c><c r="C1" t="inlineStr"><is><t>w</t></is></c></row>
+    <row r="2"><c r="A2"><v>8</v></c><c r="B2"><v>2</v></c><c r="C2"><v>4</v></c></row>
+    <row r="3"><c r="A3"><v>7</v></c><c r="B3"><v>3</v></c><c r="C3"><v>6</v></c></row>
+    <row r="4"><c r="A4"><v>6</v></c><c r="B4"><v>4</v></c><c r="C4"><v>8</v></c></row>
+    <row r="5"><c r="A5"><v>5</v></c><c r="B5"><v>5</v></c><c r="C5"><v>10</v></c></row>
+    <row r="9"><c r="E9"><f>SUM(T[v])</f></c></row>
+  </sheetData>
+  <tableParts count="1"><tablePart r:id="rId7"/></tableParts>
+</worksheet>"#;
+
+// Excel saves sort conditions starting at the header row and, after a table shrinks, sort
+// conditions reaching the old last row. Excel 16.115.2 opens such tables, keeps a table sort state
+// as written when the table is resized, and reads a filter range reaching outside the table as
+// the table's filter range.
+const TABLE_SORT_STATE_OUTSIDE: &str =
+    r#"<sortState ref="A2:C5"><sortCondition ref="A1:A5"/></sortState>"#;
+const FILTER_SORT_STATE_OUTSIDE: &str =
+    r#"<sortState ref="A2:C5"><sortCondition ref="B2:B40"/></sortState>"#;
+
+fn table_with_out_of_range_metadata() -> String {
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<table xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" id="1" name="T" displayName="T" ref="A1:C5">
+  <autoFilter ref="A1:C9">{FILTER_SORT_STATE_OUTSIDE}</autoFilter>
+  {TABLE_SORT_STATE_OUTSIDE}
+  <tableColumns count="3"><tableColumn id="1" name="k"/><tableColumn id="2" name="v"/><tableColumn id="3" name="w"/></tableColumns>
+</table>"#
+    )
+}
+
+fn cell_range(start: &str, end: &str) -> crate::CellRange {
+    crate::CellRange::new(address(start), address(end)).expect("range")
+}
+
+fn out_of_range_diagnostic_details(diagnostics: &[crate::Diagnostic]) -> Vec<&str> {
+    diagnostics
+        .iter()
+        .filter(|diagnostic| diagnostic.code().as_str() == "xlsx.table.metadata_outside_range")
+        .map(|diagnostic| {
+            diagnostic
+                .message()
+                .rsplit_once(": ")
+                .expect("diagnostic detail")
+                .1
+        })
+        .collect()
+}
+
+#[test]
+fn filter_and_sort_ranges_outside_their_owner_keep_the_table() {
+    let table = table_with_out_of_range_metadata();
+    let archive = build_table_archive(
+        SHEET_WITH_SORTED_TABLE,
+        &[
+            ("xl/worksheets/_rels/sheet1.xml.rels", SHEET_ONE_TABLE_RELS),
+            ("xl/tables/table1.xml", &table),
+        ],
+    );
+    let document =
+        open_xlsx_document_bytes(&archive, OpenOptions::default()).expect("document read");
+    assert_eq!(
+        out_of_range_diagnostic_details(document.workbook().diagnostics()),
+        [
+            "autoFilter range was read as the table's filter range",
+            "autoFilter sortState is preserved but not read",
+            "sortState is preserved but not read",
+        ]
+    );
+    let read = document.workbook().table("T").expect("table kept");
+    let filter = read.auto_filter().expect("filter");
+    assert_eq!(filter.range(), cell_range("A1", "C5"));
+    assert!(filter.sort_state().is_none());
+    assert!(read.sort_state().is_none());
+    let calculation = calculate_workbook(document.workbook(), crate::CalculationOptions::default());
+    assert_eq!(
+        calculation
+            .materialized_cell(crate::CalculationCellId::new(
+                SheetId::new(1).expect("sheet"),
+                address("E9"),
+            ))
+            .map(|cell| cell.result()),
+        Some(&crate::CalculationCellResult::Value(
+            CellValue::number(14.0).expect("finite")
+        ))
+    );
+
+    let table_id = read.id();
+    let mut draft = WorkbookDraft::from_document(&document);
+    draft
+        .apply_changes(EditBatch::new([
+            WorkbookChange::resize_table_rows(
+                table_id,
+                crate::Row::new(2).expect("first"),
+                crate::Row::new(7).expect("last"),
+            )
+            .expect("resize"),
+            WorkbookChange::rename_table_column(
+                table_id,
+                TableColumnId::new(2).expect("column"),
+                TableColumnName::new("value").expect("name"),
+            ),
+        ]))
+        .expect("table edits");
+    let edits = crate::write_xlsx_draft_edits_bytes(&draft, crate::WriteOptions::default())
+        .expect("minimal write");
+    let written = archive_text(edits.bytes(), "xl/tables/table1.xml");
+    assert!(written.contains(r#"ref="A1:C7""#), "{written}");
+    assert!(
+        written.contains(&format!(
+            r#"<autoFilter ref="A1:C7">{FILTER_SORT_STATE_OUTSIDE}</autoFilter>"#
+        )),
+        "{written}"
+    );
+    assert!(written.contains(TABLE_SORT_STATE_OUTSIDE), "{written}");
+    assert!(written.contains(r#"name="value""#), "{written}");
+    let reopened = open_xlsx_document_bytes(edits.bytes(), OpenOptions::default()).expect("reopen");
+    assert_eq!(
+        out_of_range_diagnostic_details(reopened.workbook().diagnostics()),
+        [
+            "autoFilter sortState is preserved but not read",
+            "sortState is preserved but not read",
+        ]
+    );
+    assert_eq!(
+        reopened.workbook().table("T").expect("table").range(),
+        cell_range("A1", "C7")
+    );
+
+    let canonical_draft = WorkbookDraft::from_snapshot_for_test(draft.workbook().clone());
+    let calculation = calculate_workbook(
+        canonical_draft.workbook(),
+        crate::CalculationOptions::default(),
+    );
+    let canonical = write_xlsx_draft_bytes(
+        &canonical_draft,
+        &calculation,
+        RecalculationWriteOptions::default(),
+    )
+    .expect("canonical write");
+    let canonical_table = archive_text(canonical.bytes(), "xl/tables/table1.xml");
+    assert!(!canonical_table.contains("sortState"), "{canonical_table}");
+    let reopened =
+        open_xlsx_document_bytes(canonical.bytes(), OpenOptions::default()).expect("reopen");
+    assert!(out_of_range_diagnostic_details(reopened.workbook().diagnostics()).is_empty());
 }
 
 #[test]

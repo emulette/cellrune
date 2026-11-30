@@ -583,6 +583,27 @@ pub struct Table {
     sort_state: Option<TableSortState>,
     style_info: Option<TableStyleInfo>,
     opaque_source_xml: Option<Arc<[u8]>>,
+    unread_sort_states: UnreadSortStates,
+}
+
+/// Source sort states the reader left out of the model because their range extends outside their
+/// owner. A source-linked writer keeps them as the source spells them.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct UnreadSortStates {
+    table: bool,
+    filter: bool,
+}
+
+/// Source filter or sort metadata whose range extends outside its owner, which Excel 16.115
+/// opens without dropping the table.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum OutOfRangeTableMetadata {
+    /// A filter range reaching outside the table, read as the table's filter range.
+    FilterRange,
+    /// A filter's sort state reaching outside the filter range, kept in the source but not read.
+    FilterSortState,
+    /// A table's sort state reaching outside the table, kept in the source but not read.
+    SortState,
 }
 
 impl Table {
@@ -617,6 +638,7 @@ impl Table {
                 .transpose()?,
             style_info: self.style_info.clone(),
             opaque_source_xml: self.opaque_source_xml.clone(),
+            unread_sort_states: self.unread_sort_states,
         })
     }
 
@@ -690,6 +712,7 @@ impl Table {
             sort_state: None,
             style_info: None,
             opaque_source_xml: None,
+            unread_sort_states: UnreadSortStates::default(),
         })
     }
 
@@ -713,6 +736,25 @@ impl Table {
         self.style_info = style_info;
         self.opaque_source_xml = opaque_source_xml.map(Arc::from);
         Ok(self)
+    }
+
+    /// Records which source sort states [`separate_out_of_range_metadata`] left unread.
+    pub(crate) fn with_unread_sort_states(mut self, unread: &[OutOfRangeTableMetadata]) -> Self {
+        self.unread_sort_states = UnreadSortStates {
+            table: unread.contains(&OutOfRangeTableMetadata::SortState),
+            filter: unread.contains(&OutOfRangeTableMetadata::FilterSortState),
+        };
+        self
+    }
+
+    /// Returns whether the source holds a table sort state the model does not read.
+    pub(crate) const fn has_unread_sort_state(&self) -> bool {
+        self.unread_sort_states.table
+    }
+
+    /// Returns whether the source filter holds a sort state the model does not read.
+    pub(crate) const fn has_unread_filter_sort_state(&self) -> bool {
+        self.unread_sort_states.filter
     }
 
     /// Returns the stable workbook-local OOXML table ID.
@@ -1054,6 +1096,55 @@ fn new_filter_range(table_range: CellRange, totals_row_count: u32) -> CellRange 
         crate::CellAddress::new(table_range.start().row(), table_range.start().column()),
         crate::CellAddress::new(end_row, table_range.end().column()),
     )
+}
+
+/// Separates source filter and sort metadata whose range extends outside its owner, as Excel
+/// 16.115 opens it: a filter range reaching outside the table becomes the table's filter range,
+/// and a sort state reaching outside its table or filter range, or holding a condition outside its
+/// own range, is left unread while the source keeps it.
+pub(crate) fn separate_out_of_range_metadata(
+    table_range: CellRange,
+    totals_row_count: u32,
+    auto_filter: Option<TableAutoFilter>,
+    sort_state: Option<TableSortState>,
+) -> (
+    Option<TableAutoFilter>,
+    Option<TableSortState>,
+    Vec<OutOfRangeTableMetadata>,
+) {
+    let mut separated = Vec::new();
+    let auto_filter = auto_filter.map(|filter| {
+        let mut range = filter.range();
+        if !range_contains(table_range, range) && table_range.height() > totals_row_count {
+            range = new_filter_range(table_range, totals_row_count);
+            separated.push(OutOfRangeTableMetadata::FilterRange);
+        }
+        let mut sort = filter.sort_state().cloned();
+        if sort
+            .as_ref()
+            .is_some_and(|sort| !sort_ranges_inside(range, sort))
+        {
+            sort = None;
+            separated.push(OutOfRangeTableMetadata::FilterSortState);
+        }
+        filter.with_range_and_sort_state(range, sort)
+    });
+    let sort_state = sort_state.filter(|sort| {
+        let inside = sort_ranges_inside(table_range, sort);
+        if !inside {
+            separated.push(OutOfRangeTableMetadata::SortState);
+        }
+        inside
+    });
+    (auto_filter, sort_state, separated)
+}
+
+fn sort_ranges_inside(parent_range: CellRange, sort: &TableSortState) -> bool {
+    range_contains(parent_range, sort.range())
+        && sort
+            .conditions()
+            .iter()
+            .all(|condition| range_contains(sort.range(), condition.range()))
 }
 
 fn validate_table_metadata(

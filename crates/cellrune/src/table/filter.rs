@@ -1215,6 +1215,18 @@ impl TableAutoFilter {
         self.range
     }
 
+    pub(crate) fn with_range_and_sort_state(
+        self,
+        range: CellRange,
+        sort_state: Option<TableSortState>,
+    ) -> Self {
+        Self {
+            range,
+            sort_state,
+            ..self
+        }
+    }
+
     /// Returns the declared filter range, or `None` when it was inherited from the table.
     pub const fn declared_range(&self) -> Option<CellRange> {
         if self.range_is_explicit {
