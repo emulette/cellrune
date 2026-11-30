@@ -149,8 +149,8 @@ pub use diagnostic::{
     ProviderIdentity, SourceId, SourceLocation,
 };
 pub use draft::{
-    EditBatch, EditInverse, EditReceipt, ImportedSheet, UnrestoredContent, UnrestoredContentKind,
-    WorkbookChange, WorkbookDraft,
+    ClearedContent, EditBatch, EditInverse, EditReceipt, ImportedSheet, UnrestoredContent,
+    UnrestoredContentKind, WorkbookChange, WorkbookDraft,
 };
 pub use error::{ValidationError, ValidationErrorCode};
 pub use formula::{

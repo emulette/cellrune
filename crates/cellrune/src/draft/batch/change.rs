@@ -5,6 +5,30 @@ use crate::{
     TableId, TableName, ValidationError,
 };
 
+/// What [`WorkbookChange::ClearRange`] takes out of the cells of its range.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ClearedContent {
+    /// Values and formulas.
+    Contents,
+    /// Number formats and cell formats.
+    Formats,
+    /// Contents and formats.
+    All,
+}
+
+impl ClearedContent {
+    /// Reports whether the clear removes the cells' values and formulas.
+    pub const fn clears_contents(self) -> bool {
+        matches!(self, Self::Contents | Self::All)
+    }
+
+    /// Reports whether the clear gives the cells the default style.
+    pub const fn clears_formats(self) -> bool {
+        matches!(self, Self::Formats | Self::All)
+    }
+}
+
 /// One validated workbook mutation in an atomic [`EditBatch`].
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
@@ -44,6 +68,22 @@ pub enum WorkbookChange {
         sheet_id: SheetId,
         /// Target address.
         address: CellAddress,
+    },
+    /// Clears the contents, the formats, or both of every cell in a range.
+    ///
+    /// Clearing contents removes each sparse cell of the range as [`Self::ClearCell`] does, with
+    /// the style a cell holding a value carried, and fails where that fails, as on part of an
+    /// array formula. Clearing formats gives each cell
+    /// of the range that carries a format of its own the workbook's default style: its font,
+    /// fill, border, and alignment, and, for a cell holding a value, its number format. Row and
+    /// column styles stay.
+    ClearRange {
+        /// Target sheet.
+        sheet_id: SheetId,
+        /// Cleared cells.
+        range: CellRange,
+        /// What the clear takes out.
+        content: ClearedContent,
     },
     /// Replaces the number format of an existing sparse cell.
     SetCellNumberFormat {
@@ -456,6 +496,15 @@ impl WorkbookChange {
             sheet_id,
             address,
             value,
+        }
+    }
+
+    /// Constructs a clear of the contents, the formats, or both of the cells of `range`.
+    pub const fn clear_range(sheet_id: SheetId, range: CellRange, content: ClearedContent) -> Self {
+        Self::ClearRange {
+            sheet_id,
+            range,
+            content,
         }
     }
 

@@ -6,6 +6,7 @@ mod formula_edit;
 mod grid_edit;
 mod inverse;
 mod name_rename;
+mod range_clear;
 mod receipt;
 mod sheet_copy;
 mod sheet_delete;
@@ -20,7 +21,7 @@ mod table_range;
 mod validation_edit;
 mod widen_edit;
 
-pub use change::{EditBatch, WorkbookChange};
+pub use change::{ClearedContent, EditBatch, WorkbookChange};
 pub use inverse::{EditInverse, UnrestoredContent, UnrestoredContentKind};
 pub(crate) use name_rename::DefinedNameRename;
 pub use receipt::EditReceipt;

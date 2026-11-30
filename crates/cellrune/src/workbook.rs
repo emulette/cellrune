@@ -915,6 +915,11 @@ impl Sheet {
 
     /// Drops the source styles of empty positions and line styles, as an imported sheet's
     /// formats are carried explicitly.
+    /// Gives the empty `address` the default style over its row's and column's.
+    pub(crate) fn reset_blank_cell_style(&mut self, address: CellAddress) {
+        Arc::make_mut(&mut self.new_cell_styles).reset_blank_cell(address);
+    }
+
     pub(crate) fn clear_new_cell_styles(&mut self) {
         self.new_cell_styles = Arc::default();
     }

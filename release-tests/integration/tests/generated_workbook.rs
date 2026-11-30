@@ -15,6 +15,7 @@ mod generated_workbook {
     mod grid_edit_write;
     mod new_cell_style_write;
     mod producer;
+    mod range_clear_write;
     mod recalculation_write;
     mod recalculation_write_support;
     mod round_trip_document;

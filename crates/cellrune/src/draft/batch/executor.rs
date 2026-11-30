@@ -17,6 +17,7 @@ use super::inverse::{
     moves_preserved_content, validation_inverse,
 };
 use super::name_rename::rename_defined_name;
+use super::range_clear::clear_range;
 use super::sheet_copy::{SheetCopy, copy_sheet};
 use super::sheet_delete::delete_sheet;
 use super::sheet_move::move_sheet;
@@ -169,7 +170,14 @@ impl WorkbookDraft {
             .max()
             .unwrap_or(0);
 
-        for change in batch.changes() {
+        // A change that expands into others, such as a range clear, puts them first in line.
+        let mut queue = batch
+            .changes()
+            .iter()
+            .map(std::borrow::Cow::Borrowed)
+            .collect::<std::collections::VecDeque<_>>();
+        while let Some(queued) = queue.pop_front() {
+            let change: &WorkbookChange = &queued;
             // A table edit that changes no defined name changes, for calculation, only the
             // formulas reading the table, which a session recompiles in place.
             let names_before = (is_table_change(change) || is_sheet_order_change(change))
@@ -395,6 +403,29 @@ impl WorkbookDraft {
                         semantic_changed = true;
                     }
                     cell_formulas_changed |= previous_was_formula;
+                }
+                WorkbookChange::ClearRange {
+                    sheet_id,
+                    range,
+                    content,
+                } => {
+                    let clear = clear_range(
+                        sheet_by_id_mut(&mut sheets, *sheet_id)?,
+                        &presentation,
+                        (
+                            SourceCells::new(source_workbook, &grid_histories),
+                            &cell_mutations,
+                        ),
+                        *range,
+                        *content,
+                    );
+                    let sheet = sheet_by_id_mut(&mut sheets, *sheet_id)?;
+                    for address in clear.default_styled {
+                        sheet.reset_blank_cell_style(address);
+                    }
+                    for edit in clear.changes.into_iter().rev() {
+                        queue.push_front(std::borrow::Cow::Owned(edit));
+                    }
                 }
                 WorkbookChange::SetCellNumberFormat {
                     sheet_id,

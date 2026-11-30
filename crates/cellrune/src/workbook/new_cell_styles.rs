@@ -39,6 +39,18 @@ impl NewCellStyles {
         self.insert_number_format(index, number_format);
     }
 
+    /// Gives the empty `address` the default style, `cellXfs` index 0, over its row's and
+    /// column's, as clearing its formats does.
+    pub(crate) fn reset_blank_cell(&mut self, address: CellAddress) {
+        let default = self.default_number_format();
+        self.insert_blank_cell(address, 0, &default);
+    }
+
+    /// Reports whether the empty positions carry the same styles of their own in both.
+    pub(crate) fn same_blank_cells(&self, other: &Self) -> bool {
+        self.blank_cells == other.blank_cells
+    }
+
     /// Records the nonzero style of a source cell that holds a value. Cells usually arrive in
     /// row-major order; [`Self::finish_reading`] sorts any that do not.
     pub(crate) fn insert_valued_cell(&mut self, address: CellAddress, index: usize) {

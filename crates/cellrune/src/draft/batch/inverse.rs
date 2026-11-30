@@ -888,6 +888,9 @@ fn format_changes(
     if !sheet
         .new_cell_styles()
         .same_line_styles(current.new_cell_styles())
+        || !sheet
+            .new_cell_styles()
+            .same_blank_cells(current.new_cell_styles())
     {
         unrestored.insert(UnrestoredContent::sheet(
             UnrestoredContentKind::CellFormats,
@@ -1169,6 +1172,7 @@ pub(super) const fn has_inverse(change: &WorkbookChange) -> bool {
             | WorkbookChange::ConvertTableToRange { .. }
             | WorkbookChange::SetTableRange { .. }
             | WorkbookChange::SetSheetAutoFilter { .. }
+            | WorkbookChange::ClearRange { .. }
     ) || is_validation_change(change)
 }
 
