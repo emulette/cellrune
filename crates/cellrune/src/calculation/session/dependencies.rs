@@ -115,7 +115,63 @@ impl CellDependents {
     }
 }
 
+/// The formulas a change of one cell makes recalculate, directly or through other formulas.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct AffectedFormulas {
+    formulas: Vec<Dependent>,
+    unlisted_dynamic_formulas: usize,
+}
+
+impl AffectedFormulas {
+    /// Returns the formulas that recalculate when the cell changes, in sheet and address order:
+    /// those reading it, the cell's own formula, the dynamic-array formula whose spill covers it,
+    /// and every formula depending on those, as a preview of an edit of the cell finds them.
+    pub fn formulas(&self) -> &[Dependent] {
+        &self.formulas
+    }
+
+    /// Returns how many formulas with references that depend on values are not listed: they do not
+    /// depend on the cell under the installed calculation's values, but they can after a value
+    /// changes, which the graph cannot resolve without calculating.
+    pub const fn unlisted_dynamic_formulas(&self) -> usize {
+        self.unlisted_dynamic_formulas
+    }
+}
+
 impl WorkbookCalculationSession {
+    /// Returns the formulas a change of `cell` makes recalculate, or `None` when no calculation
+    /// of the current revision is installed, since the dependency graph is the one that
+    /// calculation built.
+    pub fn affected_formulas(&self, cell: CalculationCellId) -> Option<AffectedFormulas> {
+        let compiled = self.current_compiled()?;
+        let workbook = self.workbook();
+        let impact = super::impact::affected_formula_impact(
+            workbook,
+            compiled,
+            self.calculation.as_deref(),
+            &[cell],
+            &|| false,
+        )
+        .expect("an uncancellable impact cannot be cancelled");
+        let dynamic = compiled.value_dependent_formulas();
+        let mut formulas = impact
+            .direct
+            .into_iter()
+            .chain(impact.transitive)
+            .map(|formula| Dependent {
+                cell: formula,
+                dynamic: internal_cell(workbook, formula)
+                    .is_some_and(|internal| dynamic.contains(&internal)),
+            })
+            .collect::<Vec<_>>();
+        formulas.sort_unstable();
+        let listed_dynamic = formulas.iter().filter(|formula| formula.dynamic).count();
+        Some(AffectedFormulas {
+            formulas,
+            unlisted_dynamic_formulas: dynamic.len() - listed_dynamic,
+        })
+    }
+
     /// Returns what the formula at `cell` reads, or `None` when no calculation of the current
     /// revision is installed, since the dependency graph is the one that calculation built.
     pub fn precedents(&self, cell: CalculationCellId) -> Option<CellPrecedents> {

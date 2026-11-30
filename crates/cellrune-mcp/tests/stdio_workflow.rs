@@ -406,7 +406,7 @@ fn stdio_workflow_matches_the_rust_interop_session() {
     let tools = listed["result"]["tools"]
         .as_array()
         .expect("tool list must be an array");
-    assert_eq!(tools.len(), 35);
+    assert_eq!(tools.len(), 36);
     assert!(
         tools
             .iter()
@@ -2805,6 +2805,25 @@ fn formulas_are_evaluated_over_stdio_without_writing() {
                "values_only": true, "display_text": true}),
     ));
     assert_eq!(displayed["values"][0]["display_text"], "4");
+    successful_tool(mcp.call_tool(
+        "workbook_apply_changes",
+        json!({
+            "session_id": session_id,
+            "expected_revision": 1,
+            "changes": [{"kind": "set_formula", "sheet": "Sheet1", "address": "C1",
+                         "formula": "=A1*2", "dynamic_range": null}]
+        }),
+    ));
+    successful_tool(mcp.call_tool(
+        "workbook_recalculate",
+        json!({"session_id": session_id, "mode": "full"}),
+    ));
+    let affected = successful_tool(mcp.call_tool(
+        "workbook_affected_formulas",
+        json!({"session_id": session_id, "sheet": "Sheet1", "address": "A1"}),
+    ));
+    assert_eq!(affected["total"], 1);
+    assert_eq!(affected["entries"][0]["cell"]["address"], "C1");
     let (status, _, _) = mcp.finish();
     assert!(status.success());
 }

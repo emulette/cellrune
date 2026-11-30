@@ -1630,6 +1630,11 @@ export class Workbook {
   precedents(sheet: string, address: string, options?: SheetPageOptions): PrecedentPage;
   /** Reads one page of the formulas that read a cell directly, from the same graph. */
   dependents(sheet: string, address: string, options?: SheetPageOptions): DependentPage;
+  /**
+   * Reads one bounded page of the formulas a change of the cell makes recalculate, directly or
+   * through other formulas, from the installed calculation's graph.
+   */
+  affectedFormulas(sheet: string, address: string, options?: SheetPageOptions): DependentPage;
   /** Reads every value of an inclusive rectangle, at most 1,048,576 cells, as rows. */
   readValues(sheet: string, start: string, end: string): RangeValue[][];
   /** Writes equal-length rows of values from `start` as one atomic edit; blank clears a cell. */

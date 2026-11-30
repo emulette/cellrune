@@ -70,6 +70,30 @@ pub struct DependentDto {
     pub dynamic: bool,
 }
 
+/// One page of the formulas a change of a cell makes recalculate, directly or through other
+/// formulas, from the installed calculation's graph.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AffectedFormulaPageDto {
+    /// Interop schema version.
+    pub schema_version: u32,
+    /// The queried cell.
+    pub cell: CellReferenceDto,
+    /// Formulas with references that depend on values that are not listed: they do not depend on
+    /// the cell under the installed calculation's values but can after a value changes, which the
+    /// graph cannot resolve without calculating.
+    pub unlisted_dynamic_formulas: u64,
+    /// Number of affected formulas.
+    pub total: u64,
+    /// Offset represented by the first returned formula.
+    pub offset: u64,
+    /// Offset for the next page, or `None` at the end.
+    pub next_offset: Option<u64>,
+    /// Returned formulas in sheet and address order: those reading the cell, its own formula, a
+    /// dynamic-array formula whose spill covers it, and every formula depending on those.
+    pub entries: Vec<DependentDto>,
+}
+
 /// One page of the formulas that read a cell directly, from the installed calculation's graph.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

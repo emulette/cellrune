@@ -229,6 +229,16 @@ class Workbook {
     );
   }
 
+  affectedFormulas(sheet, address, options = {}) {
+    requireString(address, "address");
+    const { offset, limit } = sheetPage(sheet, options);
+    return normalizeDependentPage(
+      withSyncErrors(() =>
+        this.#session().affectedFormulas(sheet, address, offset, limit),
+      ),
+    );
+  }
+
   phonetics(sheet, options = {}) {
     const { offset, limit } = sheetPage(sheet, options);
     return normalizePhoneticPage(

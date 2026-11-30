@@ -797,6 +797,41 @@ that do not read the cell under the current values but could after a value chang
         self.bounded_json(page)
     }
 
+    /// Read a bounded page of the formulas a change of a cell makes recalculate.
+    #[tool(
+        name = "workbook_affected_formulas",
+        input_schema = crate::schema::mcp_schema::<crate::model::CellDependencyArgs>(),
+        output_schema = crate::schema::mcp_schema::<cellrune_interop::AffectedFormulaPageDto>(),
+        description = "Read one bounded page of the formula cells a change of a cell makes \
+recalculate: those reading it, its own formula, a dynamic array whose spill covers it, and every \
+formula depending on those, as workbook_preview_changes finds them, from the calculation \
+installed for the current revision; recalculate first after an edit \
+(interop.calculation.required otherwise). dynamic marks a formula whose references depend on \
+values, and unlisted_dynamic_formulas counts formulas with such references that do not depend \
+on the cell under the current values but could after a value changes.",
+        annotations(
+            title = "Read affected formulas",
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn workbook_affected_formulas(
+        &self,
+        Parameters(args): Parameters<crate::model::CellDependencyArgs>,
+    ) -> Result<Json<cellrune_interop::AffectedFormulaPageDto>, McpError> {
+        let handle = self.sessions.get(&args.session_id)?;
+        let session_id = args.session_id.clone();
+        let page = handle
+            .workbook()
+            .lock()
+            .await
+            .affected_formulas(&args.request())?;
+        self.sessions.touch(&session_id)?;
+        self.bounded_json(page)
+    }
+
     /// Report normalized function demand for formulas in a workbook.
     #[tool(
         name = "workbook_function_usage",

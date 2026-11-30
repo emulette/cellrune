@@ -273,10 +273,18 @@ fn display_text_follows_each_cells_number_format_in_every_form() {
             None,
         ]
     );
-    let values = read(&session, &range, json!({"display_text": true, "values_only": true}));
+    let values = read(
+        &session,
+        &range,
+        json!({"display_text": true, "values_only": true}),
+    );
     assert_eq!(values["values"][1]["display_text"], "2,469.00");
     assert!(values["values"][2].get("display_text").is_none());
-    let compact = read(&session, &range, json!({"display_text": true, "compact": true}));
+    let compact = read(
+        &session,
+        &range,
+        json!({"display_text": true, "compact": true}),
+    );
     assert_eq!(
         compact["display_rows"],
         json!([["1,234.50"], ["2,469.00"], [null], ["x"], [null], [null]])

@@ -9,6 +9,7 @@ from cellrune import (
     HyperlinkPage,
     DiagnosticPage,
     DefinedNamePage,
+    AffectedFormulaPage,
     FormulaCheck,
     FormulaEvaluation,
     SetCellFormatChange,
@@ -78,6 +79,9 @@ def check() -> None:
     workbook.set_number("Sheet1", "A1", 1.0)
     workbook.set_formula("Sheet1", "B1", "=A1+1")
     workbook.calculate()
+    affected: AffectedFormulaPage = workbook.affected_formulas("Sheet1", "A1", limit=10)
+    for formula in affected["entries"]:
+        formula["cell"]["address"].upper()
     workbook.calculate(
         arithmetic_semantics="ieee_754",
         financial_solver_semantics="extended_search",

@@ -207,6 +207,22 @@ impl NativeWorkbook {
     }
 
     #[napi(catch_unwind)]
+    pub fn affected_formulas(
+        &self,
+        sheet: String,
+        address: String,
+        offset: f64,
+        limit: f64,
+    ) -> napi::Result<String> {
+        let request = dependency_request(sheet, address, offset, limit)?;
+        let page = self
+            .lock()?
+            .affected_formulas(&request)
+            .map_err(napi_error)?;
+        serde_json::to_string(&page).map_err(|_| napi_error(InteropError::serialization()))
+    }
+
+    #[napi(catch_unwind)]
     pub fn phonetics(&self, sheet: String, offset: f64, limit: f64) -> napi::Result<String> {
         let request = SheetPageRequestDto {
             sheet,

@@ -86,12 +86,12 @@ pub use formula_check::{
 pub use limits::{CalculationLimitKind, CalculationLimits, CalculationOptionsError};
 pub use locale::{Locale, LocaleProfile};
 pub use session::{
-    ApplyChangesError, CalculationDecisionReason, CalculationDelta, CalculationDeltaCell,
-    CalculationDeltaPage, CalculationExecutionMode, CancellationToken, CellDependents,
-    CellPrecedents, CompletedCalculation, CompletedTargetCalculation, CompletedWorkbookTransaction,
-    Dependent, InstallDeltaBasisReason, Precedent, PrecedentKind, PreparedCalculation,
-    PreparedEditBatch, PreparedTargetCalculation, PreparedWorkbookTransaction, RecalculationMode,
-    SessionError, SessionErrorCode, SessionLimits, TransactionAffectedFormula,
+    AffectedFormulas, ApplyChangesError, CalculationDecisionReason, CalculationDelta,
+    CalculationDeltaCell, CalculationDeltaPage, CalculationExecutionMode, CancellationToken,
+    CellDependents, CellPrecedents, CompletedCalculation, CompletedTargetCalculation,
+    CompletedWorkbookTransaction, Dependent, InstallDeltaBasisReason, Precedent, PrecedentKind,
+    PreparedCalculation, PreparedEditBatch, PreparedTargetCalculation, PreparedWorkbookTransaction,
+    RecalculationMode, SessionError, SessionErrorCode, SessionLimits, TransactionAffectedFormula,
     TransactionDetailItem, TransactionDetailSection, TransactionImpactCause,
     TransactionImpactCoverage, TransactionImpactPage, TransactionInstallResultChange,
     TransactionIssueChange, TransactionIssueChangeKind, TransactionPageCursor,

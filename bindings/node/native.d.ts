@@ -29,6 +29,7 @@ export declare class NativeWorkbook {
   writeValues(requestJson: string): NativeEditReceipt
   precedents(sheet: string, address: string, offset: number, limit: number): string
   dependents(sheet: string, address: string, offset: number, limit: number): string
+  affectedFormulas(sheet: string, address: string, offset: number, limit: number): string
   phonetics(sheet: string, offset: number, limit: number): string
   hyperlinks(sheet: string, offset: number, limit: number): NativeHyperlinkPage
   comments(sheet: string, offset: number, limit: number): NativeCommentPage

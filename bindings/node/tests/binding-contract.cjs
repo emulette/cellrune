@@ -244,6 +244,24 @@ async function assertDisplayText() {
   assert.equal("displayText" in workbook.readRange("Sheet1", "A1", "A1").cells[0], false);
 }
 
+async function assertAffectedFormulas() {
+  const workbook = Workbook.create();
+  workbook.setNumber("Sheet1", "A1", 1);
+  workbook.setFormula("Sheet1", "B1", "=A1");
+  workbook.setFormula("Sheet1", "C1", "=B1*2");
+  await workbook.calculate();
+  const page = workbook.affectedFormulas("Sheet1", "A1");
+  assert.deepEqual(
+    page.entries.map((entry) => entry.cell.address),
+    ["B1", "C1"],
+  );
+  assert.equal(page.unlistedDynamicFormulas, 0);
+  assert.equal(
+    workbook.affectedFormulas("Sheet1", "A1", { offset: 1 }).entries[0].cell.address,
+    "C1",
+  );
+}
+
 async function assertEditsSave() {
   const source = Workbook.create();
   source.setNumber("Sheet1", "A1", 2);
@@ -1441,6 +1459,7 @@ async function main() {
   await assertFormulaEvaluation();
   await assertIssueCells();
   await assertDisplayText();
+  await assertAffectedFormulas();
   await assertCapabilityScan();
   await assertLimits();
   await assertWriteLimits();

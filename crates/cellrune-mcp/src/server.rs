@@ -205,6 +205,7 @@ mod tests {
             vec![
                 "format_display_text",
                 "function_catalog",
+                "workbook_affected_formulas",
                 "workbook_apply_changes",
                 "workbook_apply_changes_v2",
                 "workbook_calculate_targets",
@@ -262,6 +263,7 @@ mod tests {
             ("workbook_phonetics", 10_000),
             ("workbook_precedents", 10_000),
             ("workbook_dependents", 10_000),
+            ("workbook_affected_formulas", 10_000),
             ("function_catalog", 10_000),
             ("workbook_scan_capabilities", 10_000),
             ("workbook_changes_since", 100),
@@ -322,6 +324,7 @@ mod tests {
             "apply-changes-v2 must advertise its non-empty batch invariant"
         );
         let expected_annotations = [
+            ("workbook_affected_formulas", true, false, true, false),
             ("workbook_apply_changes", false, true, true, false),
             ("workbook_apply_changes_v2", false, true, true, false),
             ("workbook_calculate_targets", true, false, true, false),

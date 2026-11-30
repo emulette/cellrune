@@ -379,6 +379,23 @@ impl Workbook {
         conversion::json_dict(py, &page)
     }
 
+    #[pyo3(signature = (sheet, address, *, offset=None, limit=None))]
+    pub fn affected_formulas<'py>(
+        &self,
+        py: Python<'py>,
+        sheet: String,
+        address: String,
+        offset: Option<&Bound<'_, PyAny>>,
+        limit: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<Bound<'py, PyDict>> {
+        let request = dependency_request(sheet, address, offset, limit)
+            .map_err(|error| into_py_error(py, error))?;
+        let page = py
+            .detach(move || self.lock_interop_wait()?.affected_formulas(&request))
+            .map_err(|error| into_py_error(py, error))?;
+        conversion::json_dict(py, &page)
+    }
+
     #[pyo3(signature = (sheet, *, offset=None, limit=None))]
     pub fn phonetics<'py>(
         &self,

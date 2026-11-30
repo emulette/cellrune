@@ -553,6 +553,18 @@ def assert_display_text() -> None:
     assert "display_text" not in workbook.read_range("Sheet1", "A1", "A1")["cells"][0]
 
 
+def assert_affected_formulas() -> None:
+    workbook = Workbook.create()
+    workbook.set_number("Sheet1", "A1", 1.0)
+    workbook.set_formula("Sheet1", "B1", "=A1")
+    workbook.set_formula("Sheet1", "C1", "=B1*2")
+    workbook.calculate()
+    page = workbook.affected_formulas("Sheet1", "A1")
+    assert [entry["cell"]["address"] for entry in page["entries"]] == ["B1", "C1"]
+    assert page["unlisted_dynamic_formulas"] == 0
+    assert workbook.affected_formulas("Sheet1", "A1", offset=1)["entries"][0]["cell"]["address"] == "C1"
+
+
 def assert_edits_save() -> None:
     source = Workbook.create()
     source.set_number("Sheet1", "A1", 2.0)
@@ -1401,6 +1413,7 @@ def main() -> None:
     assert_formula_evaluation()
     assert_issue_cells()
     assert_display_text()
+    assert_affected_formulas()
     assert_capability_scan()
     assert_limits()
     assert_edits_save()

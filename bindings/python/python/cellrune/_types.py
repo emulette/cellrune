@@ -598,6 +598,16 @@ class DependentPage(TypedDict):
     entries: list[Dependent]
 
 
+class AffectedFormulaPage(TypedDict):
+    schema_version: int
+    cell: "CellReference"
+    unlisted_dynamic_formulas: int
+    total: int
+    offset: int
+    next_offset: int | None
+    entries: list[Dependent]
+
+
 class WorkbookFingerprint(TypedDict):
     schema_version: int
     digest_hex: str

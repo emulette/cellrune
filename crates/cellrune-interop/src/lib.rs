@@ -36,7 +36,8 @@ pub use targeted::{
 pub use cellrune::{CancellationToken, ImportedSheet};
 pub use csv::{CsvReadOptionsDto, CsvWriteRequestDto};
 pub use dependencies::{
-    CellDependencyRequestDto, DependentDto, DependentPageDto, PrecedentDto, PrecedentPageDto,
+    AffectedFormulaPageDto, CellDependencyRequestDto, DependentDto, DependentPageDto, PrecedentDto,
+    PrecedentPageDto,
 };
 pub use diagnostic::{
     DiagnosticDto, DiagnosticLocationDto, DiagnosticPageDto, MAX_WRITE_REPORT_DIAGNOSTICS,

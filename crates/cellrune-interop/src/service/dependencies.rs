@@ -6,8 +6,8 @@ use super::WorkbookSession;
 use super::query::normalized_limit;
 use crate::convert::{cell_reference, count_u64, range_text};
 use crate::{
-    CellDependencyRequestDto, DependentDto, DependentPageDto, INTEROP_SCHEMA_VERSION, InteropError,
-    PrecedentDto, PrecedentPageDto,
+    AffectedFormulaPageDto, CellDependencyRequestDto, DependentDto, DependentPageDto,
+    INTEROP_SCHEMA_VERSION, InteropError, PrecedentDto, PrecedentPageDto,
 };
 
 impl WorkbookSession {
@@ -86,6 +86,39 @@ impl WorkbookSession {
             schema_version: INTEROP_SCHEMA_VERSION,
             cell: cell_reference(self.engine.workbook(), cell),
             unlisted_dynamic_formulas: count_u64(dependents.unlisted_dynamic_formulas()),
+            total,
+            offset: request.offset,
+            next_offset,
+            entries,
+        })
+    }
+
+    /// Reads one page of the formulas a change of a cell makes recalculate, directly or through
+    /// other formulas, as a preview of an edit of it finds them.
+    ///
+    /// # Errors
+    ///
+    /// Returns `interop.calculation.required` when the current revision has no installed
+    /// calculation, or a typed input error for an unknown sheet, invalid address, excessive page
+    /// size, or out-of-range offset.
+    pub fn affected_formulas(
+        &self,
+        request: &CellDependencyRequestDto,
+    ) -> Result<AffectedFormulaPageDto, InteropError> {
+        let cell = self.dependency_cell(request)?;
+        let affected = self
+            .engine
+            .affected_formulas(cell)
+            .ok_or_else(InteropError::calculation_required)?;
+        let (total, next_offset, entries) =
+            page(request, affected.formulas(), |formula| DependentDto {
+                cell: cell_reference(self.engine.workbook(), formula.cell()),
+                dynamic: formula.is_dynamic(),
+            })?;
+        Ok(AffectedFormulaPageDto {
+            schema_version: INTEROP_SCHEMA_VERSION,
+            cell: cell_reference(self.engine.workbook(), cell),
+            unlisted_dynamic_formulas: count_u64(affected.unlisted_dynamic_formulas()),
             total,
             offset: request.offset,
             next_offset,

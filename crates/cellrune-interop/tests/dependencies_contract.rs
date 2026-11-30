@@ -159,3 +159,82 @@ fn a_spill_anchor_is_not_its_own_dependent_unless_it_reads_itself() {
     assert_eq!(dependents("G2"), ["G1"]);
     assert_eq!(dependents("H1"), ["H1"]);
 }
+
+#[test]
+fn affected_formulas_close_over_dependents_as_a_preview_does() {
+    let mut session = session();
+    let error = session
+        .affected_formulas(&request("A1", 0, 0))
+        .expect_err("no calculation yet");
+    assert_eq!(error.code(), "interop.calculation.required");
+    session
+        .calculate(CalculationOptionsDto::default())
+        .expect("calculation");
+    let page = session
+        .affected_formulas(&request("A1", 0, 0))
+        .expect("affected formulas");
+    assert_eq!(
+        serde_json::to_value(&page).expect("serializes"),
+        json!({
+            "schema_version": 2,
+            "cell": {"sheet_id": 1, "sheet_name": "Sheet1", "address": "A1"},
+            "unlisted_dynamic_formulas": 0,
+            "total": 3,
+            "offset": 0,
+            "next_offset": null,
+            "entries": [
+                {"cell": {"sheet_id": 1, "sheet_name": "Sheet1", "address": "B1"}, "dynamic": false},
+                {"cell": {"sheet_id": 1, "sheet_name": "Sheet1", "address": "C1"}, "dynamic": false},
+                {"cell": {"sheet_id": 1, "sheet_name": "Sheet1", "address": "D1"}, "dynamic": true}
+            ]
+        })
+    );
+    // C1 depends on A1 only through B1, which the direct dependents leave out.
+    assert_eq!(
+        session
+            .dependents(&request("A1", 0, 0))
+            .expect("dependents")
+            .total,
+        2
+    );
+
+    let preview = session
+        .preview_changes(
+            session.summary().semantic_revision,
+            serde_json::from_value(json!({"changes": [{
+                "kind": "set_value", "sheet": "Sheet1", "address": "A1",
+                "value": {"kind": "number", "value": 5.0}
+            }]}))
+            .expect("batch"),
+            cellrune_interop::RecalculationModeDto::Auto,
+            CalculationOptionsDto::default(),
+        )
+        .expect("preview");
+    let affected = session
+        .preview_changes_page(
+            preview.preview_id,
+            cellrune_interop::TransactionDetailSectionDto::Affected,
+            None,
+            0,
+        )
+        .expect("affected section");
+    let previewed = affected
+        .items
+        .iter()
+        .map(|item| match item {
+            cellrune_interop::TransactionDetailItemDto::Affected { cell, .. } => {
+                cell.address.clone()
+            }
+            other => panic!("unexpected item {other:?}"),
+        })
+        .collect::<Vec<_>>();
+    let listed = page
+        .entries
+        .iter()
+        .map(|entry| entry.cell.address.clone())
+        .collect::<Vec<_>>();
+    assert_eq!(previewed, listed);
+    session
+        .discard_preview(preview.preview_id)
+        .expect("discard");
+}
