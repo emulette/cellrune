@@ -4,7 +4,7 @@ use super::auto_filter_patch::rewrite_sheet_auto_filter;
 use super::canonical::{ExpectedDraftOutput, generated_worksheet_xml, verify_draft_output};
 use super::data_validation_xml::patch_data_validations;
 use super::grid_parts::{CopyReplay, replay_copy_parts, replay_copy_worksheet, replay_grid_edits};
-use super::layout_patch::{LayoutChanges, patch_sheet_layout};
+use super::layout_patch::{LayoutChanges, SheetLines, patch_sheet_layout};
 use super::materialization::{MaterializationAction, MaterializationPlan};
 use super::merge_cells_patch::rewrite_merge_cells;
 use super::package::{PackageReader, PackageWritePlan};
@@ -50,7 +50,7 @@ use crate::calculation::grid_rewrite::GridChange;
 use crate::draft::DraftCellMutation;
 use crate::grid::GridEdit;
 use crate::grid::GridHistory;
-use crate::workbook::grid_mapped_merges;
+use crate::workbook::{grid_mapped_hidden_rows, grid_mapped_merges};
 use crate::xlsx::package::{PartPath, parse_content_types};
 use crate::{
     CalculationCellId, CalculationSnapshot, CellAddress, CellFormat, CellRange,
@@ -103,7 +103,10 @@ pub(crate) fn write_document_draft(
     }
     validate_dynamic_formula_edits(draft)?;
     let auto_filter_sheets = changed_auto_filter_sheets(draft, document);
+    // An edit and its undo leave nothing to patch but a newer semantic revision, which the
+    // document's own recalculated write does not take.
     if !draft.workbook_changed()
+        && draft.semantic_revision() == document.workbook().semantic_revision()
         && draft.grid_histories().is_empty()
         && draft.cell_mutations().is_empty()
         && draft.presentation_cell_mutations().is_empty()
@@ -113,7 +116,7 @@ pub(crate) fn write_document_draft(
         && changed_merge_sheets(draft, document).is_empty()
         && changed_validation_sheets(draft, document).is_empty()
         && format_edits(draft).is_empty()
-        && layout_sheets(draft, document.presentation()).is_empty()
+        && layout_sheets(draft, document, document.presentation()).is_empty()
         && tab_color_sheets(draft, document.presentation()).is_empty()
     {
         return super::recalculation::write_recalculated_xlsx_bytes(document, calculation, options);
@@ -224,10 +227,12 @@ fn format_edits(draft: &WorkbookDraft) -> BTreeMap<SheetId, BTreeMap<CellAddress
         .collect()
 }
 
-/// Returns the column width and row height changes of each source sheet whose layout the draft
-/// changed, from `source`, the source presentation moved by the draft's structural edits.
+/// Returns the column width, row height, hidden line, and outline changes of each source sheet
+/// whose lines the draft changed, from `source`, the source presentation moved by the draft's
+/// structural edits, and the hidden rows of `document` moved by them.
 fn layout_sheets(
     draft: &WorkbookDraft,
+    document: &XlsxDocument,
     source: &crate::DocumentPresentation,
 ) -> BTreeMap<SheetId, LayoutChanges> {
     draft
@@ -237,11 +242,44 @@ fn layout_sheets(
         .filter(|sheet| !draft.added_sheets().contains(&sheet.id()))
         .filter_map(|sheet| {
             let source_id = source_sheet_id(draft, sheet.id());
-            let changes =
-                LayoutChanges::between(source, source_id, draft.presentation(), sheet.id());
+            let hidden_rows = document
+                .workbook()
+                .sheet_by_id(source_id)
+                .map(|source| replayed_hidden_rows(draft, source, sheet.id()))
+                .unwrap_or_default();
+            let changes = LayoutChanges::between(
+                &SheetLines {
+                    presentation: source,
+                    sheet_id: source_id,
+                    hidden_rows: &hidden_rows,
+                },
+                &SheetLines {
+                    presentation: draft.presentation(),
+                    sheet_id: sheet.id(),
+                    hidden_rows: sheet.hidden_rows(),
+                },
+            );
             (!changes.is_empty()).then_some((sheet.id(), changes))
         })
         .collect()
+}
+
+/// Returns the hidden rows of `source` as the structural edits the draft recorded for `sheet_id`
+/// moved them, which are the rows the replayed part hides.
+fn replayed_hidden_rows(
+    draft: &WorkbookDraft,
+    source: &Sheet,
+    sheet_id: SheetId,
+) -> Vec<crate::Row> {
+    draft
+        .grid_histories()
+        .get(&sheet_id)
+        .into_iter()
+        .flat_map(GridHistory::edits)
+        .fold(
+            source.hidden_rows().to_vec(),
+            |rows: Vec<crate::Row>, edit| grid_mapped_hidden_rows(&rows, *edit),
+        )
 }
 
 /// The sheets of the source whose tab color differs from the tab color their part holds: a
@@ -276,7 +314,7 @@ pub(super) fn write_document_package(
     let merge_sheets = changed_merge_sheets(draft, document);
     let format_edits = format_edits(draft);
     let source_presentation = moved_source_presentation(draft, document);
-    let layout_changes = layout_sheets(draft, &source_presentation);
+    let layout_changes = layout_sheets(draft, document, &source_presentation);
     let tab_color_changes = tab_color_sheets(draft, &source_presentation);
     let source = document.preserved_package();
     let mut source_reader = source.reader()?;

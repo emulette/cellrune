@@ -11,7 +11,7 @@ use super::{WriteLimits, XlsxWriteError, XlsxWriteErrorCode};
 use crate::presentation::standard_column_width;
 use crate::xlsx::package::PartPath;
 use crate::xlsx::xml::{namespace_reader, read_event};
-use crate::{DocumentPresentation, SheetId};
+use crate::{DocumentPresentation, Outline, Row, SheetId};
 
 const DETAIL_MISSING_SHEET_DATA: &str = "worksheet does not contain sheetData";
 const DETAIL_COLUMN_SPAN: &str = "worksheet column span has no valid min and max";
@@ -19,81 +19,151 @@ const DETAIL_ROW_NUMBER: &str = "worksheet row has no row number";
 const DETAIL_XML_DEPTH: &str = "max_xml_depth";
 const DETAIL_XML_BYTES: &str = "max_rewritten_xml_bytes";
 
-/// The column widths and row heights a draft changed on one sheet.
+/// What a draft changed on one column or row: each field is `None` when unchanged, and a new
+/// width or height is `Some(None)` when cleared.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+struct LineChange {
+    size: Option<Option<f64>>,
+    hidden: Option<bool>,
+    outline: Option<Outline>,
+}
+
+impl LineChange {
+    fn is_empty(self) -> bool {
+        self == Self::default()
+    }
+}
+
+/// The source and draft state of one sheet's columns and rows.
+pub(super) struct SheetLines<'a> {
+    pub(super) presentation: &'a DocumentPresentation,
+    pub(super) sheet_id: SheetId,
+    pub(super) hidden_rows: &'a [Row],
+}
+
+/// The column widths, row heights, hidden lines, and outlines a draft changed on one sheet.
 #[derive(Debug, Default, PartialEq)]
 pub(super) struct LayoutChanges {
-    /// Inclusive column spans and their new width; `None` clears the width.
-    columns: Vec<(u32, u32, Option<f64>)>,
-    /// Rows and their new height; `None` clears the height.
-    rows: BTreeMap<u32, Option<f64>>,
+    /// Inclusive column spans and their changes.
+    columns: Vec<(u32, u32, LineChange)>,
+    /// Rows and their changes.
+    rows: BTreeMap<u32, LineChange>,
+    /// The deepest row and column outline levels, when they changed.
+    outline_levels: Option<(u8, u8)>,
 }
 
 impl LayoutChanges {
-    /// Returns the changes from the source layout of a sheet to the draft's.
-    /// Compares the draft sheet `sheet_id` with the source sheet `source_id`, which differs only
-    /// for a copy, whose part duplicates its source sheet's.
-    pub(super) fn between(
-        source: &DocumentPresentation,
-        source_id: SheetId,
-        draft: &DocumentPresentation,
-        sheet_id: SheetId,
-    ) -> Self {
-        let width_spans = |presentation: &DocumentPresentation, sheet_id: SheetId| {
-            presentation
-                .column_widths(sheet_id)
-                .iter()
-                .map(|span| (span.first().get(), span.last().get(), span.width()))
-                .collect::<Vec<_>>()
+    /// Returns the changes from the source lines of a sheet to the draft's. The source sheet
+    /// differs from the draft sheet only for a copy, whose part duplicates its source sheet's.
+    pub(super) fn between(source: &SheetLines<'_>, draft: &SheetLines<'_>) -> Self {
+        let columns = |lines: &SheetLines<'_>| {
+            let mut states = BTreeMap::<u32, (Option<f64>, bool, Outline)>::new();
+            for span in lines.presentation.column_widths(lines.sheet_id) {
+                for column in span.first().get()..=span.last().get() {
+                    states.entry(column).or_default().0 = Some(span.width());
+                }
+            }
+            for span in lines.presentation.column_outlines(lines.sheet_id) {
+                for column in span.first().get()..=span.last().get() {
+                    let state = states.entry(column).or_default();
+                    state.1 = span.hidden();
+                    state.2 = span.outline();
+                }
+            }
+            states
         };
-        let source_spans = width_spans(source, source_id);
-        let draft_spans = width_spans(draft, sheet_id);
-        let mut boundaries = source_spans
-            .iter()
-            .chain(&draft_spans)
-            .flat_map(|(first, last, _)| [*first, last + 1])
-            .collect::<Vec<_>>();
-        boundaries.sort_unstable();
-        boundaries.dedup();
-        let width_at = |spans: &[(u32, u32, f64)], column: u32| {
-            spans
-                .iter()
-                .find(|(first, last, _)| *first <= column && column <= *last)
-                .map(|(_, _, width)| *width)
-        };
-        let mut columns = Vec::<(u32, u32, Option<f64>)>::new();
-        for pair in boundaries.windows(2) {
-            let (first, last) = (pair[0], pair[1] - 1);
-            let width = width_at(&draft_spans, first);
-            if width == width_at(&source_spans, first) {
+        let (source_columns, draft_columns) = (columns(source), columns(draft));
+        let mut changed = Vec::<(u32, u32, LineChange)>::new();
+        for column in source_columns
+            .keys()
+            .chain(draft_columns.keys())
+            .copied()
+            .collect::<std::collections::BTreeSet<_>>()
+        {
+            let before = source_columns.get(&column).copied().unwrap_or_default();
+            let after = draft_columns.get(&column).copied().unwrap_or_default();
+            let change = line_change(before, after);
+            if change.is_empty() {
                 continue;
             }
-            match columns.last_mut() {
-                Some(previous) if previous.1 + 1 == first && previous.2 == width => {
-                    previous.1 = last;
+            match changed.last_mut() {
+                Some(previous) if previous.1 + 1 == column && previous.2 == change => {
+                    previous.1 = column;
                 }
-                _ => columns.push((first, last, width)),
+                _ => changed.push((column, column, change)),
             }
         }
-        let source_rows = source.row_heights(source_id).collect::<BTreeMap<_, _>>();
-        let draft_rows = draft.row_heights(sheet_id).collect::<BTreeMap<_, _>>();
+        let rows = |lines: &SheetLines<'_>| {
+            let mut states = BTreeMap::<u32, (Option<f64>, bool, Outline)>::new();
+            for (row, height) in lines.presentation.row_heights(lines.sheet_id) {
+                states.entry(row.get()).or_default().0 = Some(height);
+            }
+            for row in lines.hidden_rows {
+                states.entry(row.get()).or_default().1 = true;
+            }
+            for (row, outline) in lines.presentation.row_outlines(lines.sheet_id) {
+                states.entry(row.get()).or_default().2 = outline;
+            }
+            states
+        };
+        let (source_rows, draft_rows) = (rows(source), rows(draft));
         let rows = source_rows
             .keys()
             .chain(draft_rows.keys())
-            .filter(|row| source_rows.get(row) != draft_rows.get(row))
-            .map(|row| (row.get(), draft_rows.get(row).copied()))
+            .filter_map(|row| {
+                let change = line_change(
+                    source_rows.get(row).copied().unwrap_or_default(),
+                    draft_rows.get(row).copied().unwrap_or_default(),
+                );
+                (!change.is_empty()).then_some((*row, change))
+            })
             .collect();
-        Self { columns, rows }
+        let levels = |lines: &SheetLines<'_>| {
+            (
+                lines
+                    .presentation
+                    .row_outlines(lines.sheet_id)
+                    .map(|(_, outline)| outline.level())
+                    .max()
+                    .unwrap_or(0),
+                lines
+                    .presentation
+                    .column_outlines(lines.sheet_id)
+                    .iter()
+                    .map(|span| span.outline().level())
+                    .max()
+                    .unwrap_or(0),
+            )
+        };
+        let outline_levels = Some(levels(draft)).filter(|draft| *draft != levels(source));
+        Self {
+            columns: changed,
+            rows,
+            outline_levels,
+        }
     }
 
     pub(super) fn is_empty(&self) -> bool {
-        self.columns.is_empty() && self.rows.is_empty()
+        self.columns.is_empty() && self.rows.is_empty() && self.outline_levels.is_none()
     }
 
-    fn width_change(&self, column: u32) -> Option<Option<f64>> {
+    fn column_change(&self, column: u32) -> Option<LineChange> {
         self.columns
             .iter()
             .find(|(first, last, _)| *first <= column && column <= *last)
-            .map(|(_, _, width)| *width)
+            .map(|(_, _, change)| *change)
+    }
+}
+
+/// The change from one line's size, hidden flag, and outline to another's.
+fn line_change(
+    (size, hidden, outline): (Option<f64>, bool, Outline),
+    (new_size, new_hidden, new_outline): (Option<f64>, bool, Outline),
+) -> LineChange {
+    LineChange {
+        size: (size != new_size).then_some(new_size),
+        hidden: (hidden != new_hidden).then_some(new_hidden),
+        outline: (outline != new_outline).then_some(new_outline),
     }
 }
 
@@ -125,7 +195,8 @@ pub(super) fn patch_sheet_layout(
     let mut pending_rows = changes
         .rows
         .iter()
-        .filter_map(|(row, height)| height.map(|height| (*row, height)))
+        .filter(|(_, change)| !row_attributes(**change).is_empty())
+        .map(|(row, change)| (*row, *change))
         .collect::<BTreeMap<_, _>>();
     loop {
         let event =
@@ -137,8 +208,12 @@ pub(super) fn patch_sheet_layout(
                 let name = element.local_name().as_ref().to_owned();
                 if depth == 2 && name == "sheetFormatPr" {
                     standard_width = StandardWidth::of(&element);
-                }
-                if depth == 2 && name == "cols" && !changes.columns.is_empty() {
+                    write_event(
+                        &mut writer,
+                        Event::Start(outline_levels(&element, changes, source)?),
+                        source,
+                    )?;
+                } else if depth == 2 && name == "cols" && !changes.columns.is_empty() {
                     in_cols = true;
                     cols_name = Some(element.name().as_ref().to_owned());
                 } else if in_cols {
@@ -177,8 +252,12 @@ pub(super) fn patch_sheet_layout(
                 let name = element.local_name().as_ref().to_owned();
                 if depth + 1 == 2 && name == "sheetFormatPr" {
                     standard_width = StandardWidth::of(&element);
-                }
-                if depth + 1 == 2 && name == "cols" && !changes.columns.is_empty() {
+                    write_event(
+                        &mut writer,
+                        Event::Empty(outline_levels(&element, changes, source)?),
+                        source,
+                    )?;
+                } else if depth + 1 == 2 && name == "cols" && !changes.columns.is_empty() {
                     cols_name = Some(element.name().as_ref().to_owned());
                 } else if in_cols {
                     if depth + 1 == 3 && name == "col" {
@@ -365,20 +444,26 @@ fn patched_columns(
             .rev()
             .find(|span| span.min <= min && max <= span.max);
         let mut attributes = source_span.map_or_else(Vec::new, |span| span.attributes.clone());
-        match changes.width_change(min) {
-            Some(Some(width)) => {
-                attributes.retain(|(key, _)| key != "width" && key != "customWidth");
-                attributes.push(("width".to_owned(), width.to_string()));
-                attributes.push(("customWidth".to_owned(), "1".to_owned()));
-            }
-            Some(None) => {
-                attributes.retain(|(key, _)| key != "width" && key != "customWidth");
-                if !attributes.is_empty() {
-                    attributes.push(("width".to_owned(), standard_width.text()));
+        let change = changes.column_change(min);
+        if change.is_none() && source_span.is_none() {
+            continue;
+        }
+        if let Some(change) = change {
+            match change.size {
+                Some(Some(width)) => {
+                    attributes.retain(|(key, _)| key != "width" && key != "customWidth");
+                    attributes.push(("width".to_owned(), width.to_string()));
+                    attributes.push(("customWidth".to_owned(), "1".to_owned()));
                 }
+                Some(None) => {
+                    attributes.retain(|(key, _)| key != "width" && key != "customWidth");
+                }
+                None => {}
             }
-            None if source_span.is_none() => continue,
-            None => {}
+            apply_line_flags(&mut attributes, change);
+            if !attributes.is_empty() && !attributes.iter().any(|(key, _)| key == "width") {
+                attributes.push(("width".to_owned(), standard_width.text()));
+            }
         }
         if attributes.is_empty() {
             continue;
@@ -397,16 +482,17 @@ fn patched_columns(
     spans
 }
 
-/// Writes the rows that gain a height and precede `before`, which hold no cell.
+/// Writes the rows that gain a height, a hidden flag, or an outline and precede `before`, which
+/// hold no cell.
 fn write_pending_rows(
     writer: &mut Writer<Cursor<Vec<u8>>>,
-    pending: &mut BTreeMap<u32, f64>,
+    pending: &mut BTreeMap<u32, LineChange>,
     before: u32,
     row_template: &BytesStart<'_>,
     source: &PartPath,
 ) -> Result<(), XlsxWriteError> {
     let name = row_template.name().as_ref().to_owned();
-    while let Some((&row, &height)) = pending.first_key_value() {
+    while let Some((&row, &change)) = pending.first_key_value() {
         if row >= before {
             if row == before {
                 pending.remove(&row);
@@ -416,13 +502,43 @@ fn write_pending_rows(
         pending.remove(&row);
         let mut element = BytesStart::new(name.as_str());
         let number = row.to_string();
-        let height = height.to_string();
         element.push_attribute(("r", number.as_str()));
-        element.push_attribute(("ht", height.as_str()));
-        element.push_attribute(("customHeight", "1"));
+        for (key, value) in &row_attributes(change) {
+            element.push_attribute((key.as_str(), value.as_str()));
+        }
         write_event(writer, Event::Empty(element), source)?;
     }
     Ok(())
+}
+
+/// The attributes a row element holds for what a change sets on it.
+fn row_attributes(change: LineChange) -> Vec<(String, String)> {
+    let mut attributes = Vec::new();
+    if let Some(Some(height)) = change.size {
+        attributes.push(("ht".to_owned(), height.to_string()));
+        attributes.push(("customHeight".to_owned(), "1".to_owned()));
+    }
+    apply_line_flags(&mut attributes, change);
+    attributes
+}
+
+/// Replaces the `hidden`, `outlineLevel`, and `collapsed` attributes a change sets.
+fn apply_line_flags(attributes: &mut Vec<(String, String)>, change: LineChange) {
+    if let Some(hidden) = change.hidden {
+        attributes.retain(|(key, _)| key != "hidden");
+        if hidden {
+            attributes.push(("hidden".to_owned(), "1".to_owned()));
+        }
+    }
+    if let Some(outline) = change.outline {
+        attributes.retain(|(key, _)| key != "outlineLevel" && key != "collapsed");
+        if outline.level() > 0 {
+            attributes.push(("outlineLevel".to_owned(), outline.level().to_string()));
+        }
+        if outline.collapsed() {
+            attributes.push(("collapsed".to_owned(), "1".to_owned()));
+        }
+    }
 }
 
 fn patch_row(
@@ -431,20 +547,63 @@ fn patch_row(
     changes: &LayoutChanges,
     source: &PartPath,
 ) -> Result<BytesStart<'static>, XlsxWriteError> {
-    let Some(height) = changes.rows.get(&row) else {
+    let Some(change) = changes.rows.get(&row) else {
+        return Ok(element.clone().into_owned());
+    };
+    let mut kept = Vec::new();
+    for attribute in element.attributes().with_checks(true) {
+        let attribute = attribute.map_err(|error| invalid_xml(source, error))?;
+        let key = attribute.key.as_ref();
+        let replaced = match key {
+            "ht" | "customHeight" => change.size.is_some(),
+            "hidden" => change.hidden.is_some(),
+            "outlineLevel" | "collapsed" => change.outline.is_some(),
+            _ => false,
+        };
+        if !replaced {
+            let value = attribute
+                .normalized_value(XmlVersion::Implicit1_0)
+                .map_err(|error| invalid_xml(source, error))?
+                .into_owned();
+            kept.push((key.to_owned(), value));
+        }
+    }
+    kept.extend(row_attributes(LineChange {
+        hidden: None,
+        outline: None,
+        ..*change
+    }));
+    apply_line_flags(&mut kept, *change);
+    let mut patched = BytesStart::new(element.name().as_ref().to_owned());
+    for (key, value) in &kept {
+        patched.push_attribute((key.as_str(), value.as_str()));
+    }
+    Ok(patched.into_owned())
+}
+
+/// Returns `sheetFormatPr` with the deepest outline levels the sheet now has, when they changed.
+fn outline_levels(
+    element: &BytesStart<'_>,
+    changes: &LayoutChanges,
+    source: &PartPath,
+) -> Result<BytesStart<'static>, XlsxWriteError> {
+    let Some((rows, columns)) = changes.outline_levels else {
         return Ok(element.clone().into_owned());
     };
     let mut patched = BytesStart::new(element.name().as_ref().to_owned());
     for attribute in element.attributes().with_checks(true) {
         let attribute = attribute.map_err(|error| invalid_xml(source, error))?;
-        if !matches!(attribute.key.as_ref(), "ht" | "customHeight") {
+        if !matches!(
+            attribute.key.as_ref(),
+            "outlineLevelRow" | "outlineLevelCol"
+        ) {
             patched.push_attribute(attribute);
         }
     }
-    if let Some(height) = height {
-        let height = height.to_string();
-        patched.push_attribute(("ht", height.as_str()));
-        patched.push_attribute(("customHeight", "1"));
+    for (key, level) in [("outlineLevelRow", rows), ("outlineLevelCol", columns)] {
+        if level > 0 {
+            patched.push_attribute((key, level.to_string().as_str()));
+        }
     }
     Ok(patched.into_owned())
 }

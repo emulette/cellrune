@@ -1056,6 +1056,16 @@ pub(super) fn function_reads_number_formats(name: &str) -> bool {
     function_evaluator(name) == Some(Evaluator::Information(kernel::InformationFunction::Cell))
 }
 
+/// Reports whether `name` is `SUBTOTAL` or `AGGREGATE`, which skip the rows a sheet hides.
+pub(super) fn function_reads_hidden_rows(name: &str) -> bool {
+    matches!(
+        function_evaluator(name),
+        Some(Evaluator::Aggregate(
+            kernel::AggregateFunction::Subtotal | kernel::AggregateFunction::Aggregate
+        ))
+    )
+}
+
 pub(in crate::calculation) fn function_dependency_kind(name: &str) -> Option<DependencyKind> {
     descriptor::resolve(name).map(FunctionDescriptor::dependency_kind)
 }

@@ -20,7 +20,7 @@ pub use data_validation::{
     DataValidation, DataValidationErrorStyle, DataValidationOperator, DataValidationType,
 };
 pub(crate) use data_validation::{DataValidationRule, is_xml_char, parse_sqref};
-pub(crate) use grid_transform::{grid_mapped_merges, grid_metadata};
+pub(crate) use grid_transform::{grid_mapped_hidden_rows, grid_mapped_merges, grid_metadata};
 pub(crate) use new_cell_styles::NewCellStyles;
 pub(crate) use sheet_tabs::{NonWorksheetTab, NonWorksheetTabs};
 pub(crate) use table_index::TableRangeIndex;
@@ -712,6 +712,27 @@ impl Sheet {
     /// filter condition may have been hidden by that filter.
     pub fn hidden_rows(&self) -> &[Row] {
         &self.hidden_rows
+    }
+
+    /// Hides or shows `first..=last` and returns whether a row changed.
+    pub(crate) fn set_rows_hidden(&mut self, first: Row, last: Row, hidden: bool) -> bool {
+        let lines = first..=last;
+        let mut rows = self
+            .hidden_rows
+            .iter()
+            .copied()
+            .filter(|row| !lines.contains(row))
+            .collect::<Vec<_>>();
+        if hidden {
+            rows.extend((first.get()..=last.get()).filter_map(|line| Row::new(line).ok()));
+            rows.sort_unstable();
+        }
+        if rows == *self.hidden_rows {
+            return false;
+        }
+        self.semantic_fingerprint = OnceLock::new();
+        self.hidden_rows = Arc::new(rows);
+        true
     }
 
     /// Returns whether the worksheet hides `row`.

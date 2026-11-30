@@ -22,6 +22,19 @@ pub(crate) fn grid_mapped_merges(merged: &[CellRange], edit: GridEdit) -> Vec<Ce
     mapped
 }
 
+/// Returns `hidden`, hidden rows, as `edit` moves them; rows it inserts are shown.
+pub(crate) fn grid_mapped_hidden_rows(hidden: &[crate::Row], edit: GridEdit) -> Vec<crate::Row> {
+    if edit.line_axis() != Some(GridAxis::Rows) {
+        return hidden.to_vec();
+    }
+    let mut rows = hidden
+        .iter()
+        .filter_map(|row| crate::Row::new(edit.map_line(row.get())?).ok())
+        .collect::<Vec<_>>();
+    rows.sort_unstable();
+    rows
+}
+
 impl Sheet {
     /// Moves every cell through `edit`, dropping the cells it deletes or overwrites, and gives
     /// each formula listed in `rewritten` (by its address before the edit) its rewritten text.
@@ -90,13 +103,7 @@ impl Sheet {
             .as_ref()
             .and_then(|filter| filter.grid_mapped(edit));
         if edit.line_axis() == Some(GridAxis::Rows) {
-            let mut hidden_rows = self
-                .hidden_rows
-                .iter()
-                .filter_map(|row| crate::Row::new(edit.map_line(row.get())?).ok())
-                .collect::<Vec<_>>();
-            hidden_rows.sort_unstable();
-            self.hidden_rows = Arc::new(hidden_rows);
+            self.hidden_rows = Arc::new(grid_mapped_hidden_rows(&self.hidden_rows, edit));
         }
         self.hyperlinks = Arc::new(
             self.hyperlinks

@@ -159,10 +159,11 @@ pub use formula::{
 };
 pub use presentation::{
     Alignment, AlignmentEdit, Border, BorderEdge, BorderEdit, BorderStyle, CellFormat,
-    CellFormatEdit, CellPhonetics, Color, ColorKind, ColumnPhoneticVisibility, ColumnWidth,
-    DocumentPresentation, Fill, FillPattern, Font, FontEdit, FontUnderline, FrozenPane,
-    HorizontalAlignment, PatternFill, PhoneticAlignment, PhoneticProperties, PhoneticRun,
-    PhoneticTextRange, PhoneticType, PhoneticWriteOptions, ResolvedPhoneticRun, VerticalAlignment,
+    CellFormatEdit, CellPhonetics, Color, ColorKind, ColumnOutline, ColumnPhoneticVisibility,
+    ColumnWidth, DocumentPresentation, Fill, FillPattern, Font, FontEdit, FontUnderline,
+    FrozenPane, HorizontalAlignment, Outline, PatternFill, PhoneticAlignment, PhoneticProperties,
+    PhoneticRun, PhoneticTextRange, PhoneticType, PhoneticWriteOptions, ResolvedPhoneticRun,
+    VerticalAlignment,
 };
 pub(crate) use presentation::{CellPresentation, PhoneticAnnotation};
 pub use table::{

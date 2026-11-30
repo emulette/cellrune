@@ -526,7 +526,8 @@ pub(super) fn generated_worksheet_xml(
         xml.push_str("\"/>");
     }
     push_sheet_views(&mut xml, presentation.frozen_pane(sheet.id()));
-    push_columns(&mut xml, presentation.column_widths(sheet.id()));
+    push_outline_levels(&mut xml, presentation, sheet.id());
+    push_columns(&mut xml, presentation, sheet.id());
     xml.push_str("<sheetData>");
     let mut rows = BTreeMap::<u32, (Option<f64>, Vec<&String>)>::new();
     for (address, cell) in &cells {
@@ -538,6 +539,9 @@ pub(super) fn generated_worksheet_xml(
     for row in sheet.hidden_rows() {
         rows.entry(row.get()).or_default();
     }
+    for (row, _) in presentation.row_outlines(sheet.id()) {
+        rows.entry(row.get()).or_default();
+    }
     for (row, (height, row_cells)) in rows {
         xml.push_str("<row r=\"");
         xml.push_str(&row.to_string());
@@ -547,6 +551,9 @@ pub(super) fn generated_worksheet_xml(
         }
         if Row::new(row).is_ok_and(|row| sheet.is_row_hidden(row)) {
             xml.push_str(" hidden=\"1\"");
+        }
+        if let Ok(row) = Row::new(row) {
+            push_outline(&mut xml, presentation.row_outline(sheet.id(), row));
         }
         if row_cells.is_empty() {
             xml.push_str("/>");
@@ -594,19 +601,95 @@ pub(super) fn generated_worksheet_xml(
     Ok(xml)
 }
 
-/// Writes `<cols>` for the sheet's explicit column widths.
-fn push_columns(output: &mut String, widths: &[crate::ColumnWidth]) {
-    if widths.is_empty() {
+/// Writes `<sheetFormatPr>` with the deepest row and column outline levels, which Excel sizes
+/// the outline bar by, when the sheet has an outline; the default row height is Calibri 11's.
+fn push_outline_levels(
+    output: &mut String,
+    presentation: &crate::DocumentPresentation,
+    sheet_id: crate::SheetId,
+) {
+    let rows = presentation
+        .row_outlines(sheet_id)
+        .map(|(_, outline)| outline.level())
+        .max()
+        .unwrap_or(0);
+    let columns = presentation
+        .column_outlines(sheet_id)
+        .iter()
+        .map(|span| span.outline().level())
+        .max()
+        .unwrap_or(0);
+    if rows == 0 && columns == 0 {
         return;
     }
+    output.push_str("<sheetFormatPr defaultRowHeight=\"15\"");
+    if rows > 0 {
+        output.push_str(&format!(" outlineLevelRow=\"{rows}\""));
+    }
+    if columns > 0 {
+        output.push_str(&format!(" outlineLevelCol=\"{columns}\""));
+    }
+    output.push_str("/>");
+}
+
+/// Writes the `outlineLevel` and `collapsed` attributes of a row or column.
+fn push_outline(output: &mut String, outline: crate::Outline) {
+    if outline.level() > 0 {
+        output.push_str(&format!(" outlineLevel=\"{}\"", outline.level()));
+    }
+    if outline.collapsed() {
+        output.push_str(" collapsed=\"1\"");
+    }
+}
+
+/// Writes `<cols>` for the sheet's explicit column widths, hidden columns, and column outlines. A
+/// span without a width of its own takes the standard width, as Excel reads a `<col>` without one
+/// as zero wide.
+fn push_columns(
+    output: &mut String,
+    presentation: &crate::DocumentPresentation,
+    sheet_id: crate::SheetId,
+) {
+    let mut states = BTreeMap::<u32, (Option<f64>, bool, crate::Outline)>::new();
+    for span in presentation.column_widths(sheet_id) {
+        for column in span.first().get()..=span.last().get() {
+            states.entry(column).or_default().0 = Some(span.width());
+        }
+    }
+    for span in presentation.column_outlines(sheet_id) {
+        for column in span.first().get()..=span.last().get() {
+            let state = states.entry(column).or_default();
+            state.1 = span.hidden();
+            state.2 = span.outline();
+        }
+    }
+    if states.is_empty() {
+        return;
+    }
+    let mut spans = Vec::<(u32, u32, (Option<f64>, bool, crate::Outline))>::new();
+    for (column, state) in states {
+        match spans.last_mut() {
+            Some((_, last, previous)) if *last + 1 == column && *previous == state => {
+                *last = column;
+            }
+            _ => spans.push((column, column, state)),
+        }
+    }
     output.push_str("<cols>");
-    for span in widths {
-        output.push_str(&format!(
-            "<col min=\"{}\" max=\"{}\" width=\"{}\" customWidth=\"1\"/>",
-            span.first().get(),
-            span.last().get(),
-            span.width()
-        ));
+    for (first, last, (width, hidden, outline)) in spans {
+        output.push_str(&format!("<col min=\"{first}\" max=\"{last}\""));
+        match width {
+            Some(width) => output.push_str(&format!(" width=\"{width}\" customWidth=\"1\"")),
+            None => output.push_str(&format!(
+                " width=\"{}\"",
+                crate::presentation::standard_column_width(None, None)
+            )),
+        }
+        if hidden {
+            output.push_str(" hidden=\"1\"");
+        }
+        push_outline(output, outline);
+        output.push_str("/>");
     }
     output.push_str("</cols>");
 }

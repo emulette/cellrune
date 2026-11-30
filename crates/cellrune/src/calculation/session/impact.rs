@@ -176,6 +176,21 @@ pub(super) fn number_format_formulas(
     )
 }
 
+/// Returns the formulas that skip hidden rows, as `direct`, and every formula depending on them,
+/// as `transitive`: what hiding or showing rows can change.
+pub(super) fn hidden_row_formulas(
+    workbook: &WorkbookSnapshot,
+    compiled: &CompiledWorkbook,
+    cancelled: &impl Fn() -> bool,
+) -> Result<AffectedFormulaImpact, ()> {
+    reader_impact(
+        workbook,
+        compiled,
+        compiled.hidden_row_formulas(),
+        cancelled,
+    )
+}
+
 fn reader_impact<'a>(
     workbook: &WorkbookSnapshot,
     compiled: &CompiledWorkbook,

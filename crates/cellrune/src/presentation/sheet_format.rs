@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use super::format::{validate_column_width, validate_row_height};
+use super::outline::{ColumnOutline, Outline};
 use super::{Alignment, Border, CellFormat, DocumentPresentation, Fill, Font};
 use crate::grid::{GridAxis, GridEdit};
 use crate::{CellAddress, Column, EXCEL_MAX_COLUMNS, Row, SheetId, ValidationError};
@@ -42,6 +43,10 @@ pub(crate) struct SheetFormats {
     /// Sorted, non-overlapping spans.
     pub(crate) column_widths: Vec<ColumnWidth>,
     pub(crate) row_heights: BTreeMap<Row, f64>,
+    /// Sorted, non-overlapping spans of hidden or outlined columns.
+    pub(crate) column_outlines: Vec<ColumnOutline>,
+    /// Rows in an outline group or summarizing a collapsed one.
+    pub(crate) row_outlines: BTreeMap<Row, Outline>,
     /// Formats set by draft edits, which replace the source style of these cells.
     pub(crate) cell_formats: BTreeMap<CellAddress, CellFormat>,
 }
@@ -62,10 +67,15 @@ pub(crate) fn standard_column_width(default_width: Option<f64>, base_width: Opti
 
 impl SheetFormats {
     fn is_empty(&self) -> bool {
-        self.column_widths.is_empty() && self.row_heights.is_empty() && self.cell_formats.is_empty()
+        self.column_widths.is_empty()
+            && self.row_heights.is_empty()
+            && self.cell_formats.is_empty()
+            && self.column_outlines.is_empty()
+            && self.row_outlines.is_empty()
     }
 
-    /// Gives `first..=last` the width `width`, or no width, splitting the spans it overlaps.
+    /// Gives `first..=last` the width `width`, or no width, splitting the spans it overlaps and
+    /// joining adjacent spans of one width.
     fn set_column_width(&mut self, first: Column, last: Column, width: Option<f64>) {
         let mut spans = Vec::with_capacity(self.column_widths.len() + 2);
         for span in &self.column_widths {
@@ -90,7 +100,20 @@ impl SheetFormats {
             spans.push(ColumnWidth { first, last, width });
         }
         spans.sort_by_key(|span| span.first);
-        self.column_widths = spans;
+        // Adjacent spans of one width are one span, however the worksheet splits its `<col>`s.
+        let mut merged = Vec::<ColumnWidth>::with_capacity(spans.len());
+        for span in spans {
+            match merged.last_mut() {
+                Some(previous)
+                    if previous.width.to_bits() == span.width.to_bits()
+                        && previous.last.get() + 1 == span.first.get() =>
+                {
+                    previous.last = span.last;
+                }
+                _ => merged.push(span),
+            }
+        }
+        self.column_widths = merged;
     }
 }
 
@@ -111,9 +134,11 @@ impl SheetFormats {
             .saturating_mul(count as usize)
     }
 
-    /// Moves column widths, row heights, and edited cell formats through a structural edit.
-    /// Lines an insertion adds take the width, height, and cell formats of the line before them.
+    /// Moves column widths, row heights, outlines, and edited cell formats through a structural
+    /// edit. Lines an insertion adds take the width, height, and cell formats of the line before
+    /// them.
     pub(crate) fn apply_grid_edit(&mut self, edit: GridEdit) {
+        self.apply_grid_edit_to_outlines(edit);
         let inherited_line = match edit {
             GridEdit::Insert { at, count, .. } if at > 1 => Some((at - 1, at..at + count)),
             _ => None,
@@ -402,7 +427,11 @@ impl DocumentPresentation {
         }
     }
 
-    fn edit_sheet_formats(&mut self, sheet_id: SheetId, edit: impl FnOnce(&mut SheetFormats)) {
+    pub(super) fn edit_sheet_formats(
+        &mut self,
+        sheet_id: SheetId,
+        edit: impl FnOnce(&mut SheetFormats),
+    ) {
         let formats = Arc::make_mut(self.formats.entry(sheet_id).or_default());
         edit(formats);
         if formats.is_empty() {
@@ -410,7 +439,7 @@ impl DocumentPresentation {
         }
     }
 
-    /// Returns whether column widths and row heights match `other` on every sheet.
+    /// Returns whether column widths, row heights, and outlines match `other` on every sheet.
     pub(crate) fn layout_matches_except(
         &self,
         other: &Self,
@@ -423,6 +452,10 @@ impl DocumentPresentation {
             .all(|sheet_id| {
                 self.column_widths(*sheet_id) == other.column_widths(*sheet_id)
                     && self.row_heights(*sheet_id).eq(other.row_heights(*sheet_id))
+                    && self.column_outlines(*sheet_id) == other.column_outlines(*sheet_id)
+                    && self
+                        .row_outlines(*sheet_id)
+                        .eq(other.row_outlines(*sheet_id))
             })
     }
 }

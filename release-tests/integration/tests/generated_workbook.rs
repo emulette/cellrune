@@ -13,6 +13,7 @@ mod generated_workbook {
     mod draft_write;
     mod format_write;
     mod grid_edit_write;
+    mod hidden_outline_write;
     mod merge_write;
     mod new_cell_style_write;
     mod producer;

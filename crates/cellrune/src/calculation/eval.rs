@@ -149,6 +149,7 @@ pub(super) struct VolatileFormulas {
     now: Vec<CellId>,
     random: Vec<CellId>,
     number_formats: Vec<CellId>,
+    hidden_rows: Vec<CellId>,
 }
 
 impl VolatileFormulas {
@@ -159,6 +160,7 @@ impl VolatileFormulas {
             &mut self.now,
             &mut self.random,
             &mut self.number_formats,
+            &mut self.hidden_rows,
         ] {
             list.retain(|cell| !cells.contains(cell));
         }
@@ -176,6 +178,9 @@ impl VolatileFormulas {
         }
         if read.reads_number_formats() {
             self.number_formats.push(cell);
+        }
+        if read.reads_hidden_rows() {
+            self.hidden_rows.push(cell);
         }
     }
 
@@ -361,6 +366,11 @@ impl CompiledWorkbook {
     /// Returns the formula cells whose own formula reads number formats.
     pub(super) fn number_format_formulas(&self) -> &[CellId] {
         &self.volatile_formulas.number_formats
+    }
+
+    /// Returns the formula cells whose own formula skips hidden rows.
+    pub(super) fn hidden_row_formulas(&self) -> &[CellId] {
+        &self.volatile_formulas.hidden_rows
     }
 
     /// Returns what the formula at `cell` reads, with the values of the calculation that compiled

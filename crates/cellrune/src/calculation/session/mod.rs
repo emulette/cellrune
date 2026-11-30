@@ -33,9 +33,9 @@ use error::stale_calculation_cursor_detail;
 pub use error::{SessionError, SessionErrorCode};
 use impact::{
     affected_formulas, defined_name_readers, formula_cells, formula_cells_from_workbook,
-    moved_cells, number_format_formulas, public_to_internal, sheet_name_readers,
-    sheet_order_change, table_readers, tables_covered_by, value_dependent_formulas,
-    volatile_input_formulas,
+    hidden_row_formulas, moved_cells, number_format_formulas, public_to_internal,
+    sheet_name_readers, sheet_order_change, table_readers, tables_covered_by,
+    value_dependent_formulas, volatile_input_formulas,
 };
 pub use limits::{CancellationToken, SessionLimits};
 pub use transaction::{
@@ -483,6 +483,12 @@ impl WorkbookCalculationSession {
                 dirty.extend(readers.direct);
                 dirty.extend(readers.transitive);
             }
+            if receipt.hidden_rows_changed() {
+                let readers = hidden_row_formulas(draft.workbook(), compiled, &cancelled)
+                    .map_err(|()| SessionError::new(SessionErrorCode::Cancelled, None))?;
+                dirty.extend(readers.direct);
+                dirty.extend(readers.transitive);
+            }
             dirty
         } else {
             clone_set_cancellable(&self.dirty, &cancelled)
@@ -501,10 +507,16 @@ impl WorkbookCalculationSession {
                 .compiled
                 .as_ref()
                 .is_some_and(|compiled| !compiled.number_format_formulas().is_empty());
+        let reads_hidden_rows = receipt.hidden_rows_changed()
+            && self
+                .compiled
+                .as_ref()
+                .is_some_and(|compiled| !compiled.hidden_row_formulas().is_empty());
         let next_calculation_changes_pending = self.calculation_changes_pending
             || !calculation_changed_cells.is_empty()
             || formulas_edited
-            || reads_changed_formats;
+            || reads_changed_formats
+            || reads_hidden_rows;
         Ok(PreparedEditBatch {
             base_revision: current_revision,
             base_presentation_revision: self.draft.presentation_revision(),

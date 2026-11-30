@@ -8,6 +8,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::super::WorkbookDraft;
+use super::outline_edit::outline_changes;
 use super::{
     BatchExecutionError, EditBatch, EditReceipt, TableMaterializationBudget, WorkbookChange,
 };
@@ -92,7 +93,8 @@ pub enum UnrestoredContentKind {
     Hyperlinks,
     /// Comments of the sheet.
     Comments,
-    /// Which rows of the sheet are hidden.
+    /// Which rows of the sheet are hidden. Inverses bring hidden rows back, so none lists
+    /// this kind; it stays for the identifiers bindings accept.
     HiddenRows,
     /// The sheet-level auto-filter.
     AutoFilter,
@@ -473,6 +475,11 @@ pub(super) fn edit_inverse(
             &mut changes,
             &mut unrestored,
         );
+        changes.extend(outline_changes(
+            (before, &restored),
+            (sheet, current),
+            (sheet.id(), target),
+        ));
         structure_differences(before, &restored, (sheet, current, target), &mut unrestored);
         if current.visibility() != sheet.visibility() {
             changes.push(WorkbookChange::set_sheet_visibility(
@@ -1089,10 +1096,6 @@ fn structure_differences(
             UnrestoredContentKind::Comments,
         ),
         (
-            sheet.hidden_rows() != current.hidden_rows(),
-            UnrestoredContentKind::HiddenRows,
-        ),
-        (
             sheet.auto_filter() != current.auto_filter(),
             UnrestoredContentKind::AutoFilter,
         ),
@@ -1213,6 +1216,10 @@ pub(super) const fn has_inverse(change: &WorkbookChange) -> bool {
             | WorkbookChange::SetTabColor { .. }
             | WorkbookChange::MergeCells { .. }
             | WorkbookChange::UnmergeCells { .. }
+            | WorkbookChange::SetRowsHidden { .. }
+            | WorkbookChange::SetColumnsHidden { .. }
+            | WorkbookChange::SetRowOutline { .. }
+            | WorkbookChange::SetColumnOutline { .. }
     ) || is_validation_change(change)
 }
 

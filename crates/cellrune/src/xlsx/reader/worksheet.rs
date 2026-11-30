@@ -24,7 +24,7 @@ use crate::workbook::SheetBuilder;
 use crate::{
     CellAddress, Column, ColumnPhoneticVisibility, DateSystem, Diagnostic, DiagnosticCode,
     DiagnosticSeverity, DocumentPresentation, EXCEL_MAX_COLUMNS, EXCEL_MAX_ROWS, FrozenPane,
-    NumberFormat, Row, SheetId, SourceLocation,
+    NumberFormat, Outline, Row, SheetId, SourceLocation,
 };
 
 const WORKSHEET: &[u8] = b"worksheet";
@@ -317,6 +317,7 @@ pub(super) fn parse(
                             &budget,
                         )?;
                         process_column_style(&attributes, capture, resources.styles, sheet);
+                        process_column_outline(&attributes, capture, sheet_id, presentation);
                         process_column_width(
                             &attributes,
                             state.standard_column_width,
@@ -411,6 +412,13 @@ pub(super) fn parse(
                             presentation,
                         );
                         process_row_hidden(&attributes, state.implied_row, sheet);
+                        process_row_outline(
+                            &attributes,
+                            state.implied_row,
+                            capture,
+                            sheet_id,
+                            presentation,
+                        );
                     } else if local_name == CELL
                         && state.row_depth.is_some_and(|row| depth == row + 1)
                     {
@@ -596,6 +604,7 @@ fn process_start(
     {
         process_column_visibility(&attributes, capture, sheet_id, presentation, budget)?;
         process_column_style(&attributes, capture, styles, sheet);
+        process_column_outline(&attributes, capture, sheet_id, presentation);
         process_column_width(
             &attributes,
             state.standard_column_width,
@@ -735,6 +744,13 @@ fn process_start(
         }
         process_row_style(&attributes, state.implied_row, capture, styles, sheet);
         process_row_hidden(&attributes, state.implied_row, sheet);
+        process_row_outline(
+            &attributes,
+            state.implied_row,
+            capture,
+            sheet_id,
+            presentation,
+        );
         process_row_height(
             &attributes,
             state.implied_row,
@@ -1047,6 +1063,65 @@ fn process_column_width(
         && first <= last
     {
         presentation.source_column_width(sheet_id, first, last, width);
+    }
+}
+
+/// Reads the `outlineLevel` and `collapsed` of a row or column, as a level out of range or a value
+/// that does not parse reads as none, as Excel reads it.
+fn outline(attributes: &XmlAttributes) -> Outline {
+    let level = attributes
+        .unqualified("outlineLevel")
+        .and_then(|value| value.parse::<u8>().ok())
+        .unwrap_or(0);
+    let collapsed = matches!(attributes.unqualified("collapsed"), Some("1" | "true"));
+    Outline::new(level, collapsed).unwrap_or_default()
+}
+
+/// Records whether a column span is hidden and its outline state.
+///
+/// Hidden columns and outlines were not read before they were modeled, so a span whose `min` or
+/// `max` does not resolve records nothing instead of failing the read.
+fn process_column_outline(
+    attributes: &XmlAttributes,
+    capture: PresentationCapture,
+    sheet_id: SheetId,
+    presentation: &mut DocumentPresentation,
+) {
+    if capture == PresentationCapture::None {
+        return;
+    }
+    let hidden = matches!(attributes.unqualified("hidden"), Some("1" | "true"));
+    let outline = outline(attributes);
+    if !hidden && outline == Outline::default() {
+        return;
+    }
+    let column = |name| {
+        attributes
+            .unqualified(name)
+            .and_then(|value| value.parse::<u32>().ok())
+            .and_then(|column| Column::new(column).ok())
+    };
+    if let (Some(first), Some(last)) = (column("min"), column("max"))
+        && first <= last
+    {
+        presentation.source_column_outline(sheet_id, (first, last), hidden, outline);
+    }
+}
+
+/// Records the outline state of a row; a row without the optional `r` is `implied_row`, and one
+/// whose `r` does not resolve records nothing.
+fn process_row_outline(
+    attributes: &XmlAttributes,
+    implied_row: u32,
+    capture: PresentationCapture,
+    sheet_id: SheetId,
+    presentation: &mut DocumentPresentation,
+) {
+    if capture == PresentationCapture::None {
+        return;
+    }
+    if let Some(row) = declared_row(attributes, implied_row) {
+        presentation.source_row_outline(sheet_id, row, outline(attributes));
     }
 }
 

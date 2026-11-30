@@ -1,8 +1,8 @@
 use crate::{
     CalculationHints, CellAddress, CellFormatEdit, CellRange, CellValue, Color, Column,
     DataValidation, DateSystem, DefinedName, DefinedNameScope, FormulaText, FrozenPane,
-    NumberFormat, PhoneticRun, PhoneticWriteOptions, Row, SheetId, SheetName, SheetVisibility,
-    TableColumnId, TableColumnName, TableId, TableName, ValidationError,
+    NumberFormat, Outline, PhoneticRun, PhoneticWriteOptions, Row, SheetId, SheetName,
+    SheetVisibility, TableColumnId, TableColumnName, TableId, TableName, ValidationError,
 };
 
 /// What [`WorkbookChange::ClearRange`] takes out of the cells of its range.
@@ -439,6 +439,52 @@ pub enum WorkbookChange {
         sheet_id: SheetId,
         /// Frozen rows and columns.
         pane: FrozenPane,
+    },
+    /// Hides or shows rows. SUBTOTAL and AGGREGATE skip hidden rows, so this is a semantic
+    /// change.
+    SetRowsHidden {
+        /// Target sheet.
+        sheet_id: SheetId,
+        /// First row.
+        first: Row,
+        /// Last row.
+        last: Row,
+        /// Whether the rows are hidden.
+        hidden: bool,
+    },
+    /// Hides or shows columns, a presentation change.
+    SetColumnsHidden {
+        /// Target sheet.
+        sheet_id: SheetId,
+        /// First column.
+        first: Column,
+        /// Last column.
+        last: Column,
+        /// Whether the columns are hidden.
+        hidden: bool,
+    },
+    /// Sets the outline group level and collapsed flag of rows, a presentation change. Hiding
+    /// the rows of a collapsed group is a separate [`Self::SetRowsHidden`].
+    SetRowOutline {
+        /// Target sheet.
+        sheet_id: SheetId,
+        /// First row.
+        first: Row,
+        /// Last row.
+        last: Row,
+        /// The rows' outline state.
+        outline: Outline,
+    },
+    /// Sets the outline group level and collapsed flag of columns, a presentation change.
+    SetColumnOutline {
+        /// Target sheet.
+        sheet_id: SheetId,
+        /// First column.
+        first: Column,
+        /// Last column.
+        last: Column,
+        /// The columns' outline state.
+        outline: Outline,
     },
     /// Sets or clears the color of a worksheet's tab, a presentation change.
     SetTabColor {
@@ -984,6 +1030,61 @@ impl WorkbookChange {
             sheet_id,
             row,
             height,
+        }
+    }
+
+    /// Constructs a change hiding or showing rows `first..=last`.
+    pub const fn set_rows_hidden(sheet_id: SheetId, first: Row, last: Row, hidden: bool) -> Self {
+        Self::SetRowsHidden {
+            sheet_id,
+            first,
+            last,
+            hidden,
+        }
+    }
+
+    /// Constructs a change hiding or showing columns `first..=last`.
+    pub const fn set_columns_hidden(
+        sheet_id: SheetId,
+        first: Column,
+        last: Column,
+        hidden: bool,
+    ) -> Self {
+        Self::SetColumnsHidden {
+            sheet_id,
+            first,
+            last,
+            hidden,
+        }
+    }
+
+    /// Constructs a change of the outline state of rows `first..=last`.
+    pub const fn set_row_outline(
+        sheet_id: SheetId,
+        first: Row,
+        last: Row,
+        outline: Outline,
+    ) -> Self {
+        Self::SetRowOutline {
+            sheet_id,
+            first,
+            last,
+            outline,
+        }
+    }
+
+    /// Constructs a change of the outline state of columns `first..=last`.
+    pub const fn set_column_outline(
+        sheet_id: SheetId,
+        first: Column,
+        last: Column,
+        outline: Outline,
+    ) -> Self {
+        Self::SetColumnOutline {
+            sheet_id,
+            first,
+            last,
+            outline,
         }
     }
 

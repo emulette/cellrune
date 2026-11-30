@@ -18,6 +18,9 @@ pub struct EditReceipt {
     /// Whether a cell's number format changed with its value and formula kept, which only
     /// formulas reading number formats see.
     pub(super) number_formats_changed: bool,
+    /// Whether a row was hidden or shown with no cell changing, which only formulas skipping
+    /// hidden rows see.
+    pub(super) hidden_rows_changed: bool,
     /// The sheets whose cells a row, column, or range move shifted without changing a defined
     /// name or a table. The cells it vacated and filled are not in `calculation_changed_cells`,
     /// which the sheets' contents before and after tell.
@@ -68,6 +71,7 @@ impl EditReceipt {
             cell_formulas_changed_topology_only: self.cell_formulas_changed_topology_only,
             calculation_metadata_changed: self.calculation_metadata_changed,
             number_formats_changed: self.number_formats_changed,
+            hidden_rows_changed: self.hidden_rows_changed,
             moved_cell_sheets: clone_copy_slice(&self.moved_cell_sheets, cancelled)?,
             sheet_names_changed: self.sheet_names_changed.clone(),
             local_table_edits: self.local_table_edits,
@@ -165,6 +169,10 @@ impl EditReceipt {
 
     pub(crate) const fn number_formats_changed(&self) -> bool {
         self.number_formats_changed
+    }
+
+    pub(crate) const fn hidden_rows_changed(&self) -> bool {
+        self.hidden_rows_changed
     }
 
     /// Returns the changes that undo the batch and what they cannot restore, for a batch that

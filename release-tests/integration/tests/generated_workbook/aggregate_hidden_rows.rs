@@ -332,6 +332,28 @@ fn numbers_after(
 }
 
 #[test]
+fn hiding_rows_recalculates_the_totals_that_skip_them() {
+    let bytes = generated_hidden_rows_workbook(&[
+        "SUBTOTAL(109,A1:A3)",
+        "_xlfn.AGGREGATE(9,5,A1:A3)",
+        "SUBTOTAL(9,C11:C14)",
+        "SUBTOTAL(9,A1:A3)",
+    ]);
+    // Rows 3 through 13 join the hidden rows 2, 6, and 12; inside the filter over C10:C14 even
+    // SUBTOTAL 9 skips them.
+    let (session, full) = numbers_after(&bytes, 5, 4, |workbook| {
+        WorkbookChange::set_rows_hidden(
+            workbook.sheets()[0].id(),
+            cellrune::Row::new(3).expect("row"),
+            cellrune::Row::new(13).expect("row"),
+            true,
+        )
+    });
+    assert_eq!(session, full);
+    assert_eq!(session, [10.0, 10.0, 3.0, 60.0]);
+}
+
+#[test]
 fn converting_a_filtered_table_to_a_range_counts_its_hidden_rows_as_hidden_by_hand() {
     let bytes = generated_filtered_rows_workbook(&[
         "SUBTOTAL(9,A21:A24)",

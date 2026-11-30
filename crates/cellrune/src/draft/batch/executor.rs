@@ -103,6 +103,7 @@ impl WorkbookDraft {
                 cell_formulas_changed_topology_only: false,
                 calculation_metadata_changed: false,
                 number_formats_changed: false,
+                hidden_rows_changed: false,
                 moved_cell_sheets: Vec::new(),
                 sheet_names_changed: Vec::new(),
                 local_table_edits: false,
@@ -154,6 +155,7 @@ impl WorkbookDraft {
         let mut cell_formulas_changed = false;
         let mut calculation_metadata_changed = false;
         let mut number_formats_changed = false;
+        let mut hidden_rows_changed = false;
         let mut moved_cell_sheets = BTreeSet::new();
         let mut sheet_names_changed = Vec::new();
         let mut local_table_edits = false;
@@ -1216,6 +1218,49 @@ impl WorkbookDraft {
                     sheet_by_id_mut(&mut sheets, *sheet_id)?;
                     presentation.set_row_height(*sheet_id, *row, *height)?;
                 }
+                WorkbookChange::SetRowsHidden {
+                    sheet_id,
+                    first,
+                    last,
+                    hidden,
+                } => {
+                    if first > last {
+                        return Err(ValidationError::RangeStartAfterEnd.into());
+                    }
+                    let sheet = sheet_by_id_mut(&mut sheets, *sheet_id)?;
+                    if sheet.set_rows_hidden(*first, *last, *hidden) {
+                        touched_sheets.insert(*sheet_id);
+                        semantic_changed = true;
+                        hidden_rows_changed = true;
+                    }
+                }
+                WorkbookChange::SetColumnsHidden {
+                    sheet_id,
+                    first,
+                    last,
+                    hidden,
+                } => {
+                    sheet_by_id_mut(&mut sheets, *sheet_id)?;
+                    presentation.set_columns_hidden(*sheet_id, (*first, *last), *hidden)?;
+                }
+                WorkbookChange::SetRowOutline {
+                    sheet_id,
+                    first,
+                    last,
+                    outline,
+                } => {
+                    sheet_by_id_mut(&mut sheets, *sheet_id)?;
+                    presentation.set_row_outline(*sheet_id, (*first, *last), *outline)?;
+                }
+                WorkbookChange::SetColumnOutline {
+                    sheet_id,
+                    first,
+                    last,
+                    outline,
+                } => {
+                    sheet_by_id_mut(&mut sheets, *sheet_id)?;
+                    presentation.set_column_outline(*sheet_id, (*first, *last), *outline)?;
+                }
                 WorkbookChange::SetTabColor { sheet_id, color } => {
                     sheet_by_id_mut(&mut sheets, *sheet_id)?;
                     presentation.set_tab_color(*sheet_id, *color)?;
@@ -1412,6 +1457,7 @@ impl WorkbookDraft {
             cell_formulas_changed_topology_only: !topology_changed,
             calculation_metadata_changed,
             number_formats_changed,
+            hidden_rows_changed,
             moved_cell_sheets: moved_cell_sheets.into_iter().collect(),
             sheet_names_changed,
             local_table_edits,

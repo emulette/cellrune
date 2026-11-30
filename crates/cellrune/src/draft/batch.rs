@@ -7,6 +7,7 @@ mod grid_edit;
 mod inverse;
 mod merge_edit;
 mod name_rename;
+mod outline_edit;
 mod range_clear;
 mod receipt;
 mod sheet_copy;

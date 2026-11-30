@@ -184,10 +184,13 @@ impl PreparedWorkbookTransaction {
             || self.edit_receipt.calculation_metadata_changed();
         let reads_changed_formats = self.edit_receipt.number_formats_changed()
             && !base_compiled.number_format_formulas().is_empty();
+        let reads_hidden_rows = self.edit_receipt.hidden_rows_changed()
+            && !base_compiled.hidden_row_formulas().is_empty();
         let conservative_impact = topology_or_metadata_changed
             || (!base_compiled.incremental_safe()
                 && (!self.edit_receipt.calculation_changed_cells().is_empty()
-                    || reads_changed_formats));
+                    || reads_changed_formats
+                    || reads_hidden_rows));
         let (impact_coverage, direct, transitive, conservative) = if conservative_impact {
             let formulas = formula_cells_from_workbook(self.candidate_draft.workbook(), &|| {
                 self.cancellation.is_cancelled()
@@ -216,6 +219,16 @@ impl PreparedWorkbookTransaction {
                     &|| self.cancellation.is_cancelled(),
                 )
                 .map_err(|()| SessionError::new(SessionErrorCode::Cancelled, None))?;
+                transitive.extend(readers.transitive);
+                direct.extend(readers.direct);
+                transitive.retain(|cell| !direct.contains(cell));
+            }
+            if reads_hidden_rows {
+                let readers =
+                    hidden_row_formulas(self.candidate_draft.workbook(), &base_compiled, &|| {
+                        self.cancellation.is_cancelled()
+                    })
+                    .map_err(|()| SessionError::new(SessionErrorCode::Cancelled, None))?;
                 transitive.extend(readers.transitive);
                 direct.extend(readers.direct);
                 transitive.retain(|cell| !direct.contains(cell));

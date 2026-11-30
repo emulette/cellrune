@@ -2,6 +2,7 @@
 
 mod format;
 mod format_edit;
+mod outline;
 mod phonetic;
 mod sheet_format;
 mod state;
@@ -11,6 +12,7 @@ pub use format::{
     Font, FontUnderline, HorizontalAlignment, PatternFill, VerticalAlignment,
 };
 pub use format_edit::{AlignmentEdit, BorderEdit, CellFormatEdit, FontEdit};
+pub use outline::{ColumnOutline, Outline};
 pub use sheet_format::ColumnWidth;
 
 pub use phonetic::{

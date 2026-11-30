@@ -111,6 +111,7 @@ impl CompiledWorkbook {
                 now: list(&self.volatile_formulas.now),
                 random: list(&self.volatile_formulas.random),
                 number_formats: list(&self.volatile_formulas.number_formats),
+                hidden_rows: list(&self.volatile_formulas.hidden_rows),
             }),
         }))
     }
