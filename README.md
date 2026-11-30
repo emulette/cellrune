@@ -408,7 +408,8 @@ reaches every surface:
 | Sheet import from another open workbook (`import_sheet`, Node.js `importSheet`, MCP `workbook_import_sheet`) | yes | yes | yes | yes |
 | Row and column insertion, deletion, and moves, range moves and copies, and the inverse changes in the receipt of these and of sheet, defined-name, table, and autoFilter edits | yes | yes | yes | yes |
 | Locale profile and number-format display text | yes | yes | yes | yes |
-| Data validation rules (read and edit), hyperlinks, and comments (read-only) | yes | yes | yes | yes |
+| Data validation rules, hyperlinks, and notes (read and edit; threaded comments read-only) | yes | yes | yes | yes |
+| Range clears, merges, hidden rows and columns, row and column outlines, and tab colors (read and edit) | yes | yes | yes | yes |
 | Cell formats, column widths, and row heights (read and edit) | yes | yes | yes | yes |
 | CSV import and export of one sheet | yes | yes | yes | yes |
 | Adjustable read and calculation limits | yes | yes | yes | defaults only |
@@ -558,7 +559,16 @@ inverse uses. They keep the semantic revision. A new rule must have the formulas
 formulas that parse, and titles, messages, and list literals within Excel's lengths, and a set or
 clear reaching a rule the reader could not model fails with
 `validation.data_validation_overlaps_unmodeled_rule`. `hyperlinks` and `comments` page the same
-way through a sheet's hyperlinks and cell comments. `from_csv`/`fromCsv` open RFC 4180 UTF-8 CSV as a one-sheet
+way through a sheet's hyperlinks and cell comments. `apply_changes_v2`/`applyChangesV2` also take
+the sheet authoring changes `clear_range`/`clearRange` (contents, formats, or all),
+`merge_cells`/`mergeCells` and `unmerge_cells`/`unmergeCells`,
+`set_rows_hidden`/`setRowsHidden` and `set_columns_hidden`/`setColumnsHidden`,
+`set_row_outline`/`setRowOutline` and `set_column_outline`/`setColumnOutline`,
+`set_hyperlink`/`setHyperlink` and `clear_hyperlinks`/`clearHyperlinks`,
+`set_comment`/`setComment` and `clear_comment`/`clearComment` for notes, and
+`set_tab_color`/`setTabColor`; clearing, merging, and hiding rows change what formulas read and the
+others keep the semantic revision. The summary reports each sheet's tab color, hidden columns, and
+row and column outlines. `from_csv`/`fromCsv` open RFC 4180 UTF-8 CSV as a one-sheet
 workbook and `to_csv`/`toCsv` export one sheet, formulas as their values in the current calculated
 revision; a sheet without formulas needs no calculation. Reading never
 creates a formula: unquoted decimal numbers, `TRUE`/`FALSE` in any case, and Excel error spellings

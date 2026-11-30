@@ -80,6 +80,38 @@ inventories, and measurements belong in the linked documentation rather than in 
 - `CancellationToken::with_deadline` cancels the operation it is passed to once the deadline
   passes, and `CancellationToken::with_timeout` sets that deadline a duration from now. Python's calculate, recalculate, preview, targeted, and evaluate calls take `timeout` in
   seconds, Node.js's take `timeoutMs`, and the matching MCP tools take `timeout_ms`.
+- `WorkbookChange::ClearRange` clears the contents, the formats, or both (`ClearedContent`) of a
+  range as Excel's Clear commands do: contents as `ClearCell` clears each cell, formats by giving
+  each cell with a format of its own the default style.
+- `WorkbookChange::MergeCells` merges a range and keeps only its top-left value, refusing one over
+  another merged range, a table, an array formula, or a spill range with the new code
+  `validation.merged_range_overlap`; `UnmergeCells` unmerges every merge a range touches.
+- Hidden columns and the outline level and collapsed flag of rows and columns are read:
+  `DocumentPresentation::column_outlines`, `is_column_hidden`, `column_outline`, `row_outline`,
+  and `row_outlines` return `ColumnOutline` spans and `Outline` states.
+  `WorkbookChange::SetRowsHidden` hides or shows rows and recalculates the `SUBTOTAL` and
+  `AGGREGATE` formulas a session holds; `SetColumnsHidden`, `SetRowOutline`, and
+  `SetColumnOutline` are presentation changes.
+- `Hyperlink::external` and `Hyperlink::internal` build a link with an optional location,
+  display text, and tooltip; `WorkbookChange::SetHyperlink` sets one over its range, replacing the
+  links it overlaps, and `ClearHyperlinks` removes them. Text XML cannot carry is refused with the
+  new code `validation.hyperlink_text_invalid`.
+- `Comment::note` builds a note with an optional author; `WorkbookChange::SetComment` and
+  `ClearComment` set and remove notes, writing the comments part, VML drawing, `legacyDrawing`,
+  and relationships Excel needs. A cell holding a threaded comment is refused with the new code
+  `validation.comment_threaded`, and note text XML cannot carry with
+  `validation.comment_text_invalid`.
+- `DocumentPresentation::tab_color` reads a sheet's tab color and `WorkbookChange::SetTabColor`
+  sets or removes it.
+- Each of these changes has an inverse. An inverse also merges again, hides again, and sets again
+  the merged ranges, hidden rows, hyperlinks, and notes a row or column edit removed, so
+  `unrestored` no longer lists `merged_ranges`, `hidden_rows`, or `hyperlinks`, and lists
+  `comments` only for threaded comments; serialized inverses hold the new change kinds.
+- Edit schema v2 takes `clear_range`, `merge_cells`, `unmerge_cells`, `set_rows_hidden`,
+  `set_columns_hidden`, `set_row_outline`, `set_column_outline`, `set_hyperlink`,
+  `clear_hyperlinks`, `set_comment`, `clear_comment`, and `set_tab_color` on interop, Python,
+  Node.js (in camel case), and MCP, and the sheet summary reports `tab_color`, `hidden_columns`,
+  `row_outlines`, and `column_outlines`.
 
 ### Fixed
 
@@ -157,12 +189,17 @@ inventories, and measurements belong in the linked documentation rather than in 
 - `ODDFPRICE` and `ODDFYIELD` with a long first period in basis 2 or 3 count each whole
   quasi-coupon period of it as one, as the documented formula does and Excel prices them.
 - `FLOOR` with a blank significance gives `#DIV/0!`, as for a significance of 0, where it gave 0.
+- A full write of a document-backed draft after an edit and its undo failed with
+  `xlsx.write.stale_semantic_revision`.
 - Formulas read defined names and sheet names written without quotes that hold `?`, `\`, or a
   non-ASCII symbol after their first character, such as `x?` and `a€b`, as Excel does; such
   formulas failed to parse, and renaming a name a formula used to one of them failed.
 
 ### Changed
 
+- A comment whose author is empty reads without an author, as Excel writes a note without one.
+- `DocumentPresentation::column_widths` returns adjacent columns of one width as one span,
+  however the worksheet splits its `<col>` elements.
 - `XMATCH`, `LOOKUP`, and `XLOOKUP` searches for the nearest value or with a pattern without
   wildcards use the lookup index exact searches use, and `XMATCH` and `LOOKUP` no longer copy an
   indexed reference into an array; results, work charges, and limit failures are unchanged.

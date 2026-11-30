@@ -229,8 +229,21 @@ returns), `clear_data_validations` (`sheet`, `ranges`),
 `remove_data_validation` (`sheet`, `index`), and `set_data_validations`
 (`sheet`, `rules`), which keep the semantic revision; an unknown token fails
 with `interop.change.invalid`, and a receipt's inverse sets the rules back
-with `set_data_validations`. Each summary sheet carries `frozen_pane` (`rows`, `columns`) only when
-it has one. Python `phonetics(sheet, offset=, limit=)` and Node.js
+with `set_data_validations`. The v2 batch also carries the sheet authoring
+edits `clear_range` (`sheet`, `range`, `content` of `contents`, `formats`, or
+`all`), `merge_cells` and `unmerge_cells` (`sheet`, `range`),
+`set_rows_hidden` and `set_columns_hidden` (`sheet`, `first`, `last`,
+`hidden`), `set_row_outline` and `set_column_outline` (`sheet`, `first`,
+`last`, `level` 0 through 7, optional `collapsed`), `set_hyperlink` (`sheet`,
+`range`, and `target` for an external link or `location` for a place in the
+workbook, optional `display` and `tooltip`), `clear_hyperlinks` (`sheet`,
+`range`), `set_comment` (`sheet`, `address`, `text`, optional `author`),
+`clear_comment` (`sheet`, `address`), and `set_tab_color` (`sheet`, `color`
+or null); `clear_range`, `merge_cells`, and `set_rows_hidden` advance the
+semantic revision and the others keep it. Each summary sheet carries
+`frozen_pane` (`rows`, `columns`), `tab_color`, `hidden_columns` (A1 column
+ranges such as `D:F`), and `row_outlines` and `column_outlines` (spans of
+`first`, `last`, `level`, `collapsed`) only when it has them. Python `phonetics(sheet, offset=, limit=)` and Node.js
 `phonetics(sheet, { offset, limit })` (`WorkbookSession::phonetics`, MCP
 `workbook_phonetics`) page through the cells carrying phonetic runs in
 row-major order; each entry has `address`, `runs`, `properties` (`font_id`,
@@ -570,7 +583,37 @@ than guessing a name from a different XLSX crate (`calamine`,
   read, leaving an `xlsx.annotations.skipped` presentation diagnostic. A sheet rename rewrites internal hyperlink locations, as
   it does rule formulas, without charging the rewrite budget and keeping a
   location that does not parse; an external hyperlink's location points into
-  its target and is kept.
+  its target and is kept. `Hyperlink::external(range, target)` and
+  `Hyperlink::internal(range, location)` build a link, with
+  `.with_location`, `.with_display`, and `.with_tooltip`; text that is empty
+  or holds a character XML 1.0 cannot carry fails with
+  `HyperlinkTextInvalid`. `WorkbookChange::set_hyperlink(sheet, hyperlink)`
+  replaces the links its range overlaps, and `clear_hyperlinks(sheet, range)`
+  removes them. `Comment::note(address, text)` and `.with_author(..)` build a
+  note; `WorkbookChange::set_comment(sheet, note)` and `clear_comment(sheet,
+  address)` set and remove notes and fail with `CommentThreaded` on a cell
+  holding a threaded comment, which no change writes. A minimal write keeps
+  every untouched `<hyperlink>`, comment, and VML shape as it is and adds the
+  relationships, comments part, VML drawing, `legacyDrawing`, and `vml`
+  default content type a sheet without them needs. An empty comment author
+  reads as none.
+- Sheet authoring edits, each with an inverse: `WorkbookChange::clear_range(
+  sheet, range, ClearedContent::{Contents, Formats, All})` (Excel's Clear
+  commands; contents as `clear_cell` clears each cell, formats by giving each
+  cell with its own format the default style), `merge_cells(sheet, range)`
+  (keeps the top-left value; `MergedRangeOverlap` over another merge, a
+  table, an array formula, or a spill range; a single cell merges nothing),
+  `unmerge_cells(sheet, range)` (every merge the range touches),
+  `set_rows_hidden(sheet, first, last, hidden)` (semantic: a session
+  recalculates `SUBTOTAL` and `AGGREGATE`), `set_columns_hidden`,
+  `set_row_outline(sheet, first, last, Outline)` and `set_column_outline`
+  (`Outline::new(level 0..=7, collapsed)`), and `set_tab_color(sheet,
+  Option<Color>)`. `DocumentPresentation::tab_color`, `column_outlines` (spans
+  of `ColumnOutline`: `.first()`, `.last()`, `.hidden()`, `.outline()`),
+  `is_column_hidden`, `column_outline`, `row_outline`, and `row_outlines` read
+  them; hidden rows stay on `Sheet::hidden_rows`. An inverse also restores
+  merged ranges, hidden rows, hyperlinks, and notes a row or column edit
+  removed.
 - `Table`: `.id() -> TableId` (OOXML-valid non-zero, workbook-global stable ID),
   `.name() -> &TableName` (worksheet-local programmatic name),
   `.display_name() -> &TableName` (workbook-global formula/UI name),

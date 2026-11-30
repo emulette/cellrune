@@ -149,7 +149,11 @@ sheet's data validation rules, and `hyperlinks` and `comments` through its hyper
 cell comments. `applyChangesV2` takes a rule in the shape `dataValidations` returns:
 `setDataValidation` applies it to its ranges, taking those cells out of every other rule,
 `clearDataValidations` takes ranges out of every rule, `removeDataValidation` removes the rule at an
-index, and `setDataValidations` replaces a sheet's rules; they keep the semantic revision. `readFormats(sheet, start, end, { offset, limit })` reads
+index, and `setDataValidations` replaces a sheet's rules; they keep the semantic revision.
+`applyChangesV2` also takes `clearRange`, `mergeCells`, `unmergeCells`, `setRowsHidden`,
+`setColumnsHidden`, `setRowOutline`, `setColumnOutline`, `setHyperlink`, `clearHyperlinks`,
+`setComment`, `clearComment`, and `setTabColor`, and `summary()` reports each sheet's `tabColor`,
+`hiddenColumns`, `rowOutlines`, and `columnOutlines`. `readFormats(sheet, start, end, { offset, limit })` reads
 cell fonts, fills, borders, and alignments with column widths and row heights, and
 `applyChangesV2` takes `setCellFormat`, `setColumnWidth`, and `setRowHeight` changes; a
 `setCellFormat` font, border, or alignment sets only the properties it gives, and its fill replaces
