@@ -146,8 +146,13 @@ pub(super) fn parse(
     }
 
     budget.finish(state.saw_root)?;
+    // Every child of CT_Stylesheet is optional. Without cell formats, a cell naming none or the
+    // first displays the default style, as it does without a styles part.
     if state.cell_format_ids.is_empty() {
-        return Err(budget.error(XlsxErrorCode::InvalidStyles));
+        return Ok(Styles {
+            font_count: state.font_count.max(1),
+            ..Styles::default()
+        });
     }
     let formats = state
         .cell_format_ids

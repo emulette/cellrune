@@ -1049,6 +1049,10 @@ fn styles_with_alternate_content(requires: &str) -> String {
 }
 
 fn archive_with_styles(styles: &str) -> Vec<u8> {
+    archive_with_styles_and_sheet(styles, SHEET_ONE)
+}
+
+fn archive_with_styles_and_sheet(styles: &str, sheet_one: &str) -> Vec<u8> {
     let mut output = Cursor::new(Vec::new());
     {
         let mut writer = ZipWriter::new(&mut output);
@@ -1060,7 +1064,7 @@ fn archive_with_styles(styles: &str) -> Vec<u8> {
             ("xl/_rels/workbook.xml.rels", WORKBOOK_RELATIONSHIPS),
             ("xl/styles.xml", styles),
             ("xl/sharedStrings.xml", SHARED_STRINGS),
-            ("xl/worksheets/sheet1.xml", SHEET_ONE),
+            ("xl/worksheets/sheet1.xml", sheet_one),
             ("xl/worksheets/sheet2.xml", SHEET_TWO),
         ] {
             writer.start_file(name, options).expect("start entry");
@@ -1072,16 +1076,53 @@ fn archive_with_styles(styles: &str) -> Vec<u8> {
 }
 
 #[test]
+fn a_style_sheet_without_cell_formats_gives_cells_the_default_style() {
+    // Every child of CT_Stylesheet is optional.
+    for styles in [
+        r#"<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"/>"#,
+        r#"<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="0"/></styleSheet>"#,
+    ] {
+        let sheet = SHEET_ONE
+            .replace(r#"<c r="E1" s="1">"#, r#"<c r="E1" s="0">"#)
+            .replace(r#"<c r="F1" s="2">"#, r#"<c r="F1">"#);
+        let archive = archive_with_styles_and_sheet(styles, &sheet);
+        let document = open_xlsx_document_bytes(&archive, OpenOptions::default()).expect(styles);
+        let first = document.workbook().sheet_by_name("First").expect("sheet");
+        for address in ["E1", "F1", "G1"] {
+            assert_eq!(
+                cell(first, address).number_format(),
+                &NumberFormat::default(),
+                "{address}"
+            );
+        }
+        let first = first.id();
+        let mut draft = WorkbookDraft::from_document(&document);
+        draft
+            .set_cell_value(
+                first,
+                address("G1"),
+                CellValue::number(7.0).expect("finite"),
+            )
+            .expect("value edit");
+        let edits = crate::write_xlsx_draft_edits_bytes(&draft, crate::WriteOptions::default())
+            .expect("minimal write");
+        assert_eq!(archive_text(edits.bytes(), "xl/styles.xml"), styles);
+        open_xlsx_document_bytes(edits.bytes(), OpenOptions::default()).expect("reopen");
+
+        let error = read_xlsx_bytes(&archive_with_styles(styles), ReadOptions::default())
+            .expect_err("a style index past the cell formats");
+        assert_eq!(error.code(), XlsxErrorCode::InvalidStyleIndex);
+    }
+}
+
+#[test]
 fn styles_read_the_branch_of_alternate_content_they_understand() {
     // ECMA-376 Part 3 and Excel 16.115.2: a choice requiring a namespace the consumer does not
     // understand is skipped for the fallback, and one requiring only understood namespaces wins.
     for (requires, format_id) in [("x99", 10), ("x99 m", 10), ("m", 164), ("mc", 164)] {
         let styles = styles_with_alternate_content(requires);
-        let snapshot = read_xlsx_bytes(
-            &archive_with_styles(&styles),
-            ReadOptions::default(),
-        )
-        .expect(requires);
+        let snapshot =
+            read_xlsx_bytes(&archive_with_styles(&styles), ReadOptions::default()).expect(requires);
         let first = snapshot.sheet_by_name("First").expect("sheet");
         assert_eq!(
             cell(first, "E1").number_format().id(),
