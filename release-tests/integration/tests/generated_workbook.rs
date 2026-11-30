@@ -27,6 +27,7 @@ mod generated_workbook {
     mod sheet_move_write;
     mod sheet_rename_write;
     mod style_record_write;
+    mod tab_color_write;
     mod table_conversion_write;
     mod table_creation_write;
     mod table_range_write;

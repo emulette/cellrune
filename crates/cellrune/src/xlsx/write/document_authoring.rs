@@ -21,6 +21,7 @@ use super::sheet_deletion::{
     plan_sheet_deletion, remove_pivot_cache_entries, tab_selection_changes,
 };
 use super::sheet_positions::with_explicit_positions;
+use super::sheet_properties_patch::patch_tab_color;
 use super::sheet_reference_patch::patch_grid_references;
 use super::sheet_reference_patch::rewrite_sheet_references;
 use super::sheet_reference_patch::{CopiedParts, CopyReferences};
@@ -110,6 +111,7 @@ pub(crate) fn write_document_draft(
         && changed_validation_sheets(draft, document).is_empty()
         && format_edits(draft).is_empty()
         && layout_sheets(draft, document.presentation()).is_empty()
+        && tab_color_sheets(draft, document.presentation()).is_empty()
     {
         return super::recalculation::write_recalculated_xlsx_bytes(document, calculation, options);
     }
@@ -239,6 +241,25 @@ fn layout_sheets(
         .collect()
 }
 
+/// The sheets of the source whose tab color differs from the tab color their part holds: a
+/// copied sheet's part starts as its origin's.
+fn tab_color_sheets(
+    draft: &WorkbookDraft,
+    source: &crate::DocumentPresentation,
+) -> BTreeSet<SheetId> {
+    draft
+        .workbook()
+        .sheets()
+        .iter()
+        .map(crate::Sheet::id)
+        .filter(|sheet_id| !draft.added_sheets().contains(sheet_id))
+        .filter(|sheet_id| {
+            draft.presentation().tab_color(*sheet_id)
+                != source.tab_color(source_sheet_id(draft, *sheet_id))
+        })
+        .collect()
+}
+
 /// Patches the edited semantics, the planned formula caches, and the package metadata of a
 /// document draft into its preserved package, leaving every other part byte-for-byte intact.
 pub(super) fn write_document_package(
@@ -252,6 +273,7 @@ pub(super) fn write_document_package(
     let format_edits = format_edits(draft);
     let source_presentation = moved_source_presentation(draft, document);
     let layout_changes = layout_sheets(draft, &source_presentation);
+    let tab_color_changes = tab_color_sheets(draft, &source_presentation);
     let source = document.preserved_package();
     let mut source_reader = source.reader()?;
     let deletion = plan_sheet_deletion(document, draft.workbook(), &mut source_reader)?;
@@ -385,6 +407,7 @@ pub(super) fn write_document_package(
         .chain(date_typed_literals.keys().copied())
         .chain(format_edits.keys().copied())
         .chain(layout_changes.keys().copied())
+        .chain(tab_color_changes.iter().copied())
         .chain(copy_parts.keys().copied())
         .chain(tab_selection.keys().copied())
         .chain(
@@ -749,6 +772,14 @@ pub(super) fn write_document_package(
                 &bytes,
                 &sheet_source.part,
                 draft.presentation().frozen_pane(sheet_id),
+                limits,
+            )?;
+        }
+        if tab_color_changes.contains(&sheet_id) {
+            bytes = patch_tab_color(
+                &bytes,
+                &sheet_source.part,
+                draft.presentation().tab_color(sheet_id),
                 limits,
             )?;
         }

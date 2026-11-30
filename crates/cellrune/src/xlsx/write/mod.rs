@@ -26,6 +26,7 @@ mod sheet_content;
 mod sheet_copy_parts;
 mod sheet_deletion;
 mod sheet_positions;
+mod sheet_properties_patch;
 mod sheet_reference_patch;
 mod style_records;
 mod styles_patch;

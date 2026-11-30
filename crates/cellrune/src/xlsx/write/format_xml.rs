@@ -234,6 +234,13 @@ fn push_edge(xml: &mut String, prefix: &str, name: &str, edge: BorderEdge) {
     }
 }
 
+/// Returns the `CT_Color` element `name` for `color`, prefixed with `prefix`.
+pub(super) fn color_xml(prefix: &str, name: &str, color: Color) -> String {
+    let mut xml = String::new();
+    push_color(&mut xml, prefix, name, color);
+    xml
+}
+
 fn push_color(xml: &mut String, prefix: &str, name: &str, color: Color) {
     let _ = write!(xml, "<{prefix}{name}");
     match color.kind() {

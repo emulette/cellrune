@@ -1197,6 +1197,10 @@ impl WorkbookDraft {
                     sheet_by_id_mut(&mut sheets, *sheet_id)?;
                     presentation.set_row_height(*sheet_id, *row, *height)?;
                 }
+                WorkbookChange::SetTabColor { sheet_id, color } => {
+                    sheet_by_id_mut(&mut sheets, *sheet_id)?;
+                    presentation.set_tab_color(*sheet_id, *color)?;
+                }
                 WorkbookChange::SetFrozenPane { sheet_id, pane } => {
                     sheet_by_id_mut(&mut sheets, *sheet_id)?;
                     let pane = (!pane.is_clear()).then_some(*pane);

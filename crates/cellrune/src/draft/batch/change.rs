@@ -1,8 +1,8 @@
 use crate::{
-    CalculationHints, CellAddress, CellFormatEdit, CellRange, CellValue, Column, DataValidation,
-    DateSystem, DefinedName, DefinedNameScope, FormulaText, FrozenPane, NumberFormat, PhoneticRun,
-    PhoneticWriteOptions, Row, SheetId, SheetName, SheetVisibility, TableColumnId, TableColumnName,
-    TableId, TableName, ValidationError,
+    CalculationHints, CellAddress, CellFormatEdit, CellRange, CellValue, Color, Column,
+    DataValidation, DateSystem, DefinedName, DefinedNameScope, FormulaText, FrozenPane,
+    NumberFormat, PhoneticRun, PhoneticWriteOptions, Row, SheetId, SheetName, SheetVisibility,
+    TableColumnId, TableColumnName, TableId, TableName, ValidationError,
 };
 
 /// What [`WorkbookChange::ClearRange`] takes out of the cells of its range.
@@ -422,6 +422,13 @@ pub enum WorkbookChange {
         sheet_id: SheetId,
         /// Frozen rows and columns.
         pane: FrozenPane,
+    },
+    /// Sets or clears the color of a worksheet's tab, a presentation change.
+    SetTabColor {
+        /// Target sheet.
+        sheet_id: SheetId,
+        /// The tab color, or `None` for no color.
+        color: Option<Color>,
     },
     /// Replaces the phonetic runs of an existing literal text cell, a presentation change made
     /// as [`crate::WorkbookDraft::set_phonetics`] makes it.
@@ -951,6 +958,11 @@ impl WorkbookChange {
             row,
             height,
         }
+    }
+
+    /// Constructs a tab color change; `None` removes the color.
+    pub const fn set_tab_color(sheet_id: SheetId, color: Option<Color>) -> Self {
+        Self::SetTabColor { sheet_id, color }
     }
 
     /// Constructs a frozen-pane change; a clear pane removes the sheet's frozen pane.

@@ -978,6 +978,13 @@ fn presentation_changes(
             changes.push(change);
         }
     }
+    let tab_color = before.presentation().tab_color(original_id);
+    if tab_color != restored.presentation().tab_color(target) {
+        let change = WorkbookChange::set_tab_color(target, tab_color);
+        if apply(restored, vec![change.clone()], cancelled)? {
+            changes.push(change);
+        }
+    }
     let cells = |draft: &WorkbookDraft, sheet_id: SheetId| {
         draft
             .presentation()
@@ -1173,6 +1180,7 @@ pub(super) const fn has_inverse(change: &WorkbookChange) -> bool {
             | WorkbookChange::SetTableRange { .. }
             | WorkbookChange::SetSheetAutoFilter { .. }
             | WorkbookChange::ClearRange { .. }
+            | WorkbookChange::SetTabColor { .. }
     ) || is_validation_change(change)
 }
 

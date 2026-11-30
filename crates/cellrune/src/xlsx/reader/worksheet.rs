@@ -30,6 +30,8 @@ use crate::{
 const WORKSHEET: &[u8] = b"worksheet";
 const COLUMNS: &[u8] = b"cols";
 const COLUMN: &[u8] = b"col";
+const SHEET_PROPERTIES: &[u8] = b"sheetPr";
+const TAB_COLOR: &[u8] = b"tabColor";
 const SHEET_VIEWS: &[u8] = b"sheetViews";
 const SHEET_VIEW: &[u8] = b"sheetView";
 const PANE: &[u8] = b"pane";
@@ -57,6 +59,7 @@ const FILTER_CONDITIONS: [&[u8]; 6] = [
 struct WorksheetParseState {
     saw_root: bool,
     saw_sheet_data: bool,
+    sheet_properties_depth: Option<u64>,
     sheet_views_depth: Option<u64>,
     sheet_view_depth: Option<u64>,
     default_view_active: bool,
@@ -283,6 +286,12 @@ pub(super) fn parse(
                             &budget,
                             &mut state,
                         )?;
+                    } else if state
+                        .sheet_properties_depth
+                        .is_some_and(|parent| depth == parent + 1)
+                        && local_name == TAB_COLOR
+                    {
+                        process_tab_color(&attributes, capture, sheet_id, presentation);
                     } else if depth == 2 && local_name == PHONETIC_PROPERTIES {
                         process_worksheet_phonetic_properties(
                             &attributes,
@@ -504,6 +513,10 @@ pub(super) fn parse(
                     state.default_view_active = false;
                 } else if state.sheet_views_depth == Some(depth) && local_name == SHEET_VIEWS {
                     state.sheet_views_depth = None;
+                } else if state.sheet_properties_depth == Some(depth)
+                    && local_name == SHEET_PROPERTIES
+                {
+                    state.sheet_properties_depth = None;
                 } else if state.columns_depth == Some(depth) && local_name == COLUMNS {
                     state.columns_depth = None;
                 }
@@ -602,6 +615,14 @@ fn process_start(
             budget,
             state,
         )?;
+    } else if depth == 2 && local_name == SHEET_PROPERTIES {
+        state.sheet_properties_depth = Some(depth);
+    } else if state
+        .sheet_properties_depth
+        .is_some_and(|parent| depth == parent + 1)
+        && local_name == TAB_COLOR
+    {
+        process_tab_color(&attributes, capture, sheet_id, presentation);
     } else if depth == 2 && local_name == SHEET_VIEWS {
         if state.sheet_views_depth.replace(depth).is_some() {
             return Err(budget.error(XlsxErrorCode::InvalidFrozenPane));
@@ -1269,4 +1290,18 @@ fn increment_cell_counts(
             .with_observed(*total_cells));
     }
     Ok(())
+}
+
+/// Reads a worksheet's tab color into a document's presentation state.
+fn process_tab_color(
+    attributes: &XmlAttributes,
+    capture: PresentationCapture,
+    sheet_id: SheetId,
+    presentation: &mut DocumentPresentation,
+) {
+    if capture == PresentationCapture::Document
+        && let Some(color) = super::style_formats::color(attributes)
+    {
+        presentation.source_tab_color(sheet_id, color);
+    }
 }

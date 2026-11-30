@@ -9,7 +9,7 @@ use crate::{
 
 use super::phonetic::{ResolvedPhoneticRun, resolve_runs};
 use super::sheet_format::SheetFormats;
-use super::{CellFormat, PhoneticAnnotation, PhoneticProperties, PhoneticRun};
+use super::{CellFormat, Color, PhoneticAnnotation, PhoneticProperties, PhoneticRun};
 
 /// A validated frozen-pane position expressed as fixed row and column counts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -117,6 +117,7 @@ pub(crate) struct SheetPresentation {
     pub(crate) cell_phonetics: BTreeMap<CellAddress, CellPresentation>,
     pub(crate) frozen_pane: Option<FrozenPane>,
     pub(crate) right_to_left: bool,
+    pub(crate) tab_color: Option<Color>,
 }
 
 /// Returns how many of the first lines stay frozen after an edit along their axis: lines
@@ -245,6 +246,7 @@ impl DocumentPresentation {
                     cell_phonetics,
                     frozen_pane: sheet.frozen_pane,
                     right_to_left: sheet.right_to_left,
+                    tab_color: sheet.tab_color,
                 },
             );
         }
@@ -288,6 +290,11 @@ impl DocumentPresentation {
         self.sheets
             .get(&sheet_id)
             .and_then(|sheet| sheet.frozen_pane)
+    }
+
+    /// Returns the color of a sheet's tab, when it has one.
+    pub fn tab_color(&self, sheet_id: SheetId) -> Option<Color> {
+        self.sheets.get(&sheet_id).and_then(|sheet| sheet.tab_color)
     }
 
     /// Returns worksheet-level phonetic display properties.
@@ -440,6 +447,10 @@ impl DocumentPresentation {
         self.sheet_mut(sheet_id).frozen_pane = Some(pane);
     }
 
+    pub(crate) fn source_tab_color(&mut self, sheet_id: SheetId, color: Color) {
+        self.sheet_mut(sheet_id).tab_color = Some(color);
+    }
+
     pub(crate) fn source_right_to_left(&mut self, sheet_id: SheetId, right_to_left: bool) {
         if right_to_left {
             self.sheet_mut(sheet_id).right_to_left = true;
@@ -513,6 +524,21 @@ impl DocumentPresentation {
             .ok_or(ValidationError::PresentationRevisionExhausted)?;
         self.sheet_mut(sheet_id).frozen_pane = pane;
         self.revision = next_revision;
+        self.retain_nonempty_sheets();
+        Ok(true)
+    }
+
+    /// Sets or clears a sheet's tab color and reports whether it changed.
+    pub(crate) fn set_tab_color(
+        &mut self,
+        sheet_id: SheetId,
+        color: Option<Color>,
+    ) -> Result<bool, ValidationError> {
+        if self.tab_color(sheet_id) == color {
+            return Ok(false);
+        }
+        self.advance_revision()?;
+        self.sheet_mut(sheet_id).tab_color = color;
         self.retain_nonempty_sheets();
         Ok(true)
     }
@@ -702,6 +728,7 @@ impl DocumentPresentation {
                 || !sheet.cell_phonetics.is_empty()
                 || sheet.frozen_pane.is_some()
                 || sheet.right_to_left
+                || sheet.tab_color.is_some()
         });
     }
 

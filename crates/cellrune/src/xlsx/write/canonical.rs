@@ -485,6 +485,11 @@ pub(super) fn generated_worksheet_xml(
         );
     }
     xml.push('>');
+    if let Some(color) = presentation.tab_color(sheet.id()) {
+        xml.push_str("<sheetPr>");
+        xml.push_str(&super::format_xml::color_xml("", "tabColor", color));
+        xml.push_str("</sheetPr>");
+    }
     if !cells.is_empty() {
         let row_start = cells
             .keys()
