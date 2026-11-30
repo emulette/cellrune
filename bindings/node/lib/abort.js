@@ -1,7 +1,7 @@
 "use strict";
 
 const native = require("../native.js");
-const { inputError, withErrors, withSyncErrors } = require("./errors.js");
+const { INPUT_DETAIL, inputError, withErrors, withSyncErrors } = require("./errors.js");
 
 function requireOptionalAbortSignal(signal) {
   if (signal !== undefined && !(signal instanceof AbortSignal)) {
@@ -38,7 +38,7 @@ async function runAbortable(signal, start, timeoutMs) {
 
 function requireOptionalTimeout(timeoutMs) {
   if (timeoutMs !== undefined && (typeof timeoutMs !== "number" || !Number.isFinite(timeoutMs) || timeoutMs < 0)) {
-    throw inputError("timeoutMs must be a non-negative finite number");
+    throw inputError(INPUT_DETAIL.TIMEOUT_INVALID);
   }
 }
 

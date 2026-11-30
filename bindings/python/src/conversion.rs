@@ -747,9 +747,9 @@ pub(crate) fn write_report<'py>(
     for diagnostic in &value.diagnostics {
         diagnostics.append(json_dict(py, diagnostic)?)?;
     }
+    result.set_item("output_sha256", &value.output_sha256)?;
     result.set_item("diagnostics", diagnostics)?;
     result.set_item("diagnostics_truncated", value.diagnostics_truncated)?;
-    result.set_item("output_sha256", &value.output_sha256)?;
     Ok(result)
 }
 

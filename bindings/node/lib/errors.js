@@ -24,6 +24,7 @@ const INPUT_DETAIL = Object.freeze({
   PREVIEW_SECTION_INVALID: "section is not a transaction detail section",
   PREVIEW_CURSOR_INVALID: "cursor must be a preview cursor object",
   DISPLAY_VALUE_INVALID: "value must be a cell value object",
+  TIMEOUT_INVALID: "timeoutMs must be a non-negative finite number",
 });
 
 class CellRuneError extends Error {

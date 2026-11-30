@@ -1923,14 +1923,14 @@ pub struct WriteReportDto {
     pub removed_parts: Vec<String>,
     /// Write diagnostic count.
     pub diagnostic_count: u64,
+    /// Lowercase hexadecimal SHA-256 identity of the exact verified output bytes.
+    pub output_sha256: String,
     /// The first write diagnostics, at most 100, in the order the write reported them.
     #[serde(default)]
     pub diagnostics: Vec<DiagnosticDto>,
     /// Whether `diagnostics` leaves out some of the `diagnostic_count` diagnostics.
     #[serde(default)]
     pub diagnostics_truncated: bool,
-    /// Lowercase hexadecimal SHA-256 identity of the exact verified output bytes.
-    pub output_sha256: String,
 }
 
 #[cfg(test)]

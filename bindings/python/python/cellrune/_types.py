@@ -1420,9 +1420,9 @@ class WriteReport(TypedDict):
     changed_parts: list[str]
     removed_parts: list[str]
     diagnostic_count: int
+    output_sha256: str
     diagnostics: list[Diagnostic]
     diagnostics_truncated: bool
-    output_sha256: str
 
 
 class CalculationLimits(TypedDict):
