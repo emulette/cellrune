@@ -38,7 +38,7 @@ pub struct DiagnosticDto {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DiagnosticLocationDto {
-    /// Package part or other source unit, such as `/xl/workbook.xml`.
+    /// Package part or other source unit, such as `xl/workbook.xml`.
     pub source: String,
     /// Stable sheet ID, when the diagnostic names a sheet.
     pub sheet_id: Option<u32>,

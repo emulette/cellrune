@@ -757,7 +757,6 @@ export interface CalculationLimitOptions {
   readonly maxLambdaInvocations?: number;
 }
 
-/** Package and semantic read limits to change; each omitted limit keeps its default. */
 /** Package write limits to change when saving; each omitted limit keeps its core default. */
 export interface WriteLimitOptions {
   readonly maxOutputArchiveBytes?: number;
@@ -783,6 +782,7 @@ export interface WriteLimitOptions {
   readonly maxTotalPhoneticTextBytes?: number;
 }
 
+/** Package and semantic read limits to change; each omitted limit keeps its default. */
 export interface ReadLimitOptions {
   readonly maxArchiveBytes?: number;
   readonly maxEntries?: number;
