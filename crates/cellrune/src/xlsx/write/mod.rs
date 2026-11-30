@@ -12,6 +12,7 @@ mod grid_worksheet;
 mod grid_xml;
 mod layout_patch;
 mod materialization;
+mod merge_cells_patch;
 mod options;
 mod package;
 mod package_additions;

@@ -85,6 +85,23 @@ pub enum WorkbookChange {
         /// What the clear takes out.
         content: ClearedContent,
     },
+    /// Merges the cells of a range, as Excel's Merge Cells does: every cell but the top-left one
+    /// is cleared as [`Self::ClearCell`] clears it. Fails where the range overlaps a merged range,
+    /// a table, a legacy array or data-table formula, or a dynamic array's spill range. Merging a
+    /// single cell changes nothing.
+    MergeCells {
+        /// Target sheet.
+        sheet_id: SheetId,
+        /// Merged cells.
+        range: CellRange,
+    },
+    /// Unmerges every merged range that overlaps a range, leaving the cells as they are.
+    UnmergeCells {
+        /// Target sheet.
+        sheet_id: SheetId,
+        /// Cells whose merged ranges are unmerged.
+        range: CellRange,
+    },
     /// Replaces the number format of an existing sparse cell.
     SetCellNumberFormat {
         /// Target sheet.
@@ -513,6 +530,16 @@ impl WorkbookChange {
             range,
             content,
         }
+    }
+
+    /// Constructs a merge of the cells of `range`.
+    pub const fn merge_cells(sheet_id: SheetId, range: CellRange) -> Self {
+        Self::MergeCells { sheet_id, range }
+    }
+
+    /// Constructs an unmerge of every merged range overlapping `range`.
+    pub const fn unmerge_cells(sheet_id: SheetId, range: CellRange) -> Self {
+        Self::UnmergeCells { sheet_id, range }
     }
 
     /// Constructs a normal-formula change.

@@ -209,6 +209,7 @@ fn registry() -> Vec<Vec<&'static str>> {
             CopyDestinationShape,
             CopyUnsupportedFormula,
             SheetImportUnsupported,
+            MergedRangeOverlap,
         ),
         codes!(SessionErrorCode::as_str;
             RevisionMismatch,

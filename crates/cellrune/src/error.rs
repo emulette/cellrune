@@ -144,6 +144,7 @@ const MESSAGE_COPY_DESTINATION_SHAPE: &str =
 const MESSAGE_COPY_UNSUPPORTED_FORMULA: &str = "a formula with a spill reference, a legacy array formula, or a data-table formula cannot be copied";
 const MESSAGE_SHEET_IMPORT_UNSUPPORTED: &str =
     "a sheet cannot be imported with content the target workbook cannot hold";
+const MESSAGE_MERGED_RANGE_OVERLAP: &str = "a merged range cannot overlap another merged range, a table, an array formula, or a spill range";
 const MESSAGE_NUMBER_FORMAT_BUILTIN_ID: &str = "built-in number format ID must be less than 164";
 const MESSAGE_NUMBER_FORMAT_CUSTOM_ID: &str = "custom number format ID must be at least 164";
 const MESSAGE_NUMBER_FORMAT_CODE_EMPTY: &str = "custom number format code must not be empty";
@@ -372,6 +373,9 @@ pub enum ValidationErrorCode {
     CopyUnsupportedFormula,
     /// An imported sheet holds content the target workbook cannot hold as Excel would.
     SheetImportUnsupported,
+    /// A merged range would overlap another merged range, a table, an array formula, or a spill
+    /// range.
+    MergedRangeOverlap,
 }
 
 impl ValidationErrorCode {
@@ -495,6 +499,7 @@ impl ValidationErrorCode {
             Self::CopyDestinationShape => "validation.copy_destination_shape",
             Self::CopyUnsupportedFormula => "validation.copy_unsupported_formula",
             Self::SheetImportUnsupported => "validation.sheet_import_unsupported",
+            Self::MergedRangeOverlap => "validation.merged_range_overlap",
         }
     }
 }
@@ -1023,6 +1028,16 @@ pub enum ValidationError {
         /// The content, as `comments` or `a reference to sheet 'Other'`.
         content: String,
     },
+    /// A merged range would overlap another merged range, a table, an array formula, or a spill
+    /// range.
+    MergedRangeOverlap {
+        /// Sheet of the merge.
+        sheet_id: u32,
+        /// One-based top row of the range the merge would overlap.
+        row: u32,
+        /// One-based left column of the range the merge would overlap.
+        column: u32,
+    },
 }
 
 impl ValidationError {
@@ -1188,6 +1203,7 @@ impl ValidationError {
             Self::CopyDestinationShape => ValidationErrorCode::CopyDestinationShape,
             Self::CopyUnsupportedFormula { .. } => ValidationErrorCode::CopyUnsupportedFormula,
             Self::SheetImportUnsupported { .. } => ValidationErrorCode::SheetImportUnsupported,
+            Self::MergedRangeOverlap { .. } => ValidationErrorCode::MergedRangeOverlap,
         }
     }
 }
@@ -1604,6 +1620,14 @@ impl fmt::Display for ValidationError {
             Self::SheetImportUnsupported { content } => {
                 write!(formatter, "{MESSAGE_SHEET_IMPORT_UNSUPPORTED}: {content}")
             }
+            Self::MergedRangeOverlap {
+                sheet_id,
+                row,
+                column,
+            } => write!(
+                formatter,
+                "{MESSAGE_MERGED_RANGE_OVERLAP}: sheet {sheet_id}, row {row}, column {column}"
+            ),
         }
     }
 }
@@ -2029,6 +2053,10 @@ mod tests {
             (
                 ValidationErrorCode::SheetImportUnsupported,
                 "validation.sheet_import_unsupported",
+            ),
+            (
+                ValidationErrorCode::MergedRangeOverlap,
+                "validation.merged_range_overlap",
             ),
         ];
         let mut seen_codes = BTreeSet::new();

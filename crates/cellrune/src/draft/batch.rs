@@ -5,6 +5,7 @@ mod executor;
 mod formula_edit;
 mod grid_edit;
 mod inverse;
+mod merge_edit;
 mod name_rename;
 mod range_clear;
 mod receipt;

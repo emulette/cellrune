@@ -262,16 +262,12 @@ fn an_insertion_is_undone_by_deleting_the_inserted_rows() {
 
 #[test]
 fn a_deletion_is_undone_by_inserting_rows_and_restoring_what_they_held() {
-    let unrestored = round_trip(vec![
-        WorkbookChange::delete_rows(id(1), row(3), row(4)).expect("deletion"),
-    ]);
-    // The merged range lost both of its rows, which no change can merge again.
-    assert_eq!(
-        unrestored
-            .iter()
-            .map(UnrestoredContent::kind)
-            .collect::<Vec<_>>(),
-        [UnrestoredContentKind::MergedRanges]
+    // The merged range lost both of its rows and is merged again.
+    assert!(
+        round_trip(vec![
+            WorkbookChange::delete_rows(id(1), row(3), row(4)).expect("deletion"),
+        ])
+        .is_empty()
     );
     // Deleting the last data row leaves the table short after the rows come back, so the
     // inverse resizes it.
@@ -354,15 +350,7 @@ fn sheet_name_and_table_edits_are_undone_by_changes_too() {
 
 #[test]
 fn a_deleted_sheet_comes_back_with_its_cells_tables_names_and_formats() {
-    let unrestored = round_trip(vec![WorkbookChange::delete_sheet(id(1))]);
-    // A merged range is the one structure of the sheet no change can bring back.
-    assert_eq!(
-        unrestored
-            .iter()
-            .map(UnrestoredContent::kind)
-            .collect::<Vec<_>>(),
-        [UnrestoredContentKind::MergedRanges]
-    );
+    assert!(round_trip(vec![WorkbookChange::delete_sheet(id(1))]).is_empty());
     assert!(round_trip(vec![WorkbookChange::delete_sheet(id(2))]).is_empty());
 }
 

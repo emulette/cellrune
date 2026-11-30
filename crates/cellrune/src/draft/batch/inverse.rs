@@ -83,7 +83,8 @@ impl UnrestoredContent {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[non_exhaustive]
 pub enum UnrestoredContentKind {
-    /// Merged ranges of the sheet.
+    /// Merged ranges of the sheet the workbook no longer accepts, such as one a table created
+    /// since overlaps.
     MergedRanges,
     /// Data validations of the sheet.
     DataValidations,
@@ -391,6 +392,19 @@ pub(super) fn edit_inverse(
         return Ok(None);
     }
     changes.extend(renames);
+
+    // Merges come back before the cells, whose values a merge clears; a merge the workbook now
+    // refuses stays unrestored.
+    for sheet in before.workbook().sheets() {
+        let target = recreated.sheet(sheet.id());
+        let Some(current) = restored.workbook().sheet_by_id(target) else {
+            continue;
+        };
+        let merges = merge_changes(sheet, current, target);
+        if apply(&mut restored, merges.clone(), cancelled)? {
+            changes.extend(merges);
+        }
+    }
 
     let mut cells = Vec::new();
     for sheet in before.workbook().sheets() {
@@ -799,6 +813,22 @@ fn cell_changes(
     }
 }
 
+/// Returns the unmerges of the merged ranges `current` holds and `sheet` did not, then the merges
+/// of those `sheet` held and `current` does not.
+fn merge_changes(sheet: &Sheet, current: &Sheet, sheet_id: SheetId) -> Vec<WorkbookChange> {
+    let unmerges = current
+        .merged_ranges()
+        .iter()
+        .filter(|range| !sheet.merged_ranges().contains(range))
+        .map(|range| WorkbookChange::unmerge_cells(sheet_id, *range));
+    let merges = sheet
+        .merged_ranges()
+        .iter()
+        .filter(|range| !current.merged_ranges().contains(range))
+        .map(|range| WorkbookChange::merge_cells(sheet_id, *range));
+    unmerges.chain(merges).collect()
+}
+
 fn same_cell(original: Option<&crate::Cell>, now: Option<&crate::Cell>) -> bool {
     match (original, now) {
         (None, None) => true,
@@ -1181,6 +1211,8 @@ pub(super) const fn has_inverse(change: &WorkbookChange) -> bool {
             | WorkbookChange::SetSheetAutoFilter { .. }
             | WorkbookChange::ClearRange { .. }
             | WorkbookChange::SetTabColor { .. }
+            | WorkbookChange::MergeCells { .. }
+            | WorkbookChange::UnmergeCells { .. }
     ) || is_validation_change(change)
 }
 

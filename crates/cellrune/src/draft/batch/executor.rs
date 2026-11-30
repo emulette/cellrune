@@ -16,6 +16,7 @@ use super::inverse::{
     InverseSeed, TableShape, UndoStep, edit_inverse, has_inverse, is_validation_change,
     moves_preserved_content, validation_inverse,
 };
+use super::merge_edit::{merge_cells, unmerge_cells};
 use super::name_rename::rename_defined_name;
 use super::range_clear::clear_range;
 use super::sheet_copy::{SheetCopy, copy_sheet};
@@ -425,6 +426,24 @@ impl WorkbookDraft {
                     }
                     for edit in clear.changes.into_iter().rev() {
                         queue.push_front(std::borrow::Cow::Owned(edit));
+                    }
+                }
+                WorkbookChange::MergeCells { sheet_id, range } => {
+                    let sheet = sheet_by_id_mut(&mut sheets, *sheet_id)?;
+                    let before = sheet.merged_ranges().len();
+                    let clears = merge_cells(sheet, *range)?;
+                    if sheet.merged_ranges().len() != before {
+                        touched_sheets.insert(*sheet_id);
+                        semantic_changed = true;
+                    }
+                    for clear in clears.into_iter().rev() {
+                        queue.push_front(std::borrow::Cow::Owned(clear));
+                    }
+                }
+                WorkbookChange::UnmergeCells { sheet_id, range } => {
+                    if unmerge_cells(sheet_by_id_mut(&mut sheets, *sheet_id)?, *range) {
+                        touched_sheets.insert(*sheet_id);
+                        semantic_changed = true;
                     }
                 }
                 WorkbookChange::SetCellNumberFormat {

@@ -10,6 +10,18 @@ use crate::{
     SharedFormulaRole,
 };
 
+/// Returns `merged` as `edit` moves it: a merge the edit overwrites, or shrinks to one cell, goes.
+pub(crate) fn grid_mapped_merges(merged: &[CellRange], edit: GridEdit) -> Vec<CellRange> {
+    let mut mapped = merged
+        .iter()
+        .filter(|range| !edit.overwrites(**range))
+        .filter_map(|range| edit.map_range(*range, RangeRule::Reference))
+        .filter(|range| range.height() > 1 || range.width() > 1)
+        .collect::<Vec<_>>();
+    mapped.sort_by_key(|range| (range.start(), range.end()));
+    mapped
+}
+
 impl Sheet {
     /// Moves every cell through `edit`, dropping the cells it deletes or overwrites, and gives
     /// each formula listed in `rewritten` (by its address before the edit) its rewritten text.
@@ -72,15 +84,7 @@ impl Sheet {
         }
         self.cells = CellStore::from_sorted(cells);
 
-        let mut merged_ranges = self
-            .merged_ranges
-            .iter()
-            .filter(|range| !edit.overwrites(**range))
-            .filter_map(|range| edit.map_range(*range, RangeRule::Reference))
-            .filter(|range| range.height() > 1 || range.width() > 1)
-            .collect::<Vec<_>>();
-        merged_ranges.sort_by_key(|range| (range.start(), range.end()));
-        self.merged_ranges = Arc::new(merged_ranges);
+        self.merged_ranges = Arc::new(grid_mapped_merges(&self.merged_ranges, edit));
         self.auto_filter = self
             .auto_filter
             .as_ref()

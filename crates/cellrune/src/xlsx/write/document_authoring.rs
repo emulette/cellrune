@@ -6,6 +6,7 @@ use super::data_validation_xml::patch_data_validations;
 use super::grid_parts::{CopyReplay, replay_copy_parts, replay_copy_worksheet, replay_grid_edits};
 use super::layout_patch::{LayoutChanges, patch_sheet_layout};
 use super::materialization::{MaterializationAction, MaterializationPlan};
+use super::merge_cells_patch::rewrite_merge_cells;
 use super::package::{PackageReader, PackageWritePlan};
 use super::package_additions::{
     NewRelationship, RelationshipIdAllocator, append_content_type_overrides, append_relationships,
@@ -49,10 +50,11 @@ use crate::calculation::grid_rewrite::GridChange;
 use crate::draft::DraftCellMutation;
 use crate::grid::GridEdit;
 use crate::grid::GridHistory;
+use crate::workbook::grid_mapped_merges;
 use crate::xlsx::package::{PartPath, parse_content_types};
 use crate::{
-    CalculationCellId, CalculationSnapshot, CellAddress, CellFormat, MaterializedResultOrigin,
-    Sheet, SheetId, SourceId, WorkbookDraft, XlsxDocument,
+    CalculationCellId, CalculationSnapshot, CellAddress, CellFormat, CellRange,
+    MaterializedResultOrigin, Sheet, SheetId, SourceId, WorkbookDraft, XlsxDocument,
 };
 
 const CONTENT_TYPES_PART: &[u8] = b"[Content_Types].xml";
@@ -108,6 +110,7 @@ pub(crate) fn write_document_draft(
         && draft.presentation_sheet_mutations().is_empty()
         && draft.changed_table_ids().is_empty()
         && auto_filter_sheets.is_empty()
+        && changed_merge_sheets(draft, document).is_empty()
         && changed_validation_sheets(draft, document).is_empty()
         && format_edits(draft).is_empty()
         && layout_sheets(draft, document.presentation()).is_empty()
@@ -270,6 +273,7 @@ pub(super) fn write_document_package(
 ) -> Result<DocumentPackageOutput, XlsxWriteError> {
     let materialization = plan.materialization;
     let auto_filter_sheets = changed_auto_filter_sheets(draft, document);
+    let merge_sheets = changed_merge_sheets(draft, document);
     let format_edits = format_edits(draft);
     let source_presentation = moved_source_presentation(draft, document);
     let layout_changes = layout_sheets(draft, &source_presentation);
@@ -404,6 +408,7 @@ pub(super) fn write_document_package(
         .chain(materialization.cells().keys().map(|id| id.sheet_id()))
         .chain(draft.presentation_sheet_mutations().iter().copied())
         .chain(auto_filter_sheets.iter().copied())
+        .chain(merge_sheets.iter().copied())
         .chain(date_typed_literals.keys().copied())
         .chain(format_edits.keys().copied())
         .chain(layout_changes.keys().copied())
@@ -791,6 +796,18 @@ pub(super) fn write_document_package(
                 &sheet_source.part,
                 original.as_ref(),
                 draft_sheet.auto_filter(),
+                limits,
+            )?;
+        }
+        if merge_sheets.contains(&sheet_id) {
+            let original = origin_sheet
+                .map(|origin| replayed_merges(draft, origin, sheet_id))
+                .unwrap_or_default();
+            bytes = rewrite_merge_cells(
+                &bytes,
+                &sheet_source.part,
+                &original,
+                draft_sheet.merged_ranges(),
                 limits,
             )?;
         }
@@ -1536,6 +1553,39 @@ fn replayed_auto_filter(
         filter = filter.and_then(|filter| filter.grid_mapped(*edit));
     }
     filter
+}
+
+/// Existing sheets, copies included, whose merged ranges differ from those their part holds once
+/// the structural edits are replayed on it.
+fn changed_merge_sheets(draft: &WorkbookDraft, document: &XlsxDocument) -> BTreeSet<SheetId> {
+    draft
+        .workbook()
+        .sheets()
+        .iter()
+        .filter(|sheet| {
+            document
+                .workbook()
+                .sheet_by_id(source_sheet_id(draft, sheet.id()))
+                .is_some_and(|source| {
+                    replayed_merges(draft, source, sheet.id()) != sheet.merged_ranges()
+                })
+        })
+        .map(Sheet::id)
+        .collect()
+}
+
+/// Returns the merged ranges of `source` as the structural edits the draft recorded for
+/// `sheet_id` moved them, which are the merges the replayed part holds.
+fn replayed_merges(draft: &WorkbookDraft, source: &Sheet, sheet_id: SheetId) -> Vec<CellRange> {
+    draft
+        .grid_histories()
+        .get(&sheet_id)
+        .into_iter()
+        .flat_map(GridHistory::edits)
+        .fold(
+            source.merged_ranges().to_vec(),
+            |merged: Vec<CellRange>, edit| grid_mapped_merges(&merged, *edit),
+        )
 }
 
 /// Returns the source sheet whose part a draft sheet's part patches: the sheet itself, or for a
