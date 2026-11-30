@@ -709,6 +709,7 @@ than guessing a name from a different XLSX crate (`calamine`,
   Python `Workbook.from_csv(data, sheet_name=, delimiter=, max_cells=)`/`to_csv(sheet,
   delimiter=, max_cells=)`; Node.js `Workbook.fromCsv(bytes, { sheetName, delimiter, maxCells })`
   (synchronous)/`toCsv(sheet, { delimiter, maxCells })` returning a `Buffer`; MCP
+  (whose `workbook_open_csv` `max_cells` can only lower the per-sheet read limit)
   `workbook_open_csv` (path beneath a root) and `workbook_export_csv`
   (returns the text, bounded by the response limit).
 
@@ -1846,7 +1847,8 @@ than guessing a name from a different XLSX crate (`calamine`,
   `calculation.target.target_limit_exceeded`, and `FormulaEvaluationError` is
   `Validation` (the formula cannot be entered) or `Calculation`. Interop
   `WorkbookSession::evaluate_formula(&FormulaEvaluationRequestDto { sheet,
-  address, formula }, token)` uses the options of the session's last
+  address, formula }, token)`, or `prepare_formula_evaluation` and an off-session
+  `PreparedFormulaEvaluation::run(token)`, uses the options of the session's last
   calculation and returns `FormulaEvaluationDto { semantic_revision, result,
   spill: { range, rows } }`; Python `evaluate_formula(sheet, address, formula,
   timeout=)`, Node.js `evaluateFormula(sheet, address, formula, { signal,
