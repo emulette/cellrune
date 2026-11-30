@@ -75,7 +75,16 @@ fn sequence<'py>(value: &Bound<'py, PyAny>) -> Option<Vec<Bound<'py, PyAny>>> {
 }
 
 fn writable_cell(cell: &Bound<'_, PyAny>) -> Option<WritableCellValueDto> {
-    let cell = cell.cast::<PyDict>().ok()?;
+    // `json.dumps` reads a dictionary subclass through its `items`, and refuses keys of types
+    // JSON has no key for, which a lookup by `kind` or `value` could still match.
+    let cell = cell.cast_exact::<PyDict>().ok()?;
+    if !cell
+        .keys()
+        .iter()
+        .all(|key| key.is_exact_instance_of::<PyString>())
+    {
+        return None;
+    }
     let kind = cell.get_item("kind").ok()??;
     let kind = kind.cast::<PyString>().ok()?.to_cow().ok()?;
     if kind == "blank" {

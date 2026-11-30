@@ -1046,6 +1046,30 @@ def assert_range_values() -> None:
                 "interop.change.payload_invalid",
                 lambda cell=cell: workbook.write_values("Sheet1", "A1", [[cell]]),
             )
+
+        # A cell is what json.dumps reads from it: a mapping's items, and keys only of the types
+        # JSON has.
+        class ItemsCell(dict[str, object]):
+            def items(self) -> list[tuple[str, str]]:
+                return [("kind", "text"), ("value", "from-items")]
+
+        class KindKey:
+            def __hash__(self) -> int:
+                return hash("kind")
+
+            def __eq__(self, other: object) -> bool:
+                return other == "kind"
+
+        workbook.write_values("Sheet1", "H1", [[ItemsCell(kind="number", value=1)]])
+        assert workbook.read_values("Sheet1", "H1", "H1") == [
+            [{"kind": "text", "value": "from-items"}]
+        ]
+        try:
+            workbook.write_values("Sheet1", "A1", [[{KindKey(): "number", "value": 1}]])
+        except TypeError:
+            pass
+        else:
+            raise AssertionError("a key JSON has no type for was written")
         for rows in ([], [[]], [[{"kind": "blank"}], []]):
             try:
                 workbook.write_values("Sheet1", "A1", rows)
@@ -1063,7 +1087,7 @@ def assert_range_values() -> None:
             "interop.page.limit_exceeded",
             lambda: workbook.read_values("Sheet1", "A1", "B1048576"),
         )
-        assert workbook.summary()["semantic_revision"] == 4
+        assert workbook.summary()["semantic_revision"] == 5
 
 
 def assert_range_read_forms() -> None:
