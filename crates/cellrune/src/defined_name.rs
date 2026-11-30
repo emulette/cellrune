@@ -67,10 +67,7 @@ impl DefinedName {
     /// Returns [`ValidationError::DefinedNameSyntaxInvalid`] for a name these rules refuse.
     pub(crate) fn validate_edit_syntax(&self) -> Result<(), ValidationError> {
         let name = self.name();
-        if name
-            .get(..6)
-            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("_xlnm."))
-        {
+        if is_built_in_name(name) {
             return Ok(());
         }
         let invalid = !has_bare_name_characters(name)
@@ -109,7 +106,13 @@ impl DefinedName {
     }
 }
 
-fn case_insensitive_key(value: &str) -> String {
+/// Reports whether `name` is a built-in name, such as `_xlnm.Print_Area`.
+pub(crate) fn is_built_in_name(name: &str) -> bool {
+    name.get(..6)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("_xlnm."))
+}
+
+pub(crate) fn case_insensitive_key(value: &str) -> String {
     value.chars().flat_map(char::to_lowercase).collect()
 }
 

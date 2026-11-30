@@ -1,10 +1,10 @@
 use std::collections::BTreeMap;
 use std::io::Cursor;
 
-use quick_xml::Writer;
 use quick_xml::events::{BytesEnd, BytesStart, BytesText, Event};
 use quick_xml::name::ResolveResult;
 use quick_xml::reader::NsReader;
+use quick_xml::{Writer, XmlVersion};
 
 use super::serialization::escape_text;
 use super::sheet_deletion::{TabPlacement, patch_workbook_view};
@@ -13,6 +13,7 @@ use super::workbook_patch::{
 };
 use super::{WriteLimits, XlsxWriteError, XlsxWriteErrorCode};
 use crate::calculation::sheet_changes::TabStep;
+use crate::defined_name::{case_insensitive_key, is_built_in_name};
 use crate::xlsx::package::PartPath;
 use crate::xlsx::xml::{
     DOCUMENT_RELATIONSHIPS_STRICT, DOCUMENT_RELATIONSHIPS_TRANSITIONAL, namespace_reader,
@@ -101,6 +102,41 @@ impl SourceDefinedNames {
                 self.elements.extend(self.current.take());
             }
         }
+    }
+
+    /// Leaves out each built-in name a later element of its scope repeats, as the reader leaves
+    /// it out, so the elements line up with the names the workbook read.
+    fn drop_superseded_built_in_names(&mut self) {
+        let key = |element: &SourceDefinedName| {
+            let attribute = |name: &str| {
+                element
+                    .start
+                    .try_get_attribute(name)
+                    .ok()
+                    .flatten()
+                    .and_then(|attribute| {
+                        attribute
+                            .normalized_value(XmlVersion::Implicit1_0)
+                            .ok()
+                            .map(|value| value.into_owned())
+                    })
+            };
+            let name = attribute("name")?;
+            is_built_in_name(&name)
+                .then(|| (attribute("localSheetId"), case_insensitive_key(&name)))
+        };
+        let mut last = BTreeMap::new();
+        for (index, element) in self.elements.iter().enumerate() {
+            if let Some(key) = key(element) {
+                last.insert(key, index);
+            }
+        }
+        let mut index = 0;
+        self.elements.retain(|element| {
+            let kept = key(element).is_none_or(|key| last.get(&key) == Some(&index));
+            index += 1;
+            kept
+        });
     }
 
     fn capture(&mut self, event: Event<'_>) {
@@ -358,6 +394,7 @@ pub(crate) fn patch_workbook_semantics(
             Event::End(element) => {
                 if let Some(mut names) = source_defined_names.take() {
                     if depth == names.depth {
+                        names.drop_superseded_built_in_names();
                         write_source_defined_names(
                             &mut writer,
                             names,

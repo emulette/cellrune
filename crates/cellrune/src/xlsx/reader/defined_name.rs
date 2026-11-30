@@ -2,6 +2,9 @@ use super::super::error::detail;
 use super::super::xml::{XmlAttributes, XmlBudget};
 use super::super::{XlsxErrorCode, XlsxReadError};
 use super::workbook_xml::SheetMetadata;
+use std::collections::{BTreeMap, BTreeSet};
+
+use crate::defined_name::is_built_in_name;
 use crate::{DefinedName, DefinedNameScope, FormulaText};
 
 const DEFINED_NAME: &[u8] = b"definedName";
@@ -101,40 +104,67 @@ impl DefinedNamesState {
         Ok(())
     }
 
+    /// Resolves the names read, leaving out each built-in name a later definition of its scope
+    /// repeats, which LibreOffice writes: Excel 16.115.2 reads the last definition of
+    /// `_xlnm.Print_Area` and `_xlnm._FilterDatabase` and saves only that one. The names left out
+    /// are returned with the others. A repeated name that is not built in fails the workbook.
     pub(super) fn resolve(
         self,
         sheets: &[SheetMetadata],
         budget: &XmlBudget,
-    ) -> Result<Vec<DefinedName>, XlsxReadError> {
+    ) -> Result<(Vec<DefinedName>, Vec<DefinedName>), XlsxReadError> {
         if self.current.is_some() {
             return Err(budget.error(XlsxErrorCode::InvalidDefinedName));
         }
-        self.values
-            .into_iter()
-            .map(|value| {
-                let scope = match value.local_sheet_index {
-                    None => DefinedNameScope::Workbook,
-                    Some(index) => DefinedNameScope::Sheet(
-                        sheets
-                            .get(index)
-                            .ok_or_else(|| budget.error(XlsxErrorCode::InvalidDefinedName))?
-                            .id,
-                    ),
-                };
-                let formula = FormulaText::from_xlsx(value.formula).map_err(|error| {
-                    budget
-                        .error(XlsxErrorCode::InvalidDefinedName)
-                        .with_cause(error)
-                })?;
-                DefinedName::new(value.name.into_string(), scope, formula, value.hidden).map_err(
-                    |error| {
+        let names =
+            self.values
+                .into_iter()
+                .map(|value| {
+                    let scope = match value.local_sheet_index {
+                        None => DefinedNameScope::Workbook,
+                        Some(index) => DefinedNameScope::Sheet(
+                            sheets
+                                .get(index)
+                                .ok_or_else(|| budget.error(XlsxErrorCode::InvalidDefinedName))?
+                                .id,
+                        ),
+                    };
+                    let formula = FormulaText::from_xlsx(value.formula).map_err(|error| {
                         budget
                             .error(XlsxErrorCode::InvalidDefinedName)
                             .with_cause(error)
-                    },
-                )
+                    })?;
+                    DefinedName::new(value.name.into_string(), scope, formula, value.hidden)
+                        .map_err(|error| {
+                            budget
+                                .error(XlsxErrorCode::InvalidDefinedName)
+                                .with_cause(error)
+                        })
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+        let mut last = BTreeMap::new();
+        for (index, name) in names.iter().enumerate() {
+            if is_built_in_name(name.name()) {
+                last.insert((name.scope(), name.lookup_key()), index);
+            }
+        }
+        let superseded = names
+            .iter()
+            .enumerate()
+            .filter(|(index, name)| {
+                last.get(&(name.scope(), name.lookup_key()))
+                    .is_some_and(|last| last != index)
             })
-            .collect()
+            .map(|(index, _)| index)
+            .collect::<BTreeSet<_>>();
+        let (superseded, kept) = names
+            .into_iter()
+            .enumerate()
+            .partition::<Vec<_>, _>(|(index, _)| superseded.contains(index));
+        Ok((
+            kept.into_iter().map(|(_, name)| name).collect(),
+            superseded.into_iter().map(|(_, name)| name).collect(),
+        ))
     }
 }
 

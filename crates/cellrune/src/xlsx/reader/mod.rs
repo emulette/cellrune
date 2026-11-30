@@ -165,6 +165,17 @@ pub(super) fn read_xlsx_with_identity<R: Read + Seek>(
     )?;
     let cell_metadata = read_cell_metadata(&mut package)?;
     let mut diagnostics = compatibility_diagnostics(&package, &workbook_part)?;
+    for name in &workbook.superseded_defined_names {
+        diagnostics.push(compatibility_diagnostic(
+            compatibility::SUPERSEDED_DEFINED_NAME_CODE,
+            format!(
+                "{}: {}",
+                compatibility::SUPERSEDED_DEFINED_NAME_MESSAGE,
+                name.name()
+            ),
+            &workbook_part,
+        )?);
+    }
     let mut presentation = DocumentPresentation::default();
     let mut sheets = Vec::with_capacity(workbook.sheets.len());
     let mut worksheet_parts = BTreeMap::new();

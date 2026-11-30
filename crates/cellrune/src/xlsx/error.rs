@@ -52,6 +52,9 @@ pub(crate) mod compatibility {
     pub(crate) const MACRO_CODE: &str = "xlsx.macro";
     pub(crate) const MACRO_MESSAGE: &str =
         "workbook contains a macro relationship that is never executed";
+    pub(crate) const SUPERSEDED_DEFINED_NAME_CODE: &str = "xlsx.defined_name.superseded";
+    pub(crate) const SUPERSEDED_DEFINED_NAME_MESSAGE: &str =
+        "built-in defined name is defined again later in its scope; the last definition is read";
     pub(crate) const NON_WORKSHEET_SHEET_CODE: &str = "xlsx.sheet.non_worksheet";
     pub(crate) const NON_WORKSHEET_SHEET_MESSAGE: &str = "chartsheet, dialogsheet, macrosheet, or module sheet is preserved but excluded from \
          calculation";

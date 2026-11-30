@@ -1052,7 +1052,15 @@ fn archive_with_styles(styles: &str) -> Vec<u8> {
     archive_with_styles_and_sheet(styles, SHEET_ONE)
 }
 
+fn archive_with_workbook(workbook: &str) -> Vec<u8> {
+    archive_with_parts(workbook, STYLES, SHEET_ONE)
+}
+
 fn archive_with_styles_and_sheet(styles: &str, sheet_one: &str) -> Vec<u8> {
+    archive_with_parts(WORKBOOK, styles, sheet_one)
+}
+
+fn archive_with_parts(workbook: &str, styles: &str, sheet_one: &str) -> Vec<u8> {
     let mut output = Cursor::new(Vec::new());
     {
         let mut writer = ZipWriter::new(&mut output);
@@ -1060,7 +1068,7 @@ fn archive_with_styles_and_sheet(styles: &str, sheet_one: &str) -> Vec<u8> {
         for (name, contents) in [
             ("[Content_Types].xml", CONTENT_TYPES),
             ("_rels/.rels", ROOT_RELATIONSHIPS),
-            ("xl/workbook.xml", WORKBOOK),
+            ("xl/workbook.xml", workbook),
             ("xl/_rels/workbook.xml.rels", WORKBOOK_RELATIONSHIPS),
             ("xl/styles.xml", styles),
             ("xl/sharedStrings.xml", SHARED_STRINGS),
@@ -1113,6 +1121,82 @@ fn a_style_sheet_without_cell_formats_gives_cells_the_default_style() {
             .expect_err("a style index past the cell formats");
         assert_eq!(error.code(), XlsxErrorCode::InvalidStyleIndex);
     }
+}
+
+#[test]
+fn a_repeated_built_in_name_reads_its_last_definition() {
+    // LibreOffice writes a built-in name twice in one scope; Excel 16.115.2 reads the last
+    // definition of `_xlnm.Print_Area` and `_xlnm._FilterDatabase` and saves only that one.
+    let names = r#"<definedNames>
+    <definedName name="_xlnm.Print_Area" localSheetId="0">Second!$A$1:$B$2</definedName>
+    <definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">Second!$A$1:$A$2</definedName>
+    <definedName name="Rate">0.5</definedName>
+    <definedName name="_xlnm.Print_Area" localSheetId="1">First!$A$1:$A$3</definedName>
+    <definedName name="_XLNM.Print_Area" localSheetId="0">Second!$C$3:$D$4</definedName>
+    <definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">Second!$A$1:$A$9</definedName>
+  </definedNames>
+  <calcPr"#;
+    let workbook = WORKBOOK.replace("<calcPr", names);
+    let document =
+        open_xlsx_document_bytes(&archive_with_workbook(&workbook), OpenOptions::default())
+            .expect("repeated built-in names");
+    let read = |workbook: &crate::WorkbookSnapshot| {
+        workbook
+            .defined_names()
+            .iter()
+            .map(|name| (name.name().to_owned(), name.formula().as_str().to_owned()))
+            .collect::<Vec<_>>()
+    };
+    let expected = [
+        ("Rate", "0.5"),
+        ("_xlnm.Print_Area", "First!$A$1:$A$3"),
+        ("_XLNM.Print_Area", "Second!$C$3:$D$4"),
+        ("_xlnm._FilterDatabase", "Second!$A$1:$A$9"),
+    ]
+    .map(|(name, formula)| (name.to_owned(), formula.to_owned()));
+    assert_eq!(read(document.workbook()), expected);
+    let superseded = |workbook: &crate::WorkbookSnapshot| {
+        workbook
+            .diagnostics()
+            .iter()
+            .filter(|diagnostic| diagnostic.code().as_str() == "xlsx.defined_name.superseded")
+            .count()
+    };
+    assert_eq!(superseded(document.workbook()), 2);
+
+    let mut draft = WorkbookDraft::from_document(&document);
+    draft
+        .apply_changes(EditBatch::new([WorkbookChange::rename_defined_name(
+            crate::DefinedNameScope::Workbook,
+            "Rate",
+            "Rate2",
+        )]))
+        .expect("rename");
+    let edits = crate::write_xlsx_draft_edits_bytes(&draft, crate::WriteOptions::default())
+        .expect("minimal write");
+    let written = archive_text(edits.bytes(), "xl/workbook.xml");
+    for (text, count) in [
+        ("Second!$C$3:$D$4", 1),
+        ("Second!$A$1:$A$9", 1),
+        ("First!$A$1:$A$3", 1),
+        ("Second!$A$1:$B$2", 0),
+        ("Second!$A$1:$A$2", 0),
+        (r#"name="Rate2""#, 1),
+    ] {
+        assert_eq!(written.matches(text).count(), count, "{text}: {written}");
+    }
+    let reopened = open_xlsx_document_bytes(edits.bytes(), OpenOptions::default()).expect("reopen");
+    assert_eq!(superseded(reopened.workbook()), 0);
+
+    let repeated_user_name = WORKBOOK.replace(
+        "<calcPr",
+        r#"<definedNames><definedName name="Rate">1</definedName><definedName name="RATE">2</definedName></definedNames><calcPr"#,
+    );
+    read_xlsx_bytes(
+        &archive_with_workbook(&repeated_user_name),
+        ReadOptions::default(),
+    )
+    .expect_err("a repeated user name");
 }
 
 #[test]

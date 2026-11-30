@@ -27,6 +27,8 @@ const CALCULATION_PROPERTIES: &[u8] = b"calcPr";
 pub(super) struct WorkbookMetadata {
     pub(super) sheets: Vec<SheetMetadata>,
     pub(super) defined_names: Vec<DefinedName>,
+    /// Built-in names a later definition of their scope repeats, which are not read.
+    pub(super) superseded_defined_names: Vec<DefinedName>,
     pub(super) date_system: DateSystem,
     pub(super) calculation_hints: CalculationHints,
 }
@@ -152,10 +154,12 @@ pub(super) fn parse(
     if state.sheets.is_empty() {
         return Err(budget.error(XlsxErrorCode::InvalidWorkbook));
     }
-    let defined_names = std::mem::take(&mut state.defined_names).resolve(&state.sheets, &budget)?;
+    let (defined_names, superseded_defined_names) =
+        std::mem::take(&mut state.defined_names).resolve(&state.sheets, &budget)?;
     Ok(WorkbookMetadata {
         sheets: state.sheets,
         defined_names,
+        superseded_defined_names,
         date_system: state.date_system,
         calculation_hints: state.calculation_hints,
     })
