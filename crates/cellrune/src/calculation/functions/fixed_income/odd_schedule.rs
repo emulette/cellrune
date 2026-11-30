@@ -85,41 +85,78 @@ pub(super) fn odd_first_measures(
     poll: &mut impl FnMut() -> Result<(), ErrorKind>,
 ) -> Result<Option<OddFirstMeasures>, ErrorKind> {
     let months = frequency.months();
-    let issue_to_first_fraction =
-        match quasi_fraction(issue, first_coupon, first_coupon, frequency, basis, poll)? {
-            Some(fraction) => fraction,
-            None => return Ok(None),
-        };
-    let accrued_fraction =
-        match quasi_fraction(issue, settlement, first_coupon, frequency, basis, poll)? {
-            Some(fraction) => fraction,
-            None => return Ok(None),
-        };
+    let Some(regular_period_start) =
+        add_months(first_coupon, -months, is_end_of_month(first_coupon))
+    else {
+        return Ok(None);
+    };
+    let is_long_first = issue < regular_period_start;
+    // In an actual-day basis a quasi-coupon period's days differ from its normal length. The long
+    // first period counts each whole one as one (`DCᵢ = NLᵢ`), and settlement counts each whole
+    // one after its own as one of `Nq`, as Excel 16.115.2 prices such bonds; the accrued days
+    // `Aᵢ` stay actual.
+    let actual_days = matches!(basis, DayCountBasis::Actual360 | DayCountBasis::Actual365);
+    let (counted_periods, settlement_periods) = if actual_days && is_long_first {
+        (WholePeriods::One, WholePeriods::OneAfterFirst)
+    } else {
+        (WholePeriods::Days, WholePeriods::Days)
+    };
+    let issue_to_first_fraction = match quasi_fraction(
+        issue,
+        first_coupon,
+        first_coupon,
+        frequency,
+        basis,
+        counted_periods,
+        poll,
+    )? {
+        Some(fraction) => fraction,
+        None => return Ok(None),
+    };
+    let accrued_fraction = match quasi_fraction(
+        issue,
+        settlement,
+        first_coupon,
+        frequency,
+        basis,
+        WholePeriods::Days,
+        poll,
+    )? {
+        Some(fraction) => fraction,
+        None => return Ok(None),
+    };
     let settlement_to_first_fraction = match quasi_fraction(
         settlement,
         first_coupon,
         first_coupon,
         frequency,
         basis,
+        settlement_periods,
         poll,
     )? {
         Some(fraction) => fraction,
         None => return Ok(None),
     };
     let coupon_count = coupon_count(first_coupon, maturity, months);
-    let Some(regular_period_start) =
-        add_months(first_coupon, -months, is_end_of_month(first_coupon))
-    else {
-        return Ok(None);
-    };
 
     Ok(Some(OddFirstMeasures {
-        is_long_first: issue < regular_period_start,
+        is_long_first,
         accrued_fraction,
         issue_to_first_fraction,
         settlement_to_first_fraction,
         coupon_count,
     }))
+}
+
+/// How [`quasi_fraction`] counts a quasi-coupon period its span covers whole.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum WholePeriods {
+    /// Its days over its normal length.
+    Days,
+    /// One.
+    One,
+    /// One, except the period holding the start, which counts its days over its normal length.
+    OneAfterFirst,
 }
 
 fn quasi_fraction(
@@ -128,6 +165,7 @@ fn quasi_fraction(
     anchor: Date,
     frequency: CouponFrequency,
     basis: DayCountBasis,
+    whole_periods: WholePeriods,
     poll: &mut impl FnMut() -> Result<(), ErrorKind>,
 ) -> Result<Option<f64>, ErrorKind> {
     if start >= end || end > anchor {
@@ -149,6 +187,7 @@ fn quasi_fraction(
         period_end = prior;
     };
     let mut fraction = 0.0;
+    let mut first_period = true;
     loop {
         periods = periods.saturating_add(1);
         poll_loop_cancellation(periods, poll)?;
@@ -159,10 +198,20 @@ fn quasi_fraction(
         };
         let overlap_start = period_start.max(start);
         let overlap_end = period_end.min(end);
-        if overlap_start < overlap_end {
+        let whole = overlap_start == period_start && overlap_end == period_end;
+        let counts_one = whole
+            && match whole_periods {
+                WholePeriods::Days => false,
+                WholePeriods::One => true,
+                WholePeriods::OneAfterFirst => !first_period,
+            };
+        if counts_one {
+            fraction += 1.0;
+        } else if overlap_start < overlap_end {
             fraction +=
                 super::day_count::days_between(overlap_start, overlap_end, basis) / normal_days;
         }
+        first_period = false;
         if period_end >= end {
             return Ok(Some(fraction));
         }

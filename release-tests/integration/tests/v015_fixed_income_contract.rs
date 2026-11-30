@@ -248,6 +248,114 @@ fn regular_and_odd_price_yield_reference_grid_matches_excel() {
 }
 
 #[test]
+fn long_first_periods_in_actual_day_bases_match_excel() {
+    // Excel 16.115.2 saved values. In the actual-day bases a long first period counts each whole
+    // quasi-coupon period as one, though its days differ from the normal length.
+    let cases = [
+        (
+            "DATE(2020,3,1),DATE(2030,3,1),DATE(2020,1,15),DATE(2021,3,1)",
+            1,
+            2,
+            115.988_547_752_237_6,
+            0.074_392_559_746_063_8,
+        ),
+        (
+            "DATE(2019,6,1),DATE(2030,3,1),DATE(2019,1,15),DATE(2021,3,1)",
+            1,
+            2,
+            115.232_753_728_595_3,
+            0.073_072_281_458_973_7,
+        ),
+        (
+            "DATE(2019,6,1),DATE(2030,3,1),DATE(2019,1,15),DATE(2021,3,1)",
+            1,
+            3,
+            115.340_258_985_269_1,
+            0.073_204_880_576_300_0,
+        ),
+        (
+            "DATE(2020,3,1),DATE(2030,3,1),DATE(2019,1,15),DATE(2021,3,1)",
+            1,
+            2,
+            115.387_598_662_626_3,
+            0.073_572_202_378_783_4,
+        ),
+        (
+            "DATE(2020,3,1),DATE(2030,3,1),DATE(2019,1,15),DATE(2021,3,1)",
+            1,
+            3,
+            115.604_550_265_821_7,
+            0.073_852_410_534_597_3,
+        ),
+        (
+            "DATE(2020,5,10),DATE(2030,3,1),DATE(2019,11,20),DATE(2021,3,1)",
+            2,
+            2,
+            115.832_680_029_670_6,
+            0.074_174_118_472_293_8,
+        ),
+        (
+            "DATE(2020,5,10),DATE(2030,3,1),DATE(2019,11,20),DATE(2021,3,1)",
+            2,
+            3,
+            115.888_317_767_069_1,
+            0.074_247_259_100_336_2,
+        ),
+        (
+            "DATE(2020,9,1),DATE(2030,3,1),DATE(2019,11,20),DATE(2021,3,1)",
+            2,
+            2,
+            115.953_642_609_452_1,
+            0.074_501_162_774_382_5,
+        ),
+        (
+            "DATE(2020,9,1),DATE(2030,3,1),DATE(2019,11,20),DATE(2021,3,1)",
+            2,
+            3,
+            116.062_437_464_667_1,
+            0.074_647_129_327_628_0,
+        ),
+        // The other bases are unchanged.
+        (
+            "DATE(2020,3,1),DATE(2030,3,1),DATE(2019,1,15),DATE(2021,3,1)",
+            1,
+            0,
+            115.622_983_610_709_6,
+            0.073_875_423_936_796_7,
+        ),
+        (
+            "DATE(2020,9,1),DATE(2030,3,1),DATE(2019,11,20),DATE(2021,3,1)",
+            2,
+            1,
+            116.060_052_318_528,
+            0.074_641_548_606_144_1,
+        ),
+    ];
+    let formulas = cases
+        .iter()
+        .flat_map(|(dates, frequency, basis, _, _)| {
+            [
+                format!("=ODDFPRICE({dates},7.5%,6.7%,120,{frequency},{basis})"),
+                format!("=ODDFYIELD({dates},7.5%,110,120,{frequency},{basis})"),
+            ]
+        })
+        .collect::<Vec<_>>();
+    let formulas = formulas.iter().map(String::as_str).collect::<Vec<_>>();
+    let results = numbers(&calculate(DateSystem::Excel1900, &formulas, None));
+    for (index, (dates, _, basis, price, yield_)) in cases.iter().enumerate() {
+        let (actual_price, actual_yield) = (results[index * 2], results[index * 2 + 1]);
+        assert!(
+            (actual_price - price).abs() <= price * 1e-12,
+            "{dates} basis {basis}: price {actual_price} against {price}"
+        );
+        assert!(
+            (actual_yield - yield_).abs() <= yield_ * 1e-9,
+            "{dates} basis {basis}: yield {actual_yield} against {yield_}"
+        );
+    }
+}
+
+#[test]
 fn required_values_date_order_and_negative_yield_domains_are_explicit() {
     let results = calculate(
         DateSystem::Excel1900,
