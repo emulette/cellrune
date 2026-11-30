@@ -407,7 +407,25 @@ fn capability_usage_catalog_and_incomplete_write_contracts_are_explicit() {
         assert_eq!(interop.alias, rust.is_alias());
         assert_eq!(interop.returns_array, rust.returns_array());
         assert_eq!(interop.official, rust.is_official());
+        assert_eq!(
+            interop.min_arguments,
+            Some(u32::from(rust.arity().minimum()))
+        );
+        assert_eq!(interop.max_arguments, rust.arity().maximum().map(u32::from));
+        assert_eq!(interop.argument_step, Some(u32::from(rust.arity().step())));
     }
+    let arity = |name: &str| {
+        let entry = catalog
+            .entries
+            .iter()
+            .find(|entry| entry.name == name)
+            .expect("cataloged");
+        (entry.min_arguments, entry.max_arguments, entry.argument_step)
+    };
+    assert_eq!(arity("SUM"), (Some(1), Some(255), Some(1)));
+    assert_eq!(arity("IFS"), (Some(2), Some(254), Some(2)));
+    assert_eq!(arity("LET"), (Some(3), None, Some(2)));
+    assert_eq!(arity("PI"), (Some(0), Some(0), Some(1)));
     let sum_catalog = catalog
         .entries
         .iter()

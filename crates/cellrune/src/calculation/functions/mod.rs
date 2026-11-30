@@ -1018,12 +1018,15 @@ pub(super) fn function_catalog() -> Vec<super::FunctionCatalogEntry> {
             descriptor.is_in_public_catalog() && descriptor.minimum_version() <= version
         })
         .flat_map(|descriptor| {
+            let arity = descriptor.call_contract().arity();
+            let arity = (arity.minimum(), arity.maximum(), arity.step());
             let canonical = std::iter::once(super::FunctionCatalogEntry::new(
                 descriptor.canonical_name().to_owned(),
                 descriptor.canonical_name().to_owned(),
                 false,
                 descriptor.catalog_returns_array_for_version(version),
                 descriptor.is_official(),
+                arity,
             ));
             let aliases = descriptor.aliases().iter().map(move |alias| {
                 debug_assert_eq!(alias.adapter(), descriptor::AliasAdapter::Canonical);
@@ -1033,6 +1036,7 @@ pub(super) fn function_catalog() -> Vec<super::FunctionCatalogEntry> {
                     true,
                     descriptor.catalog_returns_array_for_version(version),
                     alias.is_official(),
+                    arity,
                 )
             });
             canonical.chain(aliases)
@@ -1060,6 +1064,8 @@ pub(super) fn normalize_name(name: &str) -> String {
     descriptor::normalize_name(name)
 }
 
+#[cfg(test)]
+mod arity_tests;
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;

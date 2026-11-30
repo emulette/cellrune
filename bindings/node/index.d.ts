@@ -8,6 +8,12 @@ export interface FunctionCatalogEntry {
   readonly alias: boolean;
   readonly returnsArray: boolean;
   readonly official: boolean;
+  /** Fewest arguments a call takes. */
+  readonly minArguments: number | null;
+  /** Most arguments a call takes, or `null` when unbounded. */
+  readonly maxArguments: number | null;
+  /** Size of the groups arguments past the minimum come in: 2 for the pairs of `IFS`. */
+  readonly argumentStep: number | null;
 }
 
 export interface FunctionCatalogReport {

@@ -525,6 +525,9 @@ function normalizeFunctionCatalog(report) {
         alias: entry.alias,
         returnsArray: entry.returnsArray,
         official: entry.official,
+        minArguments: entry.minArguments ?? null,
+        maxArguments: entry.maxArguments ?? null,
+        argumentStep: entry.argumentStep ?? null,
       };
     }),
   };

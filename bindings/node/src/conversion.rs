@@ -226,6 +226,9 @@ pub struct NativeFunctionCatalogEntry {
     pub alias: bool,
     pub returns_array: bool,
     pub official: bool,
+    pub min_arguments: Option<u32>,
+    pub max_arguments: Option<u32>,
+    pub argument_step: Option<u32>,
 }
 
 #[napi(object)]
@@ -496,6 +499,9 @@ pub(crate) fn function_catalog(value: FunctionCatalogReportDto) -> NativeFunctio
                 alias: entry.alias,
                 returns_array: entry.returns_array,
                 official: entry.official,
+                min_arguments: entry.min_arguments,
+                max_arguments: entry.max_arguments,
+                argument_step: entry.argument_step,
             })
             .collect(),
     }

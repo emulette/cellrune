@@ -1803,6 +1803,16 @@ pub struct FunctionCatalogEntryDto {
     pub returns_array: bool,
     /// Whether the name is in the tracked official function list.
     pub official: bool,
+    /// Fewest arguments a call takes.
+    #[serde(default)]
+    pub min_arguments: Option<u32>,
+    /// Most arguments a call takes, or `None` when unbounded.
+    #[serde(default)]
+    pub max_arguments: Option<u32>,
+    /// Size of the groups arguments past the minimum come in: 1 for any count in range, 2 for
+    /// pairs such as the condition and value of `IFS`.
+    #[serde(default)]
+    pub argument_step: Option<u32>,
 }
 
 /// Versioned function catalog.

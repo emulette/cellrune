@@ -327,6 +327,32 @@ pub enum FunctionSupport {
     Unsupported,
 }
 
+/// How many arguments a call of a function takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct FunctionArity {
+    minimum: u16,
+    maximum: Option<u16>,
+    step: u16,
+}
+
+impl FunctionArity {
+    /// Returns the fewest arguments a call takes.
+    pub const fn minimum(self) -> u16 {
+        self.minimum
+    }
+
+    /// Returns the most arguments a call takes, or `None` when unbounded.
+    pub const fn maximum(self) -> Option<u16> {
+        self.maximum
+    }
+
+    /// Returns the size of the groups that arguments past the minimum come in: `1` for any count
+    /// in range, `2` for pairs such as the condition and value of `IFS`.
+    pub const fn step(self) -> u16 {
+        self.step
+    }
+}
+
 /// One deterministic entry in the supported function catalog.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FunctionCatalogEntry {
@@ -335,6 +361,7 @@ pub struct FunctionCatalogEntry {
     alias: bool,
     array_result: bool,
     official: bool,
+    arity: FunctionArity,
 }
 
 impl FunctionCatalogEntry {
@@ -344,6 +371,7 @@ impl FunctionCatalogEntry {
         alias: bool,
         array_result: bool,
         official: bool,
+        (minimum, maximum, step): (u16, Option<u16>, u16),
     ) -> Self {
         Self {
             name: name.into_boxed_str(),
@@ -351,6 +379,11 @@ impl FunctionCatalogEntry {
             alias,
             array_result,
             official,
+            arity: FunctionArity {
+                minimum,
+                maximum,
+                step,
+            },
         }
     }
 
@@ -377,6 +410,11 @@ impl FunctionCatalogEntry {
     /// Returns whether the name belongs to the tracked Microsoft function-list snapshot.
     pub const fn is_official(&self) -> bool {
         self.official
+    }
+
+    /// Returns how many arguments a call takes; a call outside it does not calculate.
+    pub const fn arity(&self) -> FunctionArity {
+        self.arity
     }
 }
 

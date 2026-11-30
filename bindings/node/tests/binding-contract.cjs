@@ -12,6 +12,18 @@ function assertCatalogContract() {
   assert.equal(catalog.schemaVersion, 2);
   assert.equal(catalog.entries.length, 498);
   const entries = new Map(catalog.entries.map((entry) => [entry.name, entry]));
+  for (const [name, arity] of [
+    ["SUM", [1, 255, 1]],
+    ["IFS", [2, 254, 2]],
+    ["LET", [3, null, 2]],
+  ]) {
+    const entry = entries.get(name);
+    assert.deepEqual(
+      [entry.minArguments, entry.maxArguments, entry.argumentStep],
+      arity,
+      name,
+    );
+  }
   for (const name of [
     "CODE", "NUMBERVALUE", "DDB", "XNPV",
     "MDETERM", "RANK.AVG", "FORECAST.LINEAR", "FORECAST",

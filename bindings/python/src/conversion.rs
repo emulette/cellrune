@@ -663,6 +663,9 @@ pub(crate) fn function_catalog<'py>(
         item.set_item("alias", entry.alias)?;
         item.set_item("returns_array", entry.returns_array)?;
         item.set_item("official", entry.official)?;
+        item.set_item("min_arguments", entry.min_arguments)?;
+        item.set_item("max_arguments", entry.max_arguments)?;
+        item.set_item("argument_step", entry.argument_step)?;
         entries.append(item)?;
     }
     result.set_item("entries", entries)?;

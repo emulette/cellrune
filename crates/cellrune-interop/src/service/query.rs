@@ -497,6 +497,9 @@ pub fn function_catalog() -> FunctionCatalogReportDto {
                 alias: entry.is_alias(),
                 returns_array: entry.returns_array(),
                 official: entry.is_official(),
+                min_arguments: Some(u32::from(entry.arity().minimum())),
+                max_arguments: entry.arity().maximum().map(u32::from),
+                argument_step: Some(u32::from(entry.arity().step())),
             })
             .collect(),
     }

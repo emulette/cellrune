@@ -2795,7 +2795,10 @@ fn formulas_are_evaluated_over_stdio_without_writing() {
         "workbook_evaluate_formula",
         json!({"session_id": session_id, "sheet": "Sheet1", "address": "B1", "formula": "A1"}),
     ));
-    assert_eq!(invalid["code"], "validation.user_formula_missing_leading_equals");
+    assert_eq!(
+        invalid["code"],
+        "validation.user_formula_missing_leading_equals"
+    );
     let (status, _, _) = mcp.finish();
     assert!(status.success());
 }

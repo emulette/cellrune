@@ -35,12 +35,32 @@ impl Arity {
         }
     }
 
+    /// Takes `minimum` and then groups of `step` arguments, up to the last count at most
+    /// `maximum` that a whole group ends on.
     const fn stepped(minimum: u16, maximum: Option<u16>, step: u16) -> Self {
         Self {
             minimum,
-            maximum,
+            maximum: match maximum {
+                Some(maximum) => Some(maximum - (maximum - minimum) % step),
+                None => None,
+            },
             step,
         }
+    }
+
+    /// Returns the fewest arguments a call takes.
+    pub(super) const fn minimum(self) -> u16 {
+        self.minimum
+    }
+
+    /// Returns the most arguments a call takes, or `None` when unbounded.
+    pub(super) const fn maximum(self) -> Option<u16> {
+        self.maximum
+    }
+
+    /// Returns how many arguments past the minimum come together.
+    pub(super) const fn step(self) -> u16 {
+        self.step
     }
 
     pub(super) fn accepts(self, count: usize) -> bool {

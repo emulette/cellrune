@@ -1374,6 +1374,9 @@ class FunctionCatalogEntry(TypedDict):
     alias: bool
     returns_array: bool
     official: bool
+    min_arguments: int | None
+    max_arguments: int | None
+    argument_step: int | None
 
 
 class FunctionCatalogReport(TypedDict):

@@ -342,6 +342,9 @@ export interface NativeFunctionCatalogEntry {
   alias: boolean
   returnsArray: boolean
   official: boolean
+  minArguments?: number
+  maxArguments?: number
+  argumentStep?: number
 }
 
 export interface NativeFunctionCatalogReport {

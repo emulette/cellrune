@@ -44,6 +44,13 @@ def assert_catalog_contract() -> None:
     assert catalog["schema_version"] == 2
     assert len(catalog["entries"]) == 498
     entries = {entry["name"]: entry for entry in catalog["entries"]}
+    for name, arity in [("SUM", (1, 255, 1)), ("IFS", (2, 254, 2)), ("LET", (3, None, 2))]:
+        entry = entries[name]
+        assert (
+            entry["min_arguments"],
+            entry["max_arguments"],
+            entry["argument_step"],
+        ) == arity, name
     assert all(
         name in entries
         for name in (
