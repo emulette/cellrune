@@ -58,10 +58,12 @@ pub fn open_workbook_csv(
     bytes: Buffer,
     sheet_name: Option<String>,
     delimiter: Option<String>,
+    max_cells: Option<f64>,
 ) -> napi::Result<NativeWorkbook> {
     let options = cellrune_interop::CsvReadOptionsDto {
         sheet_name,
         delimiter,
+        max_cells: max_cells.map(workbook::cell_limit).transpose()?,
     };
     cellrune_interop::WorkbookSession::open_csv_bytes(&bytes, &options)
         .map(NativeWorkbook::new)

@@ -24,6 +24,7 @@ fn write_request(sheet: &str, delimiter: Option<&str>) -> CsvWriteRequestDto {
     CsvWriteRequestDto {
         sheet: sheet.to_owned(),
         delimiter: delimiter.map(str::to_owned),
+        max_cells: None,
     }
 }
 
@@ -34,6 +35,7 @@ fn csv_opens_as_a_workbook_and_exports_its_calculated_values() {
         &CsvReadOptionsDto {
             sheet_name: Some("Import".to_owned()),
             delimiter: Some(";".to_owned()),
+            max_cells: None,
         },
     )
     .expect("open csv");
@@ -110,4 +112,33 @@ fn csv_opens_as_a_workbook_and_exports_its_calculated_values() {
     let error = WorkbookSession::open_csv_bytes(b"\"open", &CsvReadOptionsDto::default())
         .expect_err("unterminated");
     assert_eq!(error.code(), "csv.read.unterminated_quote");
+}
+
+#[test]
+fn csv_read_and_write_cell_limits_apply() {
+    let input = b"1,2\r\n3,4\r\n";
+    let limited = |max_cells| CsvReadOptionsDto {
+        max_cells: Some(max_cells),
+        ..CsvReadOptionsDto::default()
+    };
+    let session =
+        WorkbookSession::open_csv_bytes(input, &limited(4)).expect("four cells fit four");
+    let error = WorkbookSession::open_csv_bytes(input, &limited(3))
+        .expect_err("four cells exceed three");
+    assert_eq!(error.code(), "csv.read.too_many_cells");
+
+    let request = |max_cells| CsvWriteRequestDto {
+        max_cells: Some(max_cells),
+        ..write_request("Sheet1", None)
+    };
+    assert_eq!(
+        session
+            .save_csv_bytes(&request(4))
+            .expect("a four-cell rectangle fits four"),
+        input
+    );
+    let error = session
+        .save_csv_bytes(&request(3))
+        .expect_err("a four-cell rectangle exceeds three");
+    assert_eq!(error.code(), "csv.write.too_many_cells");
 }

@@ -31,6 +31,10 @@ pub(crate) struct OpenCsvArgs {
     /// Field delimiter: `,`, `;`, a tab, `|`, or a space; omitted selects `,`.
     #[serde(default)]
     pub(crate) delimiter: Option<String>,
+    /// Most cells holding a value the input may give; omitted selects the read limit on the
+    /// cells of one worksheet.
+    #[serde(default)]
+    pub(crate) max_cells: Option<u64>,
 }
 
 /// Input for exporting one calculated sheet as CSV text.
@@ -44,6 +48,10 @@ pub(crate) struct ExportCsvArgs {
     /// Field delimiter: `,`, `;`, a tab, `|`, or a space; omitted selects `,`.
     #[serde(default)]
     pub(crate) delimiter: Option<String>,
+    /// Most cells the output may hold, counted over the rectangle from A1 through the last used
+    /// row and column; omitted leaves the output unlimited.
+    #[serde(default)]
+    pub(crate) max_cells: Option<u64>,
 }
 
 /// One sheet exported as RFC 4180 CSV text.

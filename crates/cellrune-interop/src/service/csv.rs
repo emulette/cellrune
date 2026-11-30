@@ -24,6 +24,9 @@ impl WorkbookSession {
         if let Some(delimiter) = &options.delimiter {
             read_options = read_options.with_delimiter(delimiter_char(delimiter)?)?;
         }
+        if let Some(max_cells) = options.max_cells {
+            read_options = read_options.with_max_cells(max_cells);
+        }
         let draft = read_csv(bytes, &read_options)?;
         Ok(Self::from_engine(WorkbookCalculationSession::new(draft)))
     }
@@ -44,6 +47,9 @@ impl WorkbookSession {
         let mut options = CsvWriteOptions::new();
         if let Some(delimiter) = &request.delimiter {
             options = options.with_delimiter(delimiter_char(delimiter)?)?;
+        }
+        if let Some(max_cells) = request.max_cells {
+            options = options.with_max_cells(max_cells);
         }
         write_csv(workbook, calculation, sheet.id(), options).map_err(|error| {
             // Without a calculation, the only formula without a value is one never calculated.

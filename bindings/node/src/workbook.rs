@@ -103,10 +103,19 @@ impl NativeWorkbook {
     }
 
     #[napi(catch_unwind)]
-    pub fn to_csv(&self, sheet: String, delimiter: Option<String>) -> napi::Result<Buffer> {
+    pub fn to_csv(
+        &self,
+        sheet: String,
+        delimiter: Option<String>,
+        max_cells: Option<f64>,
+    ) -> napi::Result<Buffer> {
         let bytes = self
             .lock()?
-            .save_csv_bytes(&cellrune_interop::CsvWriteRequestDto { sheet, delimiter })
+            .save_csv_bytes(&cellrune_interop::CsvWriteRequestDto {
+                sheet,
+                delimiter,
+                max_cells: max_cells.map(cell_limit).transpose()?,
+            })
             .map_err(napi_error)?;
         Ok(bytes.into())
     }
@@ -708,6 +717,16 @@ fn limit_from_number(value: f64) -> napi::Result<u32> {
         return Err(napi_error(InteropError::invalid_page_limit()));
     }
     Ok(value as u32)
+}
+
+/// Reads a cell limit the JavaScript wrapper validated as a non-negative safe integer.
+pub(crate) fn cell_limit(value: f64) -> napi::Result<u64> {
+    if !value.is_finite() || value < 0.0 || value.fract() != 0.0 || value > u64::MAX as f64 {
+        return Err(napi_error(InteropError::invalid_limit_payload(
+            value.to_string(),
+        )));
+    }
+    Ok(value as u64)
 }
 
 fn parse_u64(value: &str) -> napi::Result<u64> {

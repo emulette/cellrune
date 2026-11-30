@@ -22,7 +22,7 @@ export declare class NativeWorkbook {
   close(): void
   summary(): NativeWorkbookSummary
   readRange(sheet: string, start: string, end: string, offset: number, limit: number, options?: NativeRangeReadOptions | undefined | null): NativeRangePage
-  toCsv(sheet: string, delimiter?: string | undefined | null): Buffer
+  toCsv(sheet: string, delimiter?: string | undefined | null, maxCells?: number | undefined | null): Buffer
   readFormats(sheet: string, start: string, end: string, offset: number, limit: number): string
   readValues(sheet: string, start: string, end: string): string
   writeValues(requestJson: string): NativeEditReceipt
@@ -471,7 +471,7 @@ export interface NativeWriteReport {
 
 export declare function openWorkbookBytes(bytes: Buffer, limitsJson?: string | undefined | null): Promise<NativeWorkbook>
 
-export declare function openWorkbookCsv(bytes: Buffer, sheetName?: string | undefined | null, delimiter?: string | undefined | null): NativeWorkbook
+export declare function openWorkbookCsv(bytes: Buffer, sheetName?: string | undefined | null, delimiter?: string | undefined | null, maxCells?: number | undefined | null): NativeWorkbook
 
 export declare function openWorkbookPath(path: string, limitsJson?: string | undefined | null): Promise<NativeWorkbook>
 

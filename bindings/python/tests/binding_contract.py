@@ -1220,6 +1220,26 @@ def assert_dependencies() -> None:
         )
 
 
+def assert_csv_limits() -> None:
+    workbook = Workbook.from_csv(b"1,2\r\n3,4\r\n", max_cells=4)
+    assert workbook.to_csv("Sheet1", max_cells=4) == b"1,2\r\n3,4\r\n"
+    for operation, code in [
+        (lambda: Workbook.from_csv(b"1,2\r\n3,4\r\n", max_cells=3), "csv.read.too_many_cells"),
+        (lambda: workbook.to_csv("Sheet1", max_cells=3), "csv.write.too_many_cells"),
+        (lambda: workbook.to_csv("Sheet1", max_cells=-1), "interop.limit.payload_invalid"),
+        (
+            lambda: workbook.to_csv("Sheet1", max_cells=cast(int, True)),
+            "interop.limit.payload_invalid",
+        ),
+    ]:
+        try:
+            operation()
+        except CellRuneError as error:
+            assert error.code == code, error.code
+        else:
+            raise AssertionError(f"{code} was not raised")
+
+
 def assert_csv() -> None:
     workbook = Workbook.from_csv(
         b'item;amount\r\n"Widget; large";2.5\r\n', sheet_name="Import", delimiter=";"
@@ -1255,6 +1275,7 @@ def main() -> None:
     assert_range_read_forms()
     assert_dependencies()
     assert_csv()
+    assert_csv_limits()
     assert_annotations()
     assert_formats()
     assert_data_validations()

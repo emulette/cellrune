@@ -1466,13 +1466,25 @@ export class Workbook {
   /** Opens RFC 4180 UTF-8 CSV as a one-sheet workbook; fields never become formulas. */
   static fromCsv(
     bytes: Buffer | Uint8Array,
-    options?: { readonly sheetName?: string; readonly delimiter?: string },
+    options?: {
+      readonly sheetName?: string;
+      readonly delimiter?: string;
+      /** Most cells holding a value the input may give; omitted selects the per-sheet read limit. */
+      readonly maxCells?: number;
+    },
   ): Workbook;
   /**
    * Exports one sheet as CSV, formulas as their values in the current calculated revision; a sheet
    * without formulas needs no calculation.
    */
-  toCsv(sheet: string, options?: { readonly delimiter?: string }): Buffer;
+  toCsv(
+    sheet: string,
+    options?: {
+      readonly delimiter?: string;
+      /** Most cells the output may hold, from A1 through the last used cell; omitted is unlimited. */
+      readonly maxCells?: number;
+    },
+  ): Buffer;
   get closed(): boolean;
   close(): void;
   summary(): WorkbookSummary;

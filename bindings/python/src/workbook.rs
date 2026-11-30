@@ -71,31 +71,42 @@ impl Workbook {
     }
 
     #[staticmethod]
-    #[pyo3(signature = (data, *, sheet_name=None, delimiter=None))]
+    #[pyo3(signature = (data, *, sheet_name=None, delimiter=None, max_cells=None))]
     pub fn from_csv(
         py: Python<'_>,
         data: &Bound<'_, PyBytes>,
         sheet_name: Option<String>,
         delimiter: Option<String>,
+        max_cells: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<Self> {
+        let max_cells =
+            cell_limit_from_python(max_cells).map_err(|error| into_py_error(py, error))?;
         let owned = data.as_bytes().to_vec();
         let options = CsvReadOptionsDto {
             sheet_name,
             delimiter,
+            max_cells,
         };
         py.detach(move || WorkbookSession::open_csv_bytes(&owned, &options))
             .map(Self::new)
             .map_err(|error| into_py_error(py, error))
     }
 
-    #[pyo3(signature = (sheet, *, delimiter=None))]
+    #[pyo3(signature = (sheet, *, delimiter=None, max_cells=None))]
     pub fn to_csv<'py>(
         &self,
         py: Python<'py>,
         sheet: String,
         delimiter: Option<String>,
+        max_cells: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<Bound<'py, PyBytes>> {
-        let request = CsvWriteRequestDto { sheet, delimiter };
+        let max_cells =
+            cell_limit_from_python(max_cells).map_err(|error| into_py_error(py, error))?;
+        let request = CsvWriteRequestDto {
+            sheet,
+            delimiter,
+            max_cells,
+        };
         let result = py.detach(move || self.lock_interop_wait()?.save_csv_bytes(&request));
         let bytes = result.map_err(|error| into_py_error(py, error))?;
         Ok(PyBytes::new(py, &bytes))
@@ -1052,6 +1063,20 @@ fn page_byte_limit_from_python(
         .extract::<u64>()
         .map(Some)
         .map_err(|_| InteropError::invalid_page_byte_limit())
+}
+
+/// Reads a cell limit: an `int` from 0 through 2^64 - 1, never a `bool`; `None` is absent.
+fn cell_limit_from_python(value: Option<&Bound<'_, PyAny>>) -> Result<Option<u64>, InteropError> {
+    let Some(value) = value.filter(|value| !value.is_none()) else {
+        return Ok(None);
+    };
+    if !value.is_instance_of::<PyInt>() || value.is_instance_of::<PyBool>() {
+        return Err(InteropError::invalid_limit_payload(value.to_string()));
+    }
+    value
+        .extract::<u64>()
+        .map(Some)
+        .map_err(|error| InteropError::invalid_limit_payload(error.to_string()))
 }
 
 fn revision_from_python(value: &Bound<'_, PyAny>) -> Result<u64, InteropError> {

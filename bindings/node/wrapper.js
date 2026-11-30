@@ -89,15 +89,19 @@ class Workbook {
       throw inputError("bytes must be a Buffer or Uint8Array");
     }
     requireOptions(options);
-    requireOptionKeys(options, ["sheetName", "delimiter"]);
+    requireOptionKeys(options, ["sheetName", "delimiter", "maxCells"]);
     requireOptionalString(options.sheetName, "sheetName");
     requireOptionalString(options.delimiter, "delimiter");
+    if (options.maxCells !== undefined) {
+      requireNonNegativeInteger(options.maxCells, "maxCells");
+    }
     return new Workbook(
       withSyncErrors(() =>
         native.openWorkbookCsv(
           Buffer.from(bytes),
           options.sheetName ?? null,
           options.delimiter ?? null,
+          options.maxCells ?? null,
         ),
       ),
     );
@@ -106,10 +110,17 @@ class Workbook {
   toCsv(sheet, options = {}) {
     requireString(sheet, "sheet");
     requireOptions(options);
-    requireOptionKeys(options, ["delimiter"]);
+    requireOptionKeys(options, ["delimiter", "maxCells"]);
     requireOptionalString(options.delimiter, "delimiter");
+    if (options.maxCells !== undefined) {
+      requireNonNegativeInteger(options.maxCells, "maxCells");
+    }
     return withSyncErrors(() =>
-      this.#session().toCsv(sheet, options.delimiter ?? null),
+      this.#session().toCsv(
+        sheet,
+        options.delimiter ?? null,
+        options.maxCells ?? null,
+      ),
     );
   }
 

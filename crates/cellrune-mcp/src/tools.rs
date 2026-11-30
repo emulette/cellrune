@@ -327,6 +327,7 @@ are never evicted.",
                     &CsvReadOptionsDto {
                         sheet_name: args.sheet_name,
                         delimiter: args.delimiter,
+                        max_cells: args.max_cells,
                     },
                 )
                 .map_err(McpError::from)
@@ -370,6 +371,7 @@ written unchanged, so text starting with =, +, -, or @ opens as a formula in a s
             .save_csv_bytes(&CsvWriteRequestDto {
                 sheet: args.sheet.clone(),
                 delimiter: args.delimiter,
+                max_cells: args.max_cells,
             })?;
         self.sessions.touch(&args.session_id)?;
         self.bounded_json(CsvExported {

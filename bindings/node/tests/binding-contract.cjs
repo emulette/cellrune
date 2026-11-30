@@ -1249,6 +1249,24 @@ async function assertAnnotations() {
   workbook.close();
 }
 
+function assertCsvLimits() {
+  const input = Buffer.from("1,2\r\n3,4\r\n");
+  const workbook = Workbook.fromCsv(input, { maxCells: 4 });
+  assert.deepEqual(workbook.toCsv("Sheet1", { maxCells: 4 }), input);
+  for (const [operation, code] of [
+    [() => Workbook.fromCsv(input, { maxCells: 3 }), "csv.read.too_many_cells"],
+    [() => workbook.toCsv("Sheet1", { maxCells: 3 }), "csv.write.too_many_cells"],
+    [() => workbook.toCsv("Sheet1", { maxCells: -1 }), "interop.input.invalid"],
+    [() => workbook.toCsv("Sheet1", { maxCells: 1.5 }), "interop.input.invalid"],
+  ]) {
+    assert.throws(operation, (error) => {
+      assert.ok(error instanceof CellRuneError);
+      assert.equal(error.code, code);
+      return true;
+    });
+  }
+}
+
 async function assertCsv() {
   const workbook = Workbook.fromCsv(
     Buffer.from('item;amount\r\n"Widget; large";2.5\r\n'),
@@ -1288,6 +1306,7 @@ async function main() {
   await assertDependencies();
   assertErrorCodesAreDocumented();
   await assertCsv();
+  assertCsvLimits();
   await assertAnnotations();
   await assertFormats();
   await assertDataValidations();

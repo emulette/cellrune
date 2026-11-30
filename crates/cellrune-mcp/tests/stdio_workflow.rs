@@ -2069,6 +2069,16 @@ fn csv_files_open_and_calculated_sheets_export_over_stdio() {
         json!({"session_id": session_id, "sheet": "Import", "delimiter": ";"}),
     ));
     assert_eq!(exported["csv"], "item;amount\r\nWidget;2.5\r\n");
+    let too_large = failed_tool(mcp.call_tool(
+        "workbook_export_csv",
+        json!({"session_id": session_id, "sheet": "Import", "max_cells": 3}),
+    ));
+    assert_eq!(too_large["code"], "csv.write.too_many_cells");
+    let too_many = failed_tool(mcp.call_tool(
+        "workbook_open_csv",
+        json!({"path": input, "max_cells": 3}),
+    ));
+    assert_eq!(too_many["code"], "csv.read.too_many_cells");
     let (status, _, _) = mcp.finish();
     assert!(status.success());
 }
@@ -2600,8 +2610,7 @@ fn save_write_limits_are_capped_by_the_server_multiplier() {
         });
         let mut mcp = McpProcess::start(&root.path, &extra);
         mcp.initialize();
-        let session_id = successful_tool(mcp.call_tool("workbook_create", json!({})))
-            ["session_id"]
+        let session_id = successful_tool(mcp.call_tool("workbook_create", json!({})))["session_id"]
             .as_str()
             .expect("create must return a session ID")
             .to_owned();

@@ -13,6 +13,10 @@ pub struct CsvReadOptionsDto {
     /// Field delimiter: `,`, `;`, a tab, `|`, or a space; omitted selects `,`.
     #[serde(default)]
     pub delimiter: Option<String>,
+    /// Most cells holding a value the input may give; omitted selects the read limit on the
+    /// cells of one worksheet.
+    #[serde(default)]
+    pub max_cells: Option<u64>,
 }
 
 /// One sheet to export as CSV.
@@ -24,4 +28,8 @@ pub struct CsvWriteRequestDto {
     /// Field delimiter: `,`, `;`, a tab, `|`, or a space; omitted selects `,`.
     #[serde(default)]
     pub delimiter: Option<String>,
+    /// Most cells the output may hold, counted over the rectangle from A1 through the last used
+    /// row and column; omitted leaves the output unlimited.
+    #[serde(default)]
+    pub max_cells: Option<u64>,
 }

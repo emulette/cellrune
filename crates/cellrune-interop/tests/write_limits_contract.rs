@@ -78,10 +78,14 @@ fn a_save_applies_the_write_limits_it_is_given() {
 
 #[test]
 fn core_defaults_name_every_write_limit() {
-    let defaults = serde_json::to_value(WriteLimitOptionsDto::core_defaults())
-        .expect("defaults serialize");
+    let defaults =
+        serde_json::to_value(WriteLimitOptionsDto::core_defaults()).expect("defaults serialize");
     let defaults = defaults.as_object().expect("an object");
     assert_eq!(defaults.len(), 21);
-    assert!(defaults.values().all(|value| value.as_u64().is_some_and(|value| value > 0)));
+    assert!(
+        defaults
+            .values()
+            .all(|value| value.as_u64().is_some_and(|value| value > 0))
+    );
     assert_eq!(defaults["max_output_archive_bytes"], 512 * 1024 * 1024);
 }
