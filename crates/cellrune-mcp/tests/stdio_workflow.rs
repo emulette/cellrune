@@ -406,7 +406,7 @@ fn stdio_workflow_matches_the_rust_interop_session() {
     let tools = listed["result"]["tools"]
         .as_array()
         .expect("tool list must be an array");
-    assert_eq!(tools.len(), 30);
+    assert_eq!(tools.len(), 35);
     assert!(
         tools
             .iter()
