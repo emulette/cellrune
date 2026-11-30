@@ -2,12 +2,17 @@ use std::hint::black_box;
 use std::time::{Duration, Instant};
 
 use cellrune::{
-    CalculationCellId, CalculationCellResult, CalculationOptions, CellAddress, CellValue,
-    FormulaText, SheetId, WorkbookDraft, calculate_workbook,
+    CalculationCellId, CalculationCellResult, CalculationOptions, CancellationToken, CellAddress,
+    CellValue, FormulaText, RecalculationMode, SheetId, WorkbookCalculationSession, WorkbookDraft,
+    calculate_workbook,
 };
 
 /// Full calculations of one formula per data row, each reading the same column of `rows` keys.
 pub(super) fn run(rows: u32, iterations: u32, workload: &str) {
+    if workload == "model" {
+        run_model(rows, iterations);
+        return;
+    }
     let formula = formula_for(workload, rows);
     let mut draft = WorkbookDraft::new();
     let sheet = SheetId::new(1).expect("default sheet");
@@ -68,6 +73,128 @@ pub(super) fn run(rows: u32, iterations: u32, workload: &str) {
         "calculate_mean_ms\t{:.3}",
         total.as_secs_f64() * 1_000.0 / f64::from(iterations)
     );
+}
+
+/// The formulas of each row of the model workload, after a key, a value, and a label: lookups by
+/// key, a rounded value, a running total, the value as text, and the label joined to it.
+const MODEL_FORMULAS: [&str; 8] = [
+    "VLOOKUP(A{row},$A$1:$C${rows},2,FALSE)",
+    "INDEX($C$1:$C${rows},MATCH(A{row},$A$1:$A${rows},0))",
+    "MATCH(A{row},$A$1:$A${rows},0)",
+    "ROUND(B{row}*1.075,2)",
+    "{previous}+B{row}",
+    "TEXT(B{row},\"#,##0.00\")",
+    "C{row}&\" \"&I{row}",
+    "IF(G{row}>B{row},\"up\",\"down\")",
+];
+
+/// A model workbook of `rows` rows, each holding a key, a value, a label, and the eight
+/// [`MODEL_FORMULAS`], calculated in full by a calculation and by a new session, whose results it
+/// digests so builds can be compared.
+fn run_model(rows: u32, iterations: u32) {
+    let mut draft = WorkbookDraft::new();
+    let sheet = SheetId::new(1).expect("default sheet");
+    for row in 1..=rows {
+        let key = shuffled(row, rows);
+        for (column, value) in [
+            (1, CellValue::number(f64::from(key)).expect("finite key")),
+            (
+                2,
+                CellValue::number(f64::from(key % 977) * 1.5).expect("finite value"),
+            ),
+            (3, CellValue::Text(format!("item {key}"))),
+        ] {
+            draft
+                .set_cell_value(sheet, address(row, column), value)
+                .expect("model input");
+        }
+        for (column, template) in (4..).zip(MODEL_FORMULAS) {
+            let previous = if row == 1 {
+                "0".to_owned()
+            } else {
+                format!("H{}", row - 1)
+            };
+            let formula = template
+                .replace("{rows}", &rows.to_string())
+                .replace("{previous}", &previous)
+                .replace("{row}", &row.to_string());
+            draft
+                .set_cell_formula(
+                    sheet,
+                    address(row, column),
+                    FormulaText::from_xlsx(formula).expect("model formula"),
+                )
+                .expect("model formula cell");
+        }
+    }
+    let mut calculate_total = Duration::ZERO;
+    let mut session_total = Duration::ZERO;
+    let mut digest = 0_u64;
+    for _ in 0..iterations {
+        let started = Instant::now();
+        let calculation = calculate_workbook(
+            black_box(draft.workbook()),
+            black_box(CalculationOptions::default()),
+        );
+        calculate_total += started.elapsed();
+        digest = model_digest(rows, |id| calculation.cell(id).cloned());
+        drop(calculation);
+
+        let mut session = WorkbookCalculationSession::new(draft.clone());
+        let started = Instant::now();
+        session
+            .recalculate(
+                RecalculationMode::Full,
+                CalculationOptions::default(),
+                CancellationToken::new(),
+            )
+            .expect("model session calculation");
+        session_total += started.elapsed();
+        let calculated = session.calculation().expect("model session calculation");
+        let session_digest = model_digest(rows, |id| calculated.cell(id).cloned());
+        assert_eq!(
+            session_digest, digest,
+            "session and calculation results differ"
+        );
+    }
+    println!("cellrune_calculation_workload_v1");
+    println!("workload\tmodel");
+    println!("rows\t{rows}");
+    println!(
+        "formulas\t{}",
+        u64::from(rows) * MODEL_FORMULAS.len() as u64
+    );
+    println!("iterations\t{iterations}");
+    println!(
+        "calculate_mean_ms\t{:.3}",
+        calculate_total.as_secs_f64() * 1_000.0 / f64::from(iterations)
+    );
+    println!(
+        "session_full_mean_ms\t{:.3}",
+        session_total.as_secs_f64() * 1_000.0 / f64::from(iterations)
+    );
+    println!("result_digest\t{digest:016x}");
+}
+
+/// An FNV-1a digest of every model formula result, which every formula must have as a value.
+fn model_digest(
+    rows: u32,
+    result: impl Fn(CalculationCellId) -> Option<CalculationCellResult>,
+) -> u64 {
+    let sheet = SheetId::new(1).expect("default sheet");
+    let mut digest = 0xcbf2_9ce4_8422_2325_u64;
+    for row in 1..=rows {
+        for column in 4..4 + MODEL_FORMULAS.len() as u32 {
+            let value = match result(CalculationCellId::new(sheet, address(row, column))) {
+                Some(CalculationCellResult::Value(value)) => value,
+                other => panic!("row {row}, column {column}: {other:?}"),
+            };
+            for byte in format!("{value:?}").bytes() {
+                digest = (digest ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
+            }
+        }
+    }
+    digest
 }
 
 fn formula_for(workload: &str, rows: u32) -> impl Fn(u32) -> String {
