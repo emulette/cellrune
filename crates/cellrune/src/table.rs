@@ -425,7 +425,7 @@ impl TableColumnName {
     }
 }
 
-fn is_xml_10_character(character: char) -> bool {
+pub(crate) fn is_xml_10_character(character: char) -> bool {
     matches!(character, '\u{9}' | '\u{A}' | '\u{D}')
         || matches!(character as u32, 0x20..=0xD7FF | 0xE000..=0xFFFD | 0x10000..=0x10FFFF)
 }

@@ -795,6 +795,40 @@ impl Sheet {
         self.hyperlinks.as_slice()
     }
 
+    /// Removes the hyperlinks overlapping `range` and returns whether one did.
+    pub(crate) fn clear_hyperlinks(&mut self, range: CellRange) -> bool {
+        let before = self.hyperlinks.len();
+        let kept = self
+            .hyperlinks
+            .iter()
+            .filter(|hyperlink| crate::grid::intersect(hyperlink.range(), range).is_none())
+            .cloned()
+            .collect::<Vec<_>>();
+        if kept.len() == before {
+            return false;
+        }
+        self.hyperlinks = Arc::new(kept);
+        true
+    }
+
+    /// Replaces the hyperlinks overlapping the range of `hyperlink` with it, after the rest, and
+    /// returns whether the hyperlinks changed.
+    pub(crate) fn set_hyperlink(&mut self, hyperlink: Hyperlink) -> bool {
+        if self.hyperlinks.contains(&hyperlink)
+            && self
+                .hyperlinks
+                .iter()
+                .filter(|other| crate::grid::intersect(other.range(), hyperlink.range()).is_some())
+                .count()
+                == 1
+        {
+            return false;
+        }
+        self.clear_hyperlinks(hyperlink.range());
+        Arc::make_mut(&mut self.hyperlinks).push(hyperlink);
+        true
+    }
+
     pub(crate) fn hyperlinks_mut(&mut self) -> &mut [Hyperlink] {
         Arc::make_mut(&mut self.hyperlinks).as_mut_slice()
     }

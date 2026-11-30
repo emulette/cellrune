@@ -119,7 +119,7 @@ pub(crate) fn write_canonical_draft(
             )?
             .into_bytes(),
         );
-        if let Some(relationships) = super::table::worksheet_relationships_xml(sheet) {
+        if let Some(relationships) = super::table::worksheet_relationships_xml(sheet)? {
             parts.insert(
                 super::table::worksheet_relationships_part_name(index),
                 relationships.into_bytes(),
@@ -479,7 +479,7 @@ pub(super) fn generated_worksheet_xml(
     let mut xml = String::from(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main""#,
     );
-    if !sheet.tables().is_empty() {
+    if !sheet.tables().is_empty() || super::hyperlink_xml::has_external_hyperlinks(sheet) {
         xml.push_str(
             r#" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships""#,
         );
@@ -595,6 +595,7 @@ pub(super) fn generated_worksheet_xml(
         xml.push_str("</mergeCells>");
     }
     super::data_validation_xml::push_data_validations(&mut xml, sheet)?;
+    super::hyperlink_xml::push_hyperlinks(&mut xml, sheet)?;
     super::table::push_table_parts(&mut xml, sheet);
     super::data_validation_xml::push_extension_validations(&mut xml, sheet)?;
     xml.push_str("</worksheet>");

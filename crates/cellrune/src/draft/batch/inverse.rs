@@ -89,7 +89,8 @@ pub enum UnrestoredContentKind {
     MergedRanges,
     /// Data validations of the sheet.
     DataValidations,
-    /// Hyperlinks of the sheet.
+    /// Hyperlinks of the sheet. Inverses bring hyperlinks back, so none lists this kind; it
+    /// stays for the identifiers bindings accept.
     Hyperlinks,
     /// Comments of the sheet.
     Comments,
@@ -1088,10 +1089,6 @@ fn structure_differences(
             UnrestoredContentKind::DataValidations,
         ),
         (
-            sheet.hyperlinks() != current.hyperlinks(),
-            UnrestoredContentKind::Hyperlinks,
-        ),
-        (
             sheet.comments() != current.comments(),
             UnrestoredContentKind::Comments,
         ),
@@ -1220,6 +1217,8 @@ pub(super) const fn has_inverse(change: &WorkbookChange) -> bool {
             | WorkbookChange::SetColumnsHidden { .. }
             | WorkbookChange::SetRowOutline { .. }
             | WorkbookChange::SetColumnOutline { .. }
+            | WorkbookChange::SetHyperlink { .. }
+            | WorkbookChange::ClearHyperlinks { .. }
     ) || is_validation_change(change)
 }
 

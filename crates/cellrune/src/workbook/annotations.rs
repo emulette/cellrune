@@ -1,10 +1,12 @@
-use crate::{CellAddress, CellRange};
+use crate::table::is_xml_10_character;
+use crate::{CellAddress, CellRange, ValidationError};
 
-/// One worksheet hyperlink, read-only.
+/// One worksheet hyperlink.
 ///
 /// An external hyperlink names its target through a worksheet relationship; an internal one
 /// names a place in this workbook through `location`, which a sheet rename rewrites as it does in
-/// the saved part.
+/// the saved part. [`crate::WorkbookChange::SetHyperlink`] sets one built with
+/// [`Self::external`] or [`Self::internal`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Hyperlink {
     range: CellRange,
@@ -33,6 +35,83 @@ impl Hyperlink {
             display,
             tooltip,
         }
+    }
+
+    /// Creates a hyperlink over `range` that opens `target`, such as a URL, an email address
+    /// (`mailto:`), or a file path.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ValidationError::HyperlinkTextInvalid`] for an empty target or one holding a
+    /// character XML 1.0 cannot carry.
+    pub fn external(range: CellRange, target: impl Into<String>) -> Result<Self, ValidationError> {
+        Ok(Self {
+            range,
+            external: true,
+            target: Some(hyperlink_text("target", target.into())?),
+            location: None,
+            display: None,
+            tooltip: None,
+        })
+    }
+
+    /// Creates a hyperlink over `range` that opens a place in this workbook: a cell reference
+    /// such as `'Sheet 2'!A1`, or a defined name.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ValidationError::HyperlinkTextInvalid`] for an empty location or one holding a
+    /// character XML 1.0 cannot carry.
+    pub fn internal(
+        range: CellRange,
+        location: impl Into<String>,
+    ) -> Result<Self, ValidationError> {
+        Ok(Self {
+            range,
+            external: false,
+            target: None,
+            location: Some(hyperlink_text("location", location.into())?),
+            display: None,
+            tooltip: None,
+        })
+    }
+
+    /// Returns this hyperlink opening `location`, for an external one a place inside its target.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ValidationError::HyperlinkTextInvalid`] as [`Self::internal`] does.
+    pub fn with_location(self, location: impl Into<String>) -> Result<Self, ValidationError> {
+        Ok(Self {
+            location: Some(hyperlink_text("location", location.into())?),
+            ..self
+        })
+    }
+
+    /// Returns this hyperlink recording `display` as its display text. The cell's value is a
+    /// separate cell edit.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ValidationError::HyperlinkTextInvalid`] for empty text or text holding a
+    /// character XML 1.0 cannot carry.
+    pub fn with_display(self, display: impl Into<String>) -> Result<Self, ValidationError> {
+        Ok(Self {
+            display: Some(hyperlink_text("display", display.into())?),
+            ..self
+        })
+    }
+
+    /// Returns this hyperlink showing `tooltip` as its screen tip.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ValidationError::HyperlinkTextInvalid`] as [`Self::with_display`] does.
+    pub fn with_tooltip(self, tooltip: impl Into<String>) -> Result<Self, ValidationError> {
+        Ok(Self {
+            tooltip: Some(hyperlink_text("tooltip", tooltip.into())?),
+            ..self
+        })
     }
 
     /// Returns the cells the hyperlink covers.
@@ -78,6 +157,13 @@ impl Hyperlink {
             ..self.clone()
         }
     }
+}
+
+fn hyperlink_text(attribute: &'static str, text: String) -> Result<Box<str>, ValidationError> {
+    if text.is_empty() || !text.chars().all(is_xml_10_character) {
+        return Err(ValidationError::HyperlinkTextInvalid { attribute });
+    }
+    Ok(text.into_boxed_str())
 }
 
 /// One cell comment, read-only: a legacy note, or the first comment of an Excel 365 comment

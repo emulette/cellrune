@@ -1,4 +1,5 @@
-//! The changes that bring back a sheet's hidden rows and columns and its outlines.
+//! The changes that bring back a sheet's hidden rows and columns, its outlines, and its
+//! hyperlinks.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -95,7 +96,26 @@ pub(super) fn outline_changes(
             ));
         }
     }
+    changes.extend(hyperlink_changes(sheet, current, target));
     changes
+}
+
+/// Returns the changes that give `current` the hyperlinks of `sheet`: clears of the ranges of
+/// those it gained or changed, then the hyperlinks it lost set again. The hyperlinks come back
+/// with their own order changed only where they were set again.
+fn hyperlink_changes(sheet: &Sheet, current: &Sheet, target: SheetId) -> Vec<WorkbookChange> {
+    let lost = sheet
+        .hyperlinks()
+        .iter()
+        .filter(|hyperlink| !current.hyperlinks().contains(hyperlink));
+    let gained = current
+        .hyperlinks()
+        .iter()
+        .filter(|hyperlink| !sheet.hyperlinks().contains(hyperlink));
+    gained
+        .map(|hyperlink| WorkbookChange::clear_hyperlinks(target, hyperlink.range()))
+        .chain(lost.map(|hyperlink| WorkbookChange::set_hyperlink(target, hyperlink.clone())))
+        .collect()
 }
 
 /// Returns the runs of consecutive lines whose value in `wanted` differs from `current`, with the

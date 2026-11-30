@@ -32,9 +32,12 @@ pub(crate) fn table_relationship_id(table: &Table) -> String {
     format!("rIdCellRuneTable{}", table.id().get())
 }
 
-pub(crate) fn worksheet_relationships_xml(sheet: &Sheet) -> Option<String> {
-    if sheet.tables().is_empty() {
-        return None;
+/// Returns the relationship part of a generated worksheet of `sheet`: its tables and the targets
+/// of its external hyperlinks.
+pub(crate) fn worksheet_relationships_xml(sheet: &Sheet) -> Result<Option<String>, XlsxWriteError> {
+    let hyperlinks = super::hyperlink_xml::generated_relationships(sheet);
+    if sheet.tables().is_empty() && hyperlinks.is_empty() {
+        return Ok(None);
     }
     let mut xml = String::from(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">"#,
@@ -48,8 +51,16 @@ pub(crate) fn worksheet_relationships_xml(sheet: &Sheet) -> Option<String> {
         xml.push_str(&table.id().get().to_string());
         xml.push_str(".xml\"/>");
     }
+    for relationship in hyperlinks {
+        xml.push_str(&format!(
+            r#"<Relationship Id="{}" Type="{}" Target="{}" TargetMode="External"/>"#,
+            relationship.id,
+            relationship.kind,
+            super::serialization::escape_attribute(&relationship.target)?
+        ));
+    }
     xml.push_str("</Relationships>");
-    Some(xml)
+    Ok(Some(xml))
 }
 
 pub(crate) fn validate_table_headers(sheet: &Sheet) -> Result<(), XlsxWriteError> {

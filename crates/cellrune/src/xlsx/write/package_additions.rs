@@ -24,6 +24,8 @@ pub(crate) struct NewRelationship {
     pub(crate) id: String,
     pub(crate) kind: &'static str,
     pub(crate) target: String,
+    /// Whether the target is outside the package, such as a hyperlink's URL.
+    pub(crate) external: bool,
 }
 
 pub(crate) struct RelationshipIdAllocator {
@@ -182,6 +184,9 @@ pub(crate) fn append_relationships(
                         generated.push_attribute(("Id", relationship.id.as_str()));
                         generated.push_attribute(("Type", relationship.kind));
                         generated.push_attribute(("Target", relationship.target.as_str()));
+                        if relationship.external {
+                            generated.push_attribute(("TargetMode", "External"));
+                        }
                         write_event(&mut writer, Event::Empty(generated), source)?;
                     }
                 }

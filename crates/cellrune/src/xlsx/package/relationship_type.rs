@@ -136,7 +136,7 @@ pub(crate) fn is_slicer_or_timeline_cache(value: &str) -> bool {
     matches!(value, SLICER_CACHE | TIMELINE_CACHE)
 }
 
-pub(super) fn is_hyperlink(value: &str) -> bool {
+pub(crate) fn is_hyperlink(value: &str) -> bool {
     matches!(value, HYPERLINK | HYPERLINK_STRICT)
 }
 

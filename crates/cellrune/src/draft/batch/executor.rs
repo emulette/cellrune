@@ -1261,6 +1261,19 @@ impl WorkbookDraft {
                     sheet_by_id_mut(&mut sheets, *sheet_id)?;
                     presentation.set_column_outline(*sheet_id, (*first, *last), *outline)?;
                 }
+                WorkbookChange::SetHyperlink {
+                    sheet_id,
+                    hyperlink,
+                } => {
+                    if sheet_by_id_mut(&mut sheets, *sheet_id)?.set_hyperlink(hyperlink.clone()) {
+                        presentation.advance_revision()?;
+                    }
+                }
+                WorkbookChange::ClearHyperlinks { sheet_id, range } => {
+                    if sheet_by_id_mut(&mut sheets, *sheet_id)?.clear_hyperlinks(*range) {
+                        presentation.advance_revision()?;
+                    }
+                }
                 WorkbookChange::SetTabColor { sheet_id, color } => {
                     sheet_by_id_mut(&mut sheets, *sheet_id)?;
                     presentation.set_tab_color(*sheet_id, *color)?;

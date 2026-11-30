@@ -4,6 +4,7 @@ use super::auto_filter_patch::rewrite_sheet_auto_filter;
 use super::canonical::{ExpectedDraftOutput, generated_worksheet_xml, verify_draft_output};
 use super::data_validation_xml::patch_data_validations;
 use super::grid_parts::{CopyReplay, replay_copy_parts, replay_copy_worksheet, replay_grid_edits};
+use super::hyperlink_xml::{WorksheetRelationships, generated_relationships, patch_hyperlinks};
 use super::layout_patch::{LayoutChanges, SheetLines, patch_sheet_layout};
 use super::materialization::{MaterializationAction, MaterializationPlan};
 use super::merge_cells_patch::rewrite_merge_cells;
@@ -114,6 +115,7 @@ pub(crate) fn write_document_draft(
         && draft.changed_table_ids().is_empty()
         && auto_filter_sheets.is_empty()
         && changed_merge_sheets(draft, document).is_empty()
+        && changed_hyperlink_sheets(draft, document).is_empty()
         && changed_validation_sheets(draft, document).is_empty()
         && format_edits(draft).is_empty()
         && layout_sheets(draft, document, document.presentation()).is_empty()
@@ -312,6 +314,7 @@ pub(super) fn write_document_package(
     let materialization = plan.materialization;
     let auto_filter_sheets = changed_auto_filter_sheets(draft, document);
     let merge_sheets = changed_merge_sheets(draft, document);
+    let hyperlink_sheets = changed_hyperlink_sheets(draft, document);
     let format_edits = format_edits(draft);
     let source_presentation = moved_source_presentation(draft, document);
     let layout_changes = layout_sheets(draft, document, &source_presentation);
@@ -405,6 +408,7 @@ pub(super) fn write_document_package(
             id: relationship_id,
             kind: REL_WORKSHEET,
             target,
+            external: false,
         });
         new_content_types.insert(part, CONTENT_WORKSHEET.into());
     }
@@ -447,6 +451,7 @@ pub(super) fn write_document_package(
         .chain(draft.presentation_sheet_mutations().iter().copied())
         .chain(auto_filter_sheets.iter().copied())
         .chain(merge_sheets.iter().copied())
+        .chain(hyperlink_sheets.iter().copied())
         .chain(date_typed_literals.keys().copied())
         .chain(format_edits.keys().copied())
         .chain(layout_changes.keys().copied())
@@ -677,6 +682,7 @@ pub(super) fn write_document_package(
                 id: relationship_ids.allocate("rIdCellRuneStyles"),
                 kind: REL_STYLES,
                 target: "styles.xml".to_owned(),
+                external: false,
             });
         }
     }
@@ -1148,6 +1154,7 @@ pub(super) fn write_document_package(
                         id: addition.relationship_id.clone(),
                         kind: TABLE_RELATIONSHIP,
                         target: addition.target.clone(),
+                        external: false,
                     })
                     .collect::<Vec<_>>();
                 let appended =
@@ -1184,13 +1191,99 @@ pub(super) fn write_document_package(
         );
     }
 
+    // Hyperlinks are matched once renames and structural edits have rewritten the part and table
+    // edits its relationships.
+    for sheet_id in &hyperlink_sheets {
+        let sheet = draft
+            .workbook()
+            .sheet_by_id(*sheet_id)
+            .ok_or_else(|| invalid_plan(DETAIL_MISSING_SHEET_PART))?;
+        let copied = copy_parts.get(sheet_id).cloned();
+        let part = match &copied {
+            Some(part) => part.clone(),
+            None => document
+                .worksheet_part_path(*sheet_id)
+                .cloned()
+                .ok_or_else(|| invalid_plan(DETAIL_MISSING_SHEET_PART))?,
+        };
+        let relationship_part = part
+            .relationship_part()
+            .map_err(|error| invalid_plan_with_cause(&part, error))?;
+        let written = |part: &PartPath| {
+            if copied.is_some() {
+                additions.get(part).cloned()
+            } else {
+                replacements
+                    .get(part)
+                    .or_else(|| additions.get(part))
+                    .cloned()
+            }
+        };
+        let bytes = match written(&part) {
+            Some(bytes) => bytes,
+            None => source_reader.read_part(&part)?,
+        };
+        let relationship_bytes = match written(&relationship_part) {
+            Some(bytes) => Some(bytes),
+            None if copied.is_none() && source_reader.contains(&relationship_part) => {
+                Some(source_reader.read_part(&relationship_part)?)
+            }
+            None => None,
+        };
+        let Some(patch) = patch_hyperlinks(
+            &bytes,
+            &part,
+            &WorksheetRelationships {
+                part: relationship_part.clone(),
+                bytes: relationship_bytes.as_deref(),
+            },
+            sheet,
+            (document.read_options().limits(), limits),
+        )?
+        else {
+            continue;
+        };
+        let new_part = copied.is_none() && !source_reader.contains(&relationship_part);
+        if copied.is_some() {
+            additions.insert(part, patch.worksheet);
+        } else {
+            replacements.insert(part, patch.worksheet);
+        }
+        if patch.removed_relationships.is_empty() && patch.added_relationships.is_empty() {
+            continue;
+        }
+        let mut relationships =
+            relationship_bytes.unwrap_or_else(|| relationships_xml(&[]).into_bytes());
+        if !patch.removed_relationships.is_empty() {
+            relationships = remove_relationships(
+                &relationships,
+                &relationship_part,
+                &patch.removed_relationships,
+                limits,
+            )?;
+        }
+        relationships = append_relationships(
+            &relationships,
+            &relationship_part,
+            &patch.added_relationships,
+            limits,
+        )?;
+        if copied.is_some() || new_part {
+            additions.insert(relationship_part, relationships);
+        } else {
+            replacements.insert(relationship_part, relationships);
+        }
+    }
+
     for (sheet_id, part) in &added_parts {
         let sheet = draft
             .workbook()
             .sheet_by_id(*sheet_id)
             .ok_or_else(|| invalid_plan(DETAIL_MISSING_SHEET_PART))?;
-        // An added sheet's worksheet names its tables `rIdCellRuneTable` and the table ID.
-        if !sheet.tables().is_empty() {
+        // An added sheet's worksheet names its tables `rIdCellRuneTable` and the table ID, and
+        // the targets of its external hyperlinks `rIdCellRuneLink` and the hyperlink's position.
+        let hyperlink_relationships = generated_relationships(sheet);
+        if !sheet.tables().is_empty() || !hyperlink_relationships.is_empty() {
             let mut table_additions = Vec::with_capacity(sheet.tables().len());
             for table in sheet.tables() {
                 let addition = TableAddition::new(
@@ -1205,10 +1298,13 @@ pub(super) fn write_document_package(
             let sheet_relationships = part
                 .relationship_part()
                 .map_err(|error| invalid_plan_with_cause(part, error))?;
-            additions.insert(
-                sheet_relationships,
-                relationships_xml(&table_additions).into_bytes(),
-            );
+            let relationships = append_relationships(
+                relationships_xml(&table_additions).as_bytes(),
+                &sheet_relationships,
+                &hyperlink_relationships,
+                limits,
+            )?;
+            additions.insert(sheet_relationships, relationships);
         }
         let sheet_materialization = materialization
             .cells()
@@ -1591,6 +1687,25 @@ fn replayed_auto_filter(
         filter = filter.and_then(|filter| filter.grid_mapped(*edit));
     }
     filter
+}
+
+/// Existing sheets, copies included, whose hyperlinks differ from those of the source sheet their
+/// part comes from; the patch leaves a part whose hyperlinks the structural edits already moved
+/// to the draft's as it is.
+fn changed_hyperlink_sheets(draft: &WorkbookDraft, document: &XlsxDocument) -> BTreeSet<SheetId> {
+    draft
+        .workbook()
+        .sheets()
+        .iter()
+        .filter(|sheet| !draft.added_sheets().contains(&sheet.id()))
+        .filter(|sheet| {
+            document
+                .workbook()
+                .sheet_by_id(source_sheet_id(draft, sheet.id()))
+                .is_some_and(|source| source.hyperlinks() != sheet.hyperlinks())
+        })
+        .map(Sheet::id)
+        .collect()
 }
 
 /// Existing sheets, copies included, whose merged ranges differ from those their part holds once

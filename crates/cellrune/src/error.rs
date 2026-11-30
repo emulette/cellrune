@@ -145,6 +145,7 @@ const MESSAGE_COPY_UNSUPPORTED_FORMULA: &str = "a formula with a spill reference
 const MESSAGE_SHEET_IMPORT_UNSUPPORTED: &str =
     "a sheet cannot be imported with content the target workbook cannot hold";
 const MESSAGE_MERGED_RANGE_OVERLAP: &str = "a merged range cannot overlap another merged range, a table, an array formula, or a spill range";
+const MESSAGE_HYPERLINK_TEXT_INVALID: &str = "a hyperlink target, location, display text, or tooltip must not be empty or hold a character XML 1.0 cannot carry";
 const MESSAGE_NUMBER_FORMAT_BUILTIN_ID: &str = "built-in number format ID must be less than 164";
 const MESSAGE_NUMBER_FORMAT_CUSTOM_ID: &str = "custom number format ID must be at least 164";
 const MESSAGE_NUMBER_FORMAT_CODE_EMPTY: &str = "custom number format code must not be empty";
@@ -376,6 +377,9 @@ pub enum ValidationErrorCode {
     /// A merged range would overlap another merged range, a table, an array formula, or a spill
     /// range.
     MergedRangeOverlap,
+    /// A hyperlink target, location, display text, or tooltip is empty or holds a character
+    /// XML 1.0 cannot carry.
+    HyperlinkTextInvalid,
 }
 
 impl ValidationErrorCode {
@@ -500,6 +504,7 @@ impl ValidationErrorCode {
             Self::CopyUnsupportedFormula => "validation.copy_unsupported_formula",
             Self::SheetImportUnsupported => "validation.sheet_import_unsupported",
             Self::MergedRangeOverlap => "validation.merged_range_overlap",
+            Self::HyperlinkTextInvalid => "validation.hyperlink_text_invalid",
         }
     }
 }
@@ -1038,6 +1043,12 @@ pub enum ValidationError {
         /// One-based left column of the range the merge would overlap.
         column: u32,
     },
+    /// A hyperlink target, location, display text, or tooltip is empty or holds a character
+    /// XML 1.0 cannot carry.
+    HyperlinkTextInvalid {
+        /// The OOXML attribute holding the text: `target`, `location`, `display`, or `tooltip`.
+        attribute: &'static str,
+    },
 }
 
 impl ValidationError {
@@ -1204,6 +1215,7 @@ impl ValidationError {
             Self::CopyUnsupportedFormula { .. } => ValidationErrorCode::CopyUnsupportedFormula,
             Self::SheetImportUnsupported { .. } => ValidationErrorCode::SheetImportUnsupported,
             Self::MergedRangeOverlap { .. } => ValidationErrorCode::MergedRangeOverlap,
+            Self::HyperlinkTextInvalid { .. } => ValidationErrorCode::HyperlinkTextInvalid,
         }
     }
 }
@@ -1628,6 +1640,9 @@ impl fmt::Display for ValidationError {
                 formatter,
                 "{MESSAGE_MERGED_RANGE_OVERLAP}: sheet {sheet_id}, row {row}, column {column}"
             ),
+            Self::HyperlinkTextInvalid { attribute } => {
+                write!(formatter, "{MESSAGE_HYPERLINK_TEXT_INVALID}: {attribute}")
+            }
         }
     }
 }
@@ -2057,6 +2072,10 @@ mod tests {
             (
                 ValidationErrorCode::MergedRangeOverlap,
                 "validation.merged_range_overlap",
+            ),
+            (
+                ValidationErrorCode::HyperlinkTextInvalid,
+                "validation.hyperlink_text_invalid",
             ),
         ];
         let mut seen_codes = BTreeSet::new();

@@ -1,6 +1,6 @@
 use crate::{
     CalculationHints, CellAddress, CellFormatEdit, CellRange, CellValue, Color, Column,
-    DataValidation, DateSystem, DefinedName, DefinedNameScope, FormulaText, FrozenPane,
+    DataValidation, DateSystem, DefinedName, DefinedNameScope, FormulaText, FrozenPane, Hyperlink,
     NumberFormat, Outline, PhoneticRun, PhoneticWriteOptions, Row, SheetId, SheetName,
     SheetVisibility, TableColumnId, TableColumnName, TableId, TableName, ValidationError,
 };
@@ -485,6 +485,22 @@ pub enum WorkbookChange {
         last: Column,
         /// The columns' outline state.
         outline: Outline,
+    },
+    /// Sets a hyperlink over its range, replacing every hyperlink that overlaps it, a
+    /// presentation change.
+    SetHyperlink {
+        /// Target sheet.
+        sheet_id: SheetId,
+        /// The hyperlink.
+        hyperlink: Hyperlink,
+    },
+    /// Removes every hyperlink that overlaps a range, leaving the cells' values and formats, a
+    /// presentation change.
+    ClearHyperlinks {
+        /// Target sheet.
+        sheet_id: SheetId,
+        /// Cells whose hyperlinks are removed.
+        range: CellRange,
     },
     /// Sets or clears the color of a worksheet's tab, a presentation change.
     SetTabColor {
@@ -1086,6 +1102,19 @@ impl WorkbookChange {
             last,
             outline,
         }
+    }
+
+    /// Constructs a change setting `hyperlink` over its range.
+    pub const fn set_hyperlink(sheet_id: SheetId, hyperlink: Hyperlink) -> Self {
+        Self::SetHyperlink {
+            sheet_id,
+            hyperlink,
+        }
+    }
+
+    /// Constructs a change removing the hyperlinks overlapping `range`.
+    pub const fn clear_hyperlinks(sheet_id: SheetId, range: CellRange) -> Self {
+        Self::ClearHyperlinks { sheet_id, range }
     }
 
     /// Constructs a tab color change; `None` removes the color.

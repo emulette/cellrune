@@ -10,6 +10,7 @@ mod format_xml;
 mod grid_parts;
 mod grid_worksheet;
 mod grid_xml;
+mod hyperlink_xml;
 mod layout_patch;
 mod materialization;
 mod merge_cells_patch;
