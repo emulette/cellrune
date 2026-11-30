@@ -243,6 +243,25 @@ async function check(): Promise<void> {
   if (pane !== undefined) {
     pane.rows.toFixed(0);
   }
+  const authoring: readonly WorkbookChangeV2[] = [
+    { kind: "clearRange", sheet: "Sheet1", range: "Z1:Z2", content: "all" },
+    { kind: "mergeCells", sheet: "Sheet1", range: "X1:Y2" },
+    { kind: "unmergeCells", sheet: "Sheet1", range: "X1" },
+    { kind: "setRowsHidden", sheet: "Sheet1", first: 40, last: 41, hidden: true },
+    { kind: "setColumnsHidden", sheet: "Sheet1", first: 20, last: 20, hidden: true },
+    { kind: "setRowOutline", sheet: "Sheet1", first: 40, last: 41, level: 1 },
+    { kind: "setColumnOutline", sheet: "Sheet1", first: 20, last: 21, level: 1, collapsed: true },
+    { kind: "setHyperlink", sheet: "Sheet1", range: "W1", target: "https://example.com" },
+    { kind: "clearHyperlinks", sheet: "Sheet1", range: "W1" },
+    { kind: "setComment", sheet: "Sheet1", address: "W2", text: "Check", author: "Ana" },
+    { kind: "clearComment", sheet: "Sheet1", address: "W2" },
+    { kind: "setTabColor", sheet: "Sheet1", color: { kind: "theme", index: 4 } },
+  ];
+  reopened.applyChangesV2(reopened.summary().semanticRevision, authoring);
+  const authored = reopened.summary().sheets[0];
+  authored?.rowOutlines?.[0]?.level.toFixed(0);
+  authored?.hiddenColumns?.[0]?.toUpperCase();
+  authored?.tabColor?.kind.toUpperCase();
   const presentation: readonly WorkbookChangeV2[] = [
     { kind: "setFrozenPane", sheet: "Sheet1", rows: 1, columns: 0 },
     { kind: "widenSheetAutoFilter", sheet: "Sheet1", range: "A1:C3" },

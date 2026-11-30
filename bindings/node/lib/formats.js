@@ -215,4 +215,4 @@ function normalizeCellFormatPage(json) {
   };
 }
 
-module.exports = { normalizeCellFormatPage, serializeFormatChange };
+module.exports = { normalizeCellFormatPage, normalizeColor, serializeFormatChange };

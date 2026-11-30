@@ -4,6 +4,7 @@ const { inputError } = require("./errors.js");
 const { serializeFormatChange } = require("./formats.js");
 const { serializeDataValidationChange } = require("./data_validations.js");
 const { serializePresentationChange } = require("./presentation.js");
+const { serializeSheetChange } = require("./sheet_authoring.js");
 const {
   requireFinite,
   requireNonNegativeInteger,
@@ -273,6 +274,10 @@ function serializeWorkbookChangeV2(change, index) {
   const validation = serializeDataValidationChange(change, index);
   if (validation !== undefined) {
     return validation;
+  }
+  const authoring = serializeSheetChange(change, index);
+  if (authoring !== undefined) {
+    return authoring;
   }
   validateV2ChangeKeys(change, index);
   switch (change.kind) {

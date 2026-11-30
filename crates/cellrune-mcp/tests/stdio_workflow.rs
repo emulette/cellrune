@@ -2273,7 +2273,31 @@ fn surface_authoring_edits_and_limit_figures_are_stdio_visible() {
     assert_eq!(receipt["changed_table_ids"], json!([1]));
     let summary =
         successful_tool(mcp.call_tool("workbook_summary", json!({"session_id": session_id})));
+    let authored = successful_tool(mcp.call_tool(
+        "workbook_apply_changes_v2",
+        json!({
+            "session_id": session_id,
+            "expected_revision": summary["summary"]["semantic_revision"],
+            "changes": [
+                {"kind": "merge_cells", "sheet": "Data", "range": "F1:G2"},
+                {"kind": "set_columns_hidden", "sheet": "Data", "first": 8, "last": 8, "hidden": true},
+                {"kind": "set_comment", "sheet": "Data", "address": "F4", "text": "Check"},
+                {"kind": "set_tab_color", "sheet": "Data", "color": {"kind": "theme", "index": 4}}
+            ]
+        }),
+    ));
+    assert!(
+        authored["inverse"]["unrestored"]
+            .as_array()
+            .expect("unrestored")
+            .is_empty()
+    );
+    let summary =
+        successful_tool(mcp.call_tool("workbook_summary", json!({"session_id": session_id})));
     let sheets = &summary["summary"]["sheets"];
+    assert_eq!(sheets[0]["merged_ranges"], json!(["F1:G2"]));
+    assert_eq!(sheets[0]["hidden_columns"], json!(["H:H"]));
+    assert_eq!(sheets[0]["tab_color"]["index"], 4);
     assert_eq!(sheets[0]["tables"][0]["columns"][2]["name"], "Region");
     assert_eq!(sheets[1]["auto_filter"], "A1:C3");
     assert_eq!(sheets[1]["frozen_pane"], json!({"rows": 1, "columns": 1}));

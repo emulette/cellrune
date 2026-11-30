@@ -335,6 +335,30 @@ pub(crate) fn workbook_summary<'py>(
             frozen_pane.set_item("columns", pane.columns)?;
             item.set_item("frozen_pane", frozen_pane)?;
         }
+        if let Some(tab_color) = &sheet.tab_color {
+            item.set_item("tab_color", color(py, tab_color)?)?;
+        }
+        if !sheet.hidden_columns.is_empty() {
+            item.set_item("hidden_columns", &sheet.hidden_columns)?;
+        }
+        for (key, spans) in [
+            ("row_outlines", &sheet.row_outlines),
+            ("column_outlines", &sheet.column_outlines),
+        ] {
+            if spans.is_empty() {
+                continue;
+            }
+            let outlines = PyList::empty(py);
+            for span in spans {
+                let outline = PyDict::new(py);
+                outline.set_item("first", span.first)?;
+                outline.set_item("last", span.last)?;
+                outline.set_item("level", span.level)?;
+                outline.set_item("collapsed", span.collapsed)?;
+                outlines.append(outline)?;
+            }
+            item.set_item(key, outlines)?;
+        }
         sheets.append(item)?;
     }
     result.set_item("sheets", sheets)?;

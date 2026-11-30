@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
+mod authoring_dto;
 mod change_dto;
 mod convert;
 mod csv;
@@ -33,6 +34,7 @@ pub use targeted::{
     UncalculablePrecedentsDto,
 };
 
+pub use authoring_dto::{ClearedContentDto, SheetChangeV2Dto};
 pub use cellrune::{CancellationToken, ImportedSheet};
 pub use csv::{CsvReadOptionsDto, CsvWriteRequestDto};
 pub use dependencies::{
@@ -56,14 +58,14 @@ pub use dto::{
     EditWriteReportDto, FinancialSolverSemanticsDto, FunctionCatalogEntryDto,
     FunctionCatalogPageDto, FunctionCatalogPageRequestDto, FunctionCatalogReportDto,
     FunctionUsageEntryDto, FunctionUsageReportDto, LocaleDto, LocaleProfileDto,
-    MaterializedResultOriginDto, NumberFormatDto, PreviewChangesDto, PreviewCursorDto,
-    ProviderIdentityDto, RangePageDto, RangeRequestDto, ReadLimitOptionsDto, RecalculationModeDto,
-    SavedValueStateDto, SheetSummaryDto, TableChangeV2Dto, TableColumnDto, TableSummaryDto,
-    TransactionDetailCountsDto, TransactionDetailItemDto, TransactionDetailSectionDto,
-    TransactionImpactCoverageDto, TransactionImpactPageDto, UnrestoredContentDto,
-    WorkbookChangeDto, WorkbookChangeV2Dto, WorkbookFingerprintDto, WorkbookSummaryDto,
-    WorkbookTransactionReceiptDto, WorkbookTransactionReportDto, WritableCellValueDto,
-    WriteLimitOptionsDto, WriteOptionsDto, WriteReportDto,
+    MaterializedResultOriginDto, NumberFormatDto, OutlineSpanDto, PreviewChangesDto,
+    PreviewCursorDto, ProviderIdentityDto, RangePageDto, RangeRequestDto, ReadLimitOptionsDto,
+    RecalculationModeDto, SavedValueStateDto, SheetSummaryDto, TableChangeV2Dto, TableColumnDto,
+    TableSummaryDto, TransactionDetailCountsDto, TransactionDetailItemDto,
+    TransactionDetailSectionDto, TransactionImpactCoverageDto, TransactionImpactPageDto,
+    UnrestoredContentDto, WorkbookChangeDto, WorkbookChangeV2Dto, WorkbookFingerprintDto,
+    WorkbookSummaryDto, WorkbookTransactionReceiptDto, WorkbookTransactionReportDto,
+    WritableCellValueDto, WriteLimitOptionsDto, WriteOptionsDto, WriteReportDto,
 };
 pub use error::{ErrorDetails, InteropError, InteropErrorKind, LimitDiagnosticsDto};
 pub use format_dto::{

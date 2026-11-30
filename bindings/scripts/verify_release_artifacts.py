@@ -124,6 +124,7 @@ ROOT_NPM_FILES = frozenset(
         "package/lib/formats.js",
         "package/lib/normalization.js",
         "package/lib/presentation.js",
+        "package/lib/sheet_authoring.js",
         "package/lib/sheet_metadata.js",
         "package/lib/targeted.js",
         "package/lib/validation.js",

@@ -29,6 +29,7 @@ const ROOT_ARCHIVE_FILES = [
   "lib/formats.js",
   "lib/normalization.js",
   "lib/presentation.js",
+  "lib/sheet_authoring.js",
   "lib/sheet_metadata.js",
   "lib/targeted.js",
   "lib/validation.js",

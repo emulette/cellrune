@@ -3,8 +3,8 @@
 use cellrune::{
     CellAddress, CellRange, DateSystem, DefinedNameAnalysis, DefinedNameDynamicKind,
     DefinedNameExternalTargetKind, DefinedNameInvalidReason, DefinedNameReferenceArea,
-    DefinedNameSheetSpan, DefinedNameUnsupportedReason, FormulaCapability, FunctionSupport, Row,
-    SheetId, WorkbookSnapshot, analyze_defined_name, check_formula,
+    DefinedNameSheetSpan, DefinedNameUnsupportedReason, DocumentPresentation, FormulaCapability,
+    FunctionSupport, Outline, Row, SheetId, WorkbookSnapshot, analyze_defined_name, check_formula,
     scan_formula_capabilities_with_options, scan_function_usage, supported_function_catalog,
 };
 
@@ -13,6 +13,7 @@ use crate::convert::{
     calculation_options, cell_dto, cell_reference, count_u64, document_kind, range_text,
     visibility_name, workbook_fingerprint,
 };
+use crate::format_convert::color_dto;
 use crate::formula_check::formula_check_dto;
 use crate::phonetic::frozen_pane_dto;
 use crate::{
@@ -23,8 +24,8 @@ use crate::{
     FormulaCheckRequestDto, FunctionCatalogEntryDto, FunctionCatalogPageDto,
     FunctionCatalogPageRequestDto, FunctionCatalogReportDto, FunctionUsageEntryDto,
     FunctionUsageReportDto, INTEROP_FUNCTION_USAGE_SCHEMA_VERSION, INTEROP_SCHEMA_VERSION,
-    InteropError, RangePageDto, RangeRequestDto, SheetSummaryDto, TableColumnDto, TableSummaryDto,
-    WorkbookSummaryDto,
+    InteropError, OutlineSpanDto, RangePageDto, RangeRequestDto, SheetSummaryDto, TableColumnDto,
+    TableSummaryDto, WorkbookSummaryDto,
 };
 
 const UNKNOWN_RESULT_VARIANT: &str = "core_result_variant";
@@ -109,6 +110,32 @@ impl WorkbookSession {
                         .presentation()
                         .frozen_pane(sheet.id())
                         .map(frozen_pane_dto),
+                    tab_color: self
+                        .engine
+                        .draft()
+                        .presentation()
+                        .tab_color(sheet.id())
+                        .map(color_dto),
+                    hidden_columns: hidden_column_ranges(
+                        self.engine.draft().presentation(),
+                        sheet.id(),
+                    ),
+                    row_outlines: outline_spans(
+                        self.engine
+                            .draft()
+                            .presentation()
+                            .row_outlines(sheet.id())
+                            .map(|(row, outline)| (row.get(), row.get(), outline)),
+                    ),
+                    column_outlines: outline_spans(
+                        self.engine
+                            .draft()
+                            .presentation()
+                            .column_outlines(sheet.id())
+                            .iter()
+                            .filter(|span| span.outline() != Outline::default())
+                            .map(|span| (span.first().get(), span.last().get(), span.outline())),
+                    ),
                 })
                 .collect(),
         }
@@ -537,6 +564,59 @@ pub fn function_catalog_page(
 }
 
 /// Writes ascending hidden rows as A1 row ranges, merging consecutive rows (`2:4`).
+/// Returns the hidden columns of a sheet as A1 column ranges such as `D:F`.
+fn hidden_column_ranges(presentation: &DocumentPresentation, sheet_id: SheetId) -> Vec<String> {
+    let mut spans = Vec::<(u32, u32)>::new();
+    for span in presentation
+        .column_outlines(sheet_id)
+        .iter()
+        .filter(|span| span.hidden())
+    {
+        match spans.last_mut() {
+            Some((_, end)) if *end + 1 == span.first().get() => *end = span.last().get(),
+            _ => spans.push((span.first().get(), span.last().get())),
+        }
+    }
+    spans
+        .into_iter()
+        .map(|(start, end)| format!("{}:{}", column_letters(start), column_letters(end)))
+        .collect()
+}
+
+/// Joins consecutive lines sharing an outline state into spans.
+fn outline_spans(lines: impl Iterator<Item = (u32, u32, Outline)>) -> Vec<OutlineSpanDto> {
+    let mut spans = Vec::<OutlineSpanDto>::new();
+    for (first, last, outline) in lines {
+        match spans.last_mut() {
+            Some(span)
+                if span.last + 1 == first
+                    && span.level == outline.level()
+                    && span.collapsed == outline.collapsed() =>
+            {
+                span.last = last;
+            }
+            _ => spans.push(OutlineSpanDto {
+                first,
+                last,
+                level: outline.level(),
+                collapsed: outline.collapsed(),
+            }),
+        }
+    }
+    spans
+}
+
+fn column_letters(column: u32) -> String {
+    CellAddress::from_indices(1, column)
+        .map(|address| {
+            address
+                .to_string()
+                .trim_end_matches(|character: char| character.is_ascii_digit())
+                .to_owned()
+        })
+        .unwrap_or_default()
+}
+
 fn hidden_row_ranges(rows: &[Row]) -> Vec<String> {
     let mut spans = Vec::<(u32, u32)>::new();
     for row in rows {

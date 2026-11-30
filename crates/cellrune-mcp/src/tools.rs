@@ -1091,7 +1091,13 @@ set_phonetics, and clear_phonetics operations, which keep the semantic revision;
 validation operations, which keep it too: set_data_validation with a rule in the shape \
 workbook_data_validations returns, whose cells leave every other rule, clear_data_validations \
 over ranges, remove_data_validation by index, and set_data_validations to replace a sheet's \
-rules. changed_table_ids includes the tables create_table and copy_sheet create.",
+rules; and the sheet authoring operations: clear_range of contents, formats, or all, \
+merge_cells keeping the top-left value, unmerge_cells, and set_rows_hidden, which change what \
+formulas read, and the presentation-only set_columns_hidden, set_row_outline, \
+set_column_outline, set_hyperlink with a target or location, clear_hyperlinks, set_comment and \
+clear_comment for notes (refused on threaded comments), and set_tab_color. The summary reports \
+tab_color, hidden_columns, row_outlines, and column_outlines. changed_table_ids includes the \
+tables create_table and copy_sheet create.",
         annotations(
             title = "Apply workbook changes v2",
             read_only_hint = false,

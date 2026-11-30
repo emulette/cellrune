@@ -636,8 +636,8 @@ pub enum TableChangeV2Dto {
 ///
 /// Existing v1 operations retain their exact tagged JSON shape; the second arm adds the
 /// table-authoring and autoFilter operations, the third the presentation operations: cell
-/// format, column width, row height, frozen pane, and phonetics, and the fourth the data
-/// validation operations.
+/// format, column width, row height, frozen pane, and phonetics, the fourth the data
+/// validation operations, and the fifth the sheet authoring operations.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(untagged)]
 pub enum WorkbookChangeV2Dto {
@@ -653,6 +653,10 @@ pub enum WorkbookChangeV2Dto {
     /// A data validation operation, which keeps the semantic revision.
     #[serde(deserialize_with = "crate::deserialize_object")]
     Validation(crate::DataValidationChangeV2Dto),
+    /// A sheet authoring operation: a range clear, merge, hidden line, outline, hyperlink, note,
+    /// or tab color.
+    #[serde(deserialize_with = "crate::deserialize_object")]
+    Sheet(crate::SheetChangeV2Dto),
 }
 
 /// Ordered, atomic edit-schema-v2 change set.
@@ -1657,7 +1661,7 @@ pub struct TableSummaryDto {
 }
 
 /// Summary of one worksheet.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SheetSummaryDto {
     /// Stable workbook-local sheet identifier.
@@ -1695,6 +1699,34 @@ pub struct SheetSummaryDto {
     /// Frozen rows and columns of the sheet's default view. Omitted when the sheet has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub frozen_pane: Option<crate::FrozenPaneDto>,
+    /// The sheet's tab color. Omitted when it has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tab_color: Option<crate::ColorDto>,
+    /// Hidden columns as ascending A1 column ranges such as `D:F`. Omitted when the sheet hides
+    /// no column.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hidden_columns: Vec<String>,
+    /// Rows in an outline group or summarizing a collapsed one, as ascending spans sharing a
+    /// level and collapsed flag. Omitted when there are none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub row_outlines: Vec<OutlineSpanDto>,
+    /// Columns in an outline group or summarizing a collapsed one, as for `row_outlines`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub column_outlines: Vec<OutlineSpanDto>,
+}
+
+/// An inclusive span of one-based rows or columns sharing an outline level and collapsed flag.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OutlineSpanDto {
+    /// First one-based row or column.
+    pub first: u32,
+    /// Last one-based row or column.
+    pub last: u32,
+    /// Group level from 0 through 7.
+    pub level: u8,
+    /// Whether the groups the span summarizes are collapsed.
+    pub collapsed: bool,
 }
 
 /// Transport-safe versioned workbook semantic fingerprint.
@@ -1708,7 +1740,7 @@ pub struct WorkbookFingerprintDto {
 }
 
 /// Bounded workbook metadata returned without cell contents.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WorkbookSummaryDto {
     /// Interop schema version.

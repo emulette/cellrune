@@ -525,7 +525,7 @@ pub(crate) struct SaveWorkbookArgs {
 }
 
 /// Result of creating or opening one resident workbook session.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SessionStarted {
     /// Interop schema version.
@@ -547,7 +547,7 @@ impl SessionStarted {
 }
 
 /// Result of reading metadata for one resident workbook session.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SessionSummary {
     /// Interop schema version.

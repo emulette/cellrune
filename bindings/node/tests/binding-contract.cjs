@@ -1471,12 +1471,57 @@ async function assertCsv() {
   workbook.close();
 }
 
+async function assertSheetAuthoring() {
+  const workbook = Workbook.create();
+  const receipt = workbook.applyChangesV2(workbook.summary().semanticRevision, [
+    { kind: "setValue", sheet: "Sheet1", address: "A1", value: { kind: "number", value: 1 } },
+    { kind: "setValue", sheet: "Sheet1", address: "B2", value: { kind: "number", value: 2 } },
+    { kind: "mergeCells", sheet: "Sheet1", range: "A1:B2" },
+    { kind: "setRowsHidden", sheet: "Sheet1", first: 4, last: 5, hidden: true },
+    { kind: "setColumnsHidden", sheet: "Sheet1", first: 4, last: 4, hidden: true },
+    { kind: "setRowOutline", sheet: "Sheet1", first: 7, last: 8, level: 1 },
+    { kind: "setHyperlink", sheet: "Sheet1", range: "C1", target: "https://example.com" },
+    { kind: "setComment", sheet: "Sheet1", address: "C5", text: "Check", author: "Ana" },
+    { kind: "setTabColor", sheet: "Sheet1", color: { kind: "argb", argb: "FFFF0000" } },
+  ]);
+  assert.deepEqual(receipt.inverse.unrestored, []);
+  const kinds = new Set(receipt.inverse.changes.map((change) => change.kind));
+  for (const kind of ["unmergeCells", "setRowsHidden", "clearHyperlinks", "clearComment"]) {
+    assert.ok(kinds.has(kind), kind);
+  }
+  await workbook.calculate();
+  const reopened = await Workbook.fromBytes(await workbook.toBytes());
+  const [sheet] = reopened.summary().sheets;
+  assert.deepEqual(sheet.mergedRanges, ["A1:B2"]);
+  assert.deepEqual(sheet.hiddenRows, ["4:5"]);
+  assert.deepEqual(sheet.hiddenColumns, ["D:D"]);
+  assert.deepEqual(sheet.rowOutlines, [{ first: 7, last: 8, level: 1, collapsed: false }]);
+  assert.deepEqual(sheet.tabColor, { kind: "argb", argb: "FFFF0000", tint: 0 });
+  assert.equal(reopened.hyperlinks("Sheet1").entries[0].target, "https://example.com");
+  assert.deepEqual(reopened.comments("Sheet1").entries, [
+    { address: "C5", author: "Ana", text: "Check" },
+  ]);
+  workbook.applyChangesV2(workbook.summary().semanticRevision, receipt.inverse.changes);
+  const [undone] = workbook.summary().sheets;
+  assert.deepEqual(undone.mergedRanges, []);
+  assert.equal("tabColor" in undone || "hiddenColumns" in undone, false);
+  assert.equal(workbook.comments("Sheet1").total, 0);
+  assert.throws(
+    () =>
+      workbook.applyChangesV2(workbook.summary().semanticRevision, [
+        { kind: "clearRange", sheet: "Sheet1", range: "A1", content: "everything" },
+      ]),
+    (error) => error instanceof CellRuneError && error.code === "interop.input.invalid",
+  );
+}
+
 async function main() {
   await assertSheetStructureChanges();
   await assertGridEdits();
   await assertDeleteSheet();
   await assertImportSheet();
   await assertSurfaceAuthoring();
+  await assertSheetAuthoring();
   await assertRangeValues();
   await assertRangeReadForms();
   await assertAbortSignal();

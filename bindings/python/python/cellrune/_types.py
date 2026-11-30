@@ -357,10 +357,24 @@ class FrozenPane(TypedDict):
     columns: int
 
 
+class OutlineSpan(TypedDict):
+    """An inclusive span of one-based rows or columns sharing an outline level and collapsed
+    flag."""
+
+    first: int
+    last: int
+    level: int
+    collapsed: bool
+
+
 class SheetSummaryOptions(TypedDict, total=False):
     auto_filter_filtered_columns: list[int]
     hidden_rows: list[str]
     frozen_pane: FrozenPane
+    tab_color: "Color"
+    hidden_columns: list[str]
+    row_outlines: list[OutlineSpan]
+    column_outlines: list[OutlineSpan]
 
 
 class SheetSummary(SheetSummaryOptions):
@@ -1242,6 +1256,122 @@ class SetDataValidationsChange(TypedDict):
     rules: list[DataValidation]
 
 
+class ClearRangeChange(TypedDict):
+    """Clears the contents, the formats, or both of every cell in a range, as Excel's Clear
+    commands do."""
+
+    kind: Literal["clear_range"]
+    sheet: str
+    range: str
+    content: Literal["contents", "formats", "all"]
+
+
+class MergeCellsChange(TypedDict):
+    """Merges a range, keeping only its top-left value."""
+
+    kind: Literal["merge_cells"]
+    sheet: str
+    range: str
+
+
+class UnmergeCellsChange(TypedDict):
+    """Unmerges every merged range overlapping a range."""
+
+    kind: Literal["unmerge_cells"]
+    sheet: str
+    range: str
+
+
+class SetRowsHiddenChange(TypedDict):
+    """Hides or shows rows; SUBTOTAL and AGGREGATE skip hidden rows."""
+
+    kind: Literal["set_rows_hidden"]
+    sheet: str
+    first: int
+    last: int
+    hidden: bool
+
+
+class SetColumnsHiddenChange(TypedDict):
+    kind: Literal["set_columns_hidden"]
+    sheet: str
+    first: int
+    last: int
+    hidden: bool
+
+
+class OutlineChangeOptions(TypedDict, total=False):
+    collapsed: bool
+
+
+class SetRowOutlineChange(OutlineChangeOptions):
+    """Sets the outline group level, 0 through 7, and collapsed flag of rows."""
+
+    kind: Literal["set_row_outline"]
+    sheet: str
+    first: int
+    last: int
+    level: int
+
+
+class SetColumnOutlineChange(OutlineChangeOptions):
+    """Sets the outline group level, 0 through 7, and collapsed flag of columns."""
+
+    kind: Literal["set_column_outline"]
+    sheet: str
+    first: int
+    last: int
+    level: int
+
+
+class SetHyperlinkChangeOptions(TypedDict, total=False):
+    target: str
+    location: str
+    display: str
+    tooltip: str
+
+
+class SetHyperlinkChange(SetHyperlinkChangeOptions):
+    """Sets a hyperlink over a range, replacing those it overlaps: ``target`` makes an external
+    link, and without one ``location`` names a place in the workbook."""
+
+    kind: Literal["set_hyperlink"]
+    sheet: str
+    range: str
+
+
+class ClearHyperlinksChange(TypedDict):
+    kind: Literal["clear_hyperlinks"]
+    sheet: str
+    range: str
+
+
+class SetCommentChangeOptions(TypedDict, total=False):
+    author: str
+
+
+class SetCommentChange(SetCommentChangeOptions):
+    """Sets a note on a cell, replacing the note there; a cell holding a threaded comment is
+    refused."""
+
+    kind: Literal["set_comment"]
+    sheet: str
+    address: str
+    text: str
+
+
+class ClearCommentChange(TypedDict):
+    kind: Literal["clear_comment"]
+    sheet: str
+    address: str
+
+
+class SetTabColorChange(TypedDict):
+    kind: Literal["set_tab_color"]
+    sheet: str
+    color: ColorInput | None
+
+
 WorkbookChangeV2 = (
     WorkbookChange
     | RenameTableChange
@@ -1262,6 +1392,18 @@ WorkbookChangeV2 = (
     | ClearDataValidationsChange
     | RemoveDataValidationChange
     | SetDataValidationsChange
+    | ClearRangeChange
+    | MergeCellsChange
+    | UnmergeCellsChange
+    | SetRowsHiddenChange
+    | SetColumnsHiddenChange
+    | SetRowOutlineChange
+    | SetColumnOutlineChange
+    | SetHyperlinkChange
+    | ClearHyperlinksChange
+    | SetCommentChange
+    | ClearCommentChange
+    | SetTabColorChange
 )
 
 

@@ -111,7 +111,7 @@ fn font_dto(font: &Font) -> FontDto {
     }
 }
 
-fn color_dto(color: Color) -> ColorDto {
+pub(crate) fn color_dto(color: Color) -> ColorDto {
     let tint = color.tint();
     match color.kind() {
         ColorKind::Argb(value) => ColorDto::Argb {
@@ -317,7 +317,7 @@ fn alignment_from_dto(alignment: &AlignmentEditDto) -> Result<AlignmentEdit, Int
     Ok(converted)
 }
 
-fn color_from_dto(color: ColorDto) -> Result<Color, InteropError> {
+pub(crate) fn color_from_dto(color: ColorDto) -> Result<Color, InteropError> {
     let (color, tint) = match color {
         ColorDto::Argb { argb, tint } => (Color::argb(parse_argb(&argb)?), tint),
         ColorDto::Theme { index, tint } => (Color::theme(index), tint),

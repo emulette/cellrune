@@ -9,6 +9,7 @@ use cellrune::{
     WorkbookSnapshot,
 };
 
+use crate::authoring_dto::sheet_change_dto;
 use crate::convert::visibility_name;
 use crate::format_convert::format_edit_dto;
 use crate::validation_dto::set_data_validations_dto;
@@ -321,6 +322,20 @@ fn change_dto(change: &WorkbookChange, sheets: &mut InverseSheets) -> Option<Wor
             row: row.get(),
             height: *height,
         }),
+        WorkbookChange::ClearRange { sheet_id, .. }
+        | WorkbookChange::MergeCells { sheet_id, .. }
+        | WorkbookChange::UnmergeCells { sheet_id, .. }
+        | WorkbookChange::SetRowsHidden { sheet_id, .. }
+        | WorkbookChange::SetColumnsHidden { sheet_id, .. }
+        | WorkbookChange::SetRowOutline { sheet_id, .. }
+        | WorkbookChange::SetColumnOutline { sheet_id, .. }
+        | WorkbookChange::SetHyperlink { sheet_id, .. }
+        | WorkbookChange::ClearHyperlinks { sheet_id, .. }
+        | WorkbookChange::SetComment { sheet_id, .. }
+        | WorkbookChange::ClearComment { sheet_id, .. }
+        | WorkbookChange::SetTabColor { sheet_id, .. } => {
+            WorkbookChangeV2Dto::Sheet(sheet_change_dto(change, name(names, *sheet_id)?)?)
+        }
         WorkbookChange::SetDataValidations {
             sheet_id,
             validations,

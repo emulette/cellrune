@@ -405,6 +405,13 @@ export interface NativeNumberFormat {
   kind: string
 }
 
+export interface NativeOutlineSpan {
+  first: number
+  last: number
+  level: number
+  collapsed: boolean
+}
+
 export interface NativeRangeCellValue {
   address: string
   value: NativeCalculationResult
@@ -452,6 +459,11 @@ export interface NativeSheetSummary {
   autoFilterFilteredColumns: Array<number>
   hiddenRows: Array<string>
   frozenPane?: NativeFrozenPane
+  /** The tab color as interop JSON, when the sheet has one. */
+  tabColorJson?: string
+  hiddenColumns: Array<string>
+  rowOutlines: Array<NativeOutlineSpan>
+  columnOutlines: Array<NativeOutlineSpan>
 }
 
 export interface NativeTableColumn {

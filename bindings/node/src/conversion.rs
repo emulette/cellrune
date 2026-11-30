@@ -99,6 +99,19 @@ pub struct NativeSheetSummary {
     pub auto_filter_filtered_columns: Vec<u32>,
     pub hidden_rows: Vec<String>,
     pub frozen_pane: Option<NativeFrozenPane>,
+    /// The tab color as interop JSON, when the sheet has one.
+    pub tab_color_json: Option<String>,
+    pub hidden_columns: Vec<String>,
+    pub row_outlines: Vec<NativeOutlineSpan>,
+    pub column_outlines: Vec<NativeOutlineSpan>,
+}
+
+#[napi(object)]
+pub struct NativeOutlineSpan {
+    pub first: u32,
+    pub last: u32,
+    pub level: u32,
+    pub collapsed: bool,
 }
 
 #[napi(object)]
@@ -315,6 +328,17 @@ pub(crate) fn workbook_summary(value: WorkbookSummaryDto) -> NativeWorkbookSumma
                     rows: pane.rows,
                     columns: pane.columns,
                 }),
+                tab_color_json: sheet
+                    .tab_color
+                    .as_ref()
+                    .and_then(|color| serde_json::to_string(color).ok()),
+                hidden_columns: sheet.hidden_columns,
+                row_outlines: sheet.row_outlines.into_iter().map(outline_span).collect(),
+                column_outlines: sheet
+                    .column_outlines
+                    .into_iter()
+                    .map(outline_span)
+                    .collect(),
                 tables: sheet
                     .tables
                     .into_iter()
@@ -680,5 +704,14 @@ fn cell_reference(value: CellReferenceDto) -> NativeCellReference {
         sheet_id: value.sheet_id,
         sheet_name: value.sheet_name,
         address: value.address,
+    }
+}
+
+fn outline_span(span: cellrune_interop::OutlineSpanDto) -> NativeOutlineSpan {
+    NativeOutlineSpan {
+        first: span.first,
+        last: span.last,
+        level: u32::from(span.level),
+        collapsed: span.collapsed,
     }
 }

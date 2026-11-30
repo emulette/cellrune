@@ -243,6 +243,36 @@ def check() -> None:
         {"kind": "clear_phonetics", "sheet": "Sheet1", "address": "A1"},
     ]
     reopened.apply_changes_v2(reopened.summary()["semantic_revision"], presentation)
+    authoring: list[WorkbookChangeV2] = [
+        {"kind": "clear_range", "sheet": "Sheet1", "range": "Z1:Z2", "content": "all"},
+        {"kind": "merge_cells", "sheet": "Sheet1", "range": "X1:Y2"},
+        {"kind": "unmerge_cells", "sheet": "Sheet1", "range": "X1"},
+        {"kind": "set_rows_hidden", "sheet": "Sheet1", "first": 40, "last": 41, "hidden": True},
+        {"kind": "set_columns_hidden", "sheet": "Sheet1", "first": 20, "last": 20, "hidden": True},
+        {"kind": "set_row_outline", "sheet": "Sheet1", "first": 40, "last": 41, "level": 1},
+        {
+            "kind": "set_column_outline",
+            "sheet": "Sheet1",
+            "first": 20,
+            "last": 21,
+            "level": 1,
+            "collapsed": True,
+        },
+        {"kind": "set_hyperlink", "sheet": "Sheet1", "range": "W1", "target": "https://example.com"},
+        {"kind": "clear_hyperlinks", "sheet": "Sheet1", "range": "W1"},
+        {"kind": "set_comment", "sheet": "Sheet1", "address": "W2", "text": "Check", "author": "Ana"},
+        {"kind": "clear_comment", "sheet": "Sheet1", "address": "W2"},
+        {"kind": "set_tab_color", "sheet": "Sheet1", "color": {"kind": "theme", "index": 4}},
+    ]
+    reopened.apply_changes_v2(reopened.summary()["semantic_revision"], authoring)
+    for summary_sheet in reopened.summary()["sheets"]:
+        for outline in summary_sheet.get("row_outlines", []):
+            outline["level"] + outline["first"]
+        for hidden_columns in summary_sheet.get("hidden_columns", []):
+            hidden_columns.upper()
+        tab = summary_sheet.get("tab_color")
+        if tab is not None:
+            tab["kind"].upper()
     try:
         reopened.phonetics("Missing")
     except CellRuneError as error:

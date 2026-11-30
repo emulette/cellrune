@@ -1430,12 +1430,58 @@ def assert_csv() -> None:
         raise AssertionError("an unterminated quote was accepted")
 
 
+def assert_sheet_authoring() -> None:
+    workbook = Workbook.create()
+    revision = workbook.summary()["semantic_revision"]
+    receipt = workbook.apply_changes_v2(
+        revision,
+        [
+            {"kind": "set_value", "sheet": "Sheet1", "address": "A1", "value": {"kind": "number", "value": 1.0}},
+            {"kind": "set_value", "sheet": "Sheet1", "address": "B2", "value": {"kind": "number", "value": 2.0}},
+            {"kind": "merge_cells", "sheet": "Sheet1", "range": "A1:B2"},
+            {"kind": "set_rows_hidden", "sheet": "Sheet1", "first": 4, "last": 5, "hidden": True},
+            {"kind": "set_columns_hidden", "sheet": "Sheet1", "first": 4, "last": 4, "hidden": True},
+            {"kind": "set_row_outline", "sheet": "Sheet1", "first": 7, "last": 8, "level": 1},
+            {"kind": "set_hyperlink", "sheet": "Sheet1", "range": "C1", "target": "https://example.com"},
+            {"kind": "set_comment", "sheet": "Sheet1", "address": "C5", "text": "Check", "author": "Ana"},
+            {"kind": "set_tab_color", "sheet": "Sheet1", "color": {"kind": "argb", "argb": "FFFF0000"}},
+        ],
+    )
+    inverse = receipt["inverse"]
+    assert inverse["unrestored"] == []
+    assert {change["kind"] for change in inverse["changes"]} >= {
+        "unmerge_cells",
+        "set_rows_hidden",
+        "clear_hyperlinks",
+        "clear_comment",
+        "set_tab_color",
+    }
+    workbook.calculate()
+    reopened = Workbook.from_bytes(workbook.to_bytes())
+    sheet = reopened.summary()["sheets"][0]
+    assert sheet["merged_ranges"] == ["A1:B2"]
+    assert sheet["hidden_rows"] == ["4:5"]
+    assert sheet["hidden_columns"] == ["D:D"]
+    assert sheet["row_outlines"] == [{"first": 7, "last": 8, "level": 1, "collapsed": False}]
+    assert sheet["tab_color"] == {"kind": "argb", "argb": "FFFF0000", "tint": 0.0}
+    assert reopened.hyperlinks("Sheet1")["entries"][0]["target"] == "https://example.com"
+    assert reopened.comments("Sheet1")["entries"] == [
+        {"address": "C5", "author": "Ana", "text": "Check"}
+    ]
+    workbook.apply_changes_v2(workbook.summary()["semantic_revision"], inverse["changes"])
+    undone = workbook.summary()["sheets"][0]
+    assert undone["merged_ranges"] == []
+    assert "tab_color" not in undone and "hidden_columns" not in undone
+    assert workbook.comments("Sheet1")["total"] == 0
+
+
 def main() -> None:
     assert_sheet_structure_changes()
     assert_delete_sheet()
     assert_import_sheet()
     assert_grid_edits()
     assert_surface_authoring()
+    assert_sheet_authoring()
     assert_range_values()
     assert_range_read_forms()
     assert_dependencies()

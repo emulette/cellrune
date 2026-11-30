@@ -2,6 +2,7 @@
 
 const { PROTOCOL_DETAIL, protocolError } = require("./errors.js");
 const { normalizeDiagnostic } = require("./diagnostics.js");
+const { normalizeColor } = require("./formats.js");
 const {
   requireObject,
   requireProtocolFinite,
@@ -318,6 +319,15 @@ function normalizeDefinedNameSheetSpan(span) {
   };
 }
 
+function normalizeOutline(span) {
+  return {
+    first: span.first,
+    last: span.last,
+    level: span.level,
+    collapsed: span.collapsed,
+  };
+}
+
 function normalizeSummary(summary) {
   requireObject(summary, "workbook summary");
   return {
@@ -352,6 +362,16 @@ function normalizeSummary(summary) {
               columns: sheet.frozenPane.columns,
             },
           }),
+      ...(sheet.tabColorJson == null
+        ? {}
+        : { tabColor: normalizeColor(JSON.parse(sheet.tabColorJson)) }),
+      ...(sheet.hiddenColumns.length === 0 ? {} : { hiddenColumns: sheet.hiddenColumns }),
+      ...(sheet.rowOutlines.length === 0
+        ? {}
+        : { rowOutlines: sheet.rowOutlines.map(normalizeOutline) }),
+      ...(sheet.columnOutlines.length === 0
+        ? {}
+        : { columnOutlines: sheet.columnOutlines.map(normalizeOutline) }),
       tables: sheet.tables.map((table) => ({
         id: table.id,
         name: table.name,

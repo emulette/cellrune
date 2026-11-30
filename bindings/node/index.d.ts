@@ -642,6 +642,22 @@ export interface SheetSummary {
   readonly hiddenRows?: readonly string[];
   /** Frozen rows and columns of the default view; absent when the sheet has none. */
   readonly frozenPane?: FrozenPane;
+  /** The tab color; absent when the sheet has none. */
+  readonly tabColor?: Color;
+  /** Hidden columns as ascending A1 column ranges such as `D:F`; absent when none. */
+  readonly hiddenColumns?: readonly string[];
+  /** Rows in an outline group or summarizing a collapsed one; absent when none. */
+  readonly rowOutlines?: readonly OutlineSpan[];
+  /** Columns in an outline group or summarizing a collapsed one; absent when none. */
+  readonly columnOutlines?: readonly OutlineSpan[];
+}
+
+/** An inclusive span of one-based rows or columns sharing an outline level and collapsed flag. */
+export interface OutlineSpan {
+  readonly first: number;
+  readonly last: number;
+  readonly level: number;
+  readonly collapsed: boolean;
 }
 
 export interface Precedent {
@@ -1172,6 +1188,73 @@ export type WorkbookChangeV2 =
       readonly kind: "setDataValidations";
       readonly sheet: string;
       readonly rules: readonly DataValidation[];
+    }
+  | {
+      /** Clears the contents, the formats, or both of every cell in a range. */
+      readonly kind: "clearRange";
+      readonly sheet: string;
+      readonly range: string;
+      readonly content: "contents" | "formats" | "all";
+    }
+  | {
+      /**
+       * Merges a range, keeping only its top-left value; refused over another merged range, a
+       * table, an array formula, or a spill range.
+       */
+      readonly kind: "mergeCells";
+      readonly sheet: string;
+      readonly range: string;
+    }
+  | {
+      /** Unmerges every merged range overlapping a range. */
+      readonly kind: "unmergeCells";
+      readonly sheet: string;
+      readonly range: string;
+    }
+  | {
+      /** Hides or shows rows or columns; SUBTOTAL and AGGREGATE skip hidden rows. */
+      readonly kind: "setRowsHidden" | "setColumnsHidden";
+      readonly sheet: string;
+      readonly first: number;
+      readonly last: number;
+      readonly hidden: boolean;
+    }
+  | {
+      /** Sets the outline group level, 0 through 7, and collapsed flag of rows or columns. */
+      readonly kind: "setRowOutline" | "setColumnOutline";
+      readonly sheet: string;
+      readonly first: number;
+      readonly last: number;
+      readonly level: number;
+      readonly collapsed?: boolean;
+    }
+  | {
+      /**
+       * Sets a hyperlink over a range, replacing those it overlaps: `target` makes an external
+       * link, and without one `location` names a place in the workbook.
+       */
+      readonly kind: "setHyperlink";
+      readonly sheet: string;
+      readonly range: string;
+      readonly target?: string | null;
+      readonly location?: string | null;
+      readonly display?: string | null;
+      readonly tooltip?: string | null;
+    }
+  | { readonly kind: "clearHyperlinks"; readonly sheet: string; readonly range: string }
+  | {
+      /** Sets a note on a cell; a cell holding a threaded comment is refused. */
+      readonly kind: "setComment";
+      readonly sheet: string;
+      readonly address: string;
+      readonly text: string;
+      readonly author?: string | null;
+    }
+  | { readonly kind: "clearComment"; readonly sheet: string; readonly address: string }
+  | {
+      readonly kind: "setTabColor";
+      readonly sheet: string;
+      readonly color: ColorInput | null;
     };
 
 export interface EditReceipt {

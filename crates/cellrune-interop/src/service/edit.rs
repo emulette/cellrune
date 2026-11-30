@@ -10,6 +10,7 @@ use cellrune::{
 };
 
 use super::WorkbookSession;
+use crate::authoring_dto::sheet_change;
 use crate::convert::{edit_receipt, edit_receipt_v2, value_from_dto};
 use crate::format_convert::format_change;
 use crate::validation_dto::validation_change;
@@ -725,6 +726,9 @@ pub(super) fn convert_edit_batch_v2(
             }
             WorkbookChangeV2Dto::Validation(change) => {
                 validation_change(converter.resolve(change.sheet())?, change)?
+            }
+            WorkbookChangeV2Dto::Sheet(change) => {
+                sheet_change(converter.resolve(change.sheet())?, change)?
             }
         });
     }
