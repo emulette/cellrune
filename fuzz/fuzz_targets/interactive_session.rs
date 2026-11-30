@@ -3,10 +3,10 @@
 use std::collections::BTreeMap;
 
 use cellrune::{
-    CalculationCellId, CalculationCellResult, CalculationOptions, CancellationToken, CellAddress,
-    CellContent, CellRange, CellValue, Column, EditBatch, FiniteNumber, FormulaText,
-    RecalculationMode, Row, SheetId, SheetName, WorkbookCalculationSession, WorkbookChange,
-    calculate_workbook,
+    CalculationCellId, CalculationCellResult, CalculationIssueCode, CalculationLimitKind,
+    CalculationOptions, CancellationToken, CellAddress, CellContent, CellRange, CellValue, Column,
+    EditBatch, FiniteNumber, FormulaText, RecalculationMode, Row, SheetId, SheetName,
+    WorkbookCalculationSession, WorkbookChange, calculate_workbook,
 };
 use libfuzzer_sys::fuzz_target;
 
@@ -187,10 +187,22 @@ fn structural_edit(session: &mut WorkbookCalculationSession, operation: u8) {
             } else {
                 Some(*cell)
             };
-            if let Some(moved) = moved {
+            // An issue's cycle cells move with the edit too. Its cause is the first failing
+            // precedent in cell order, which a move can reorder, so it is left out here.
+            if let Some(moved) = moved
+                && let Some(expected) = value.moved(|named| {
+                    if named.0 == "Sheet1" {
+                        moves(operation, named.1).map(|address| (named.0.clone(), address))
+                    } else {
+                        Some(named.clone())
+                    }
+                })
+            {
                 assert_eq!(
-                    after_values.get(&(sheet.clone(), moved)),
-                    Some(value),
+                    after_values
+                        .get(&(sheet.clone(), moved))
+                        .map(Stored::without_cause),
+                    Some(expected),
                     "{sheet}!{cell} moved to {moved}"
                 );
             }
@@ -216,21 +228,105 @@ fn structural_edit(session: &mut WorkbookCalculationSession, operation: u8) {
 }
 
 /// The value of every stored cell by sheet name: its literal, or its formula's result.
-fn stored_values(
-    session: &WorkbookCalculationSession,
-) -> BTreeMap<(String, CellAddress), CalculationCellResult> {
+/// A cell by sheet name, since restoring a deleted sheet gives it a new ID.
+type NamedCell = (String, CellAddress);
+
+/// A cell's value or issue, naming the cells an issue points to by sheet name.
+#[derive(Debug, Clone, PartialEq)]
+enum Stored {
+    Value(CellValue),
+    Issue {
+        code: CalculationIssueCode,
+        detail: Option<String>,
+        limit: Option<CalculationLimitKind>,
+        cause: Option<NamedCell>,
+        cycle: Vec<NamedCell>,
+    },
+}
+
+impl Stored {
+    /// Returns this value without its issue's cause.
+    fn without_cause(&self) -> Self {
+        match self {
+            Self::Issue {
+                code,
+                detail,
+                limit,
+                cycle,
+                ..
+            } => Self::Issue {
+                code: *code,
+                detail: detail.clone(),
+                limit: *limit,
+                cause: None,
+                cycle: cycle.clone(),
+            },
+            Self::Value(_) => self.clone(),
+        }
+    }
+
+    /// Returns this value without its issue's cause and with its cycle cells moved by `moves`, or
+    /// `None` when one of them does not move to a known place.
+    fn moved(&self, moves: impl Fn(&NamedCell) -> Option<NamedCell>) -> Option<Self> {
+        let Self::Issue {
+            code,
+            detail,
+            limit,
+            cycle,
+            ..
+        } = self
+        else {
+            return Some(self.clone());
+        };
+        let mut moved_cycle = cycle.iter().map(&moves).collect::<Option<Vec<_>>>()?;
+        moved_cycle.sort();
+        Some(Self::Issue {
+            code: *code,
+            detail: detail.clone(),
+            limit: *limit,
+            cause: None,
+            cycle: moved_cycle,
+        })
+    }
+}
+
+fn stored_values(session: &WorkbookCalculationSession) -> BTreeMap<NamedCell, Stored> {
     let calculation = session
         .calculation()
         .expect("a calculation is installed after every edit");
+    let workbook = session.workbook();
+    let named = |cell: CalculationCellId| -> NamedCell {
+        let sheet = workbook
+            .sheet_by_id(cell.sheet_id())
+            .expect("an issue names a cell of the workbook");
+        (sheet.name().as_str().to_owned(), cell.address())
+    };
     let mut values = BTreeMap::new();
-    for sheet in session.workbook().sheets() {
+    for sheet in workbook.sheets() {
         for cell in sheet.cells() {
             let value = match cell.content() {
-                CellContent::Literal(value) => CalculationCellResult::Value(value.clone()),
-                CellContent::Formula(_) => calculation
+                CellContent::Literal(value) => Stored::Value(value.clone()),
+                CellContent::Formula(_) => match calculation
                     .cell(CalculationCellId::new(sheet.id(), cell.address()))
                     .expect("every formula has a result")
-                    .clone(),
+                {
+                    CalculationCellResult::Value(value) => Stored::Value(value.clone()),
+                    CalculationCellResult::Unavailable(issue) => {
+                        let mut cycle = issue
+                            .cycle_cells()
+                            .iter()
+                            .map(|cell| named(*cell))
+                            .collect::<Vec<_>>();
+                        cycle.sort();
+                        Stored::Issue {
+                            code: issue.code(),
+                            detail: issue.detail().map(str::to_owned),
+                            limit: issue.limit(),
+                            cause: issue.cause().map(named),
+                            cycle,
+                        }
+                    }
+                },
             };
             values.insert((sheet.name().as_str().to_owned(), cell.address()), value);
         }
