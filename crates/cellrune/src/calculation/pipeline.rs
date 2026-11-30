@@ -1,11 +1,10 @@
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
-use std::sync::Arc;
 
 use super::ast::{Expr, SheetPrefix};
 use super::convert::cell_from_value;
 use super::error::parse_error_detail;
-use super::eval::{CompiledWorkbook, Engine, internal_to_public, public_to_internal};
+use super::eval::{CompiledWorkbook, Engine, IssueMemo, internal_to_public, public_to_internal};
 use super::functions::descriptor::{DependencyKind, ReferenceMetadataKind, Volatility};
 use super::functions::{
     CallableShadow, DynamicFunction, Evaluator, builtin_invocation_arguments_are_reachable,
@@ -344,7 +343,7 @@ fn snapshot_from_incremental_engine_cancellable(
         }
     }
     let direct_unavailable = unsupported.keys().copied().collect::<BTreeSet<_>>();
-    let mut cycle_groups = None;
+    let mut memo = IssueMemo::default();
     let mut cells = BTreeMap::new();
     let mut removed_formulas = BTreeSet::new();
     for public_id in dirty {
@@ -360,40 +359,40 @@ fn snapshot_from_incremental_engine_cancellable(
             removed_formulas.insert(*public_id);
             continue;
         }
-        let result = if let Some(issue) = unsupported.get(&internal_id) {
-            CalculationCellResult::Unavailable(issue.clone())
-        } else if engine.cycle_cells.contains(&internal_id) {
-            let groups = cycle_groups.get_or_insert_with(|| engine.cycle_groups());
-            CalculationCellResult::Unavailable(CalculationIssue::circular(Arc::clone(
-                &groups[&internal_id],
-            )))
-        } else if engine.blocked_cells.contains(&internal_id) {
-            CalculationCellResult::Unavailable(CalculationIssue::blocked_by(
-                engine.blocking_cause(internal_id, &direct_unavailable),
-            ))
-        } else {
-            match engine.cell_value(internal_id) {
-                Value::Error(ErrorKind::ResourceLimit(limit)) => {
-                    CalculationCellResult::Unavailable(CalculationIssue::resource_limit(limit))
+        let result =
+            if let Some(issue) = unsupported.get(&internal_id) {
+                CalculationCellResult::Unavailable(issue.clone())
+            } else if engine.cycle_cells.contains(&internal_id) {
+                CalculationCellResult::Unavailable(CalculationIssue::circular(
+                    engine.cycle_group(internal_id, &mut memo),
+                ))
+            } else if engine.blocked_cells.contains(&internal_id) {
+                CalculationCellResult::Unavailable(CalculationIssue::blocked_by(
+                    engine.blocking_cause(internal_id, &direct_unavailable, &mut memo),
+                ))
+            } else {
+                match engine.cell_value(internal_id) {
+                    Value::Error(ErrorKind::ResourceLimit(limit)) => {
+                        CalculationCellResult::Unavailable(CalculationIssue::resource_limit(limit))
+                    }
+                    Value::Error(ErrorKind::Unsupported) => {
+                        let missing_volatile_input = engine
+                            .parsed_expr(internal_id)
+                            .is_some_and(|expr| misses_volatile_input(engine, internal_id.0, expr));
+                        let issue = if missing_volatile_input {
+                            CalculationIssue::new(CalculationIssueCode::VolatileInputMissing, None)
+                        } else if let Some(cause) =
+                            engine.blocking_cause(internal_id, &direct_unavailable, &mut memo)
+                        {
+                            CalculationIssue::blocked_by(Some(cause))
+                        } else {
+                            CalculationIssue::new(CalculationIssueCode::UnsupportedExpression, None)
+                        };
+                        CalculationCellResult::Unavailable(issue)
+                    }
+                    value => CalculationCellResult::Value(cell_from_value(value)),
                 }
-                Value::Error(ErrorKind::Unsupported) => {
-                    let missing_volatile_input = engine
-                        .parsed_expr(internal_id)
-                        .is_some_and(|expr| misses_volatile_input(engine, internal_id.0, expr));
-                    let issue = if missing_volatile_input {
-                        CalculationIssue::new(CalculationIssueCode::VolatileInputMissing, None)
-                    } else if let Some(cause) =
-                        engine.blocking_cause(internal_id, &direct_unavailable)
-                    {
-                        CalculationIssue::blocked_by(Some(cause))
-                    } else {
-                        CalculationIssue::new(CalculationIssueCode::UnsupportedExpression, None)
-                    };
-                    CalculationCellResult::Unavailable(issue)
-                }
-                value => CalculationCellResult::Value(cell_from_value(value)),
-            }
-        };
+            };
         cells.insert(*public_id, result);
     }
     let view = build_incremental_materialization_cancellable(workbook, engine, cells, cancelled)?;
@@ -585,7 +584,7 @@ fn snapshot_from_engine_cancellable(
             direct_unavailable.insert(cell);
         }
     }
-    let mut cycle_groups = None;
+    let mut memo = IssueMemo::default();
     let mut cells = BTreeMap::new();
     for (sheet_index, sheet) in workbook.sheets().iter().enumerate() {
         for cell in sheet.cells() {
@@ -606,13 +605,12 @@ fn snapshot_from_engine_cancellable(
             } else if let Some(issue) = unsupported.get(&public_id) {
                 CalculationCellResult::Unavailable(issue.clone())
             } else if engine.cycle_cells.contains(&internal_id) {
-                let groups = cycle_groups.get_or_insert_with(|| engine.cycle_groups());
-                CalculationCellResult::Unavailable(CalculationIssue::circular(Arc::clone(
-                    &groups[&internal_id],
-                )))
+                CalculationCellResult::Unavailable(CalculationIssue::circular(
+                    engine.cycle_group(internal_id, &mut memo),
+                ))
             } else if engine.blocked_cells.contains(&internal_id) {
                 CalculationCellResult::Unavailable(CalculationIssue::blocked_by(
-                    engine.blocking_cause(internal_id, &direct_unavailable),
+                    engine.blocking_cause(internal_id, &direct_unavailable, &mut memo),
                 ))
             } else {
                 match engine.cell_value(internal_id) {
@@ -626,7 +624,7 @@ fn snapshot_from_engine_cancellable(
                         let issue = if missing_volatile_input {
                             CalculationIssue::new(CalculationIssueCode::VolatileInputMissing, None)
                         } else if let Some(cause) =
-                            engine.blocking_cause(internal_id, &direct_unavailable)
+                            engine.blocking_cause(internal_id, &direct_unavailable, &mut memo)
                         {
                             CalculationIssue::blocked_by(Some(cause))
                         } else {
@@ -1549,13 +1547,13 @@ fn inspect_let(
     local_scope.truncate(previous_len);
 }
 
-/// Returns the result of one requested cell; `cycle_groups` keeps the engine's cycle groups once
-/// a cycle formula needs them, for the request's other cells.
+/// Returns the result of one requested cell; `memo` keeps what its issue finds for the request's
+/// other cells.
 pub(super) fn target_result(
     workbook: &WorkbookSnapshot,
     engine: &Engine<'_>,
     internal_id: super::runtime::CellId,
-    cycle_groups: &mut Option<BTreeMap<super::runtime::CellId, Arc<[CalculationCellId]>>>,
+    memo: &mut IssueMemo,
 ) -> CalculationCellResult {
     if let Some(result) = engine.retained_result(internal_id) {
         return result.clone();
@@ -1570,14 +1568,13 @@ pub(super) fn target_result(
     }
     let direct_unavailable = BTreeSet::new();
     if engine.cycle_cells.contains(&internal_id) {
-        let groups = cycle_groups.get_or_insert_with(|| engine.cycle_groups());
-        return CalculationCellResult::Unavailable(CalculationIssue::circular(Arc::clone(
-            &groups[&internal_id],
-        )));
+        return CalculationCellResult::Unavailable(CalculationIssue::circular(
+            engine.cycle_group(internal_id, memo),
+        ));
     }
     if engine.blocked_cells.contains(&internal_id) {
         return CalculationCellResult::Unavailable(CalculationIssue::blocked_by(
-            engine.blocking_cause(internal_id, &direct_unavailable),
+            engine.blocking_cause(internal_id, &direct_unavailable, memo),
         ));
     }
     match engine.cell_value(internal_id) {
@@ -1590,7 +1587,9 @@ pub(super) fn target_result(
                 .is_some_and(|expr| misses_volatile_input(engine, sheet_index, expr));
             let issue = if missing_volatile_input {
                 CalculationIssue::new(CalculationIssueCode::VolatileInputMissing, None)
-            } else if let Some(cause) = engine.blocking_cause(internal_id, &direct_unavailable) {
+            } else if let Some(cause) =
+                engine.blocking_cause(internal_id, &direct_unavailable, memo)
+            {
                 CalculationIssue::blocked_by(Some(cause))
             } else {
                 CalculationIssue::new(CalculationIssueCode::UnsupportedExpression, None)

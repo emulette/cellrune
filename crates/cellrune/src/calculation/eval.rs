@@ -1276,6 +1276,14 @@ pub struct Engine<'workbook> {
     reference_cells: u64,
 }
 
+/// What the issues of one result pass share: each area's first cell that could not be calculated
+/// and each cycle formula's cycle, found once for every formula the pass reports.
+#[derive(Default)]
+pub(super) struct IssueMemo {
+    areas: std::collections::HashMap<super::graph::AreaId, Option<CalculationCellId>>,
+    cycle_groups: Option<BTreeMap<CellId, Arc<[CalculationCellId]>>>,
+}
+
 impl<'workbook> Engine<'workbook> {
     pub(super) const fn calculation_options(&self) -> CalculationOptions {
         self.options
@@ -1500,30 +1508,66 @@ impl<'workbook> Engine<'workbook> {
     /// Returns the cell a blocked formula reports as its cause: of the dependencies of `cell`
     /// that could not be calculated (directly unavailable, on or downstream of a cycle, or holding
     /// an engine issue), the first in public cell order, so that every evaluation mode reports the
-    /// same one. `None` when every dependency calculated.
+    /// same one. `None` when every dependency calculated. `memo` keeps each area's first such cell
+    /// for the other formulas of the pass reading it, so a shared range is searched once.
     pub(super) fn blocking_cause(
         &self,
         cell: CellId,
         direct_unavailable: &BTreeSet<CellId>,
+        memo: &mut IssueMemo,
     ) -> Option<CalculationCellId> {
-        let mut first = None::<CalculationCellId>;
-        self.dependencies.any_dependency(cell, |dependency| {
-            let unavailable = direct_unavailable.contains(&dependency)
-                || self.cycle_cells.contains(&dependency)
-                || self.blocked_cells.contains(&dependency)
-                || matches!(
-                    self.cell_value(dependency),
-                    Value::Error(kind) if kind.is_engine_issue()
-                );
-            if unavailable
-                && let Some(public) = internal_to_public(self.workbook, dependency)
-                && first.is_none_or(|current| public < current)
-            {
-                first = Some(public);
-            }
-            false
-        });
-        first
+        let nodes = self.dependencies.dependencies(cell)?;
+        self.first_unavailable(nodes, direct_unavailable, memo)
+    }
+
+    /// Returns the first unavailable cell, in public cell order, that `nodes` reach.
+    fn first_unavailable(
+        &self,
+        nodes: &[DependencyNode],
+        direct_unavailable: &BTreeSet<CellId>,
+        memo: &mut IssueMemo,
+    ) -> Option<CalculationCellId> {
+        nodes
+            .iter()
+            .filter_map(|node| match node {
+                DependencyNode::Cell(dependency) => {
+                    let unavailable = direct_unavailable.contains(dependency)
+                        || self.cycle_cells.contains(dependency)
+                        || self.blocked_cells.contains(dependency)
+                        || matches!(
+                            self.cell_value(*dependency),
+                            Value::Error(kind) if kind.is_engine_issue()
+                        );
+                    unavailable
+                        .then(|| internal_to_public(self.workbook, *dependency))
+                        .flatten()
+                }
+                DependencyNode::Area(area) => {
+                    if let Some(first) = memo.areas.get(area) {
+                        return *first;
+                    }
+                    let first = super::stack::grow(|| {
+                        self.first_unavailable(
+                            self.dependencies.area(*area),
+                            direct_unavailable,
+                            memo,
+                        )
+                    });
+                    memo.areas.insert(*area, first);
+                    first
+                }
+            })
+            .min()
+    }
+
+    /// Returns the cycle of the cycle formula `cell`, from the groups `memo` keeps once found.
+    pub(super) fn cycle_group(
+        &self,
+        cell: CellId,
+        memo: &mut IssueMemo,
+    ) -> Arc<[CalculationCellId]> {
+        let groups = memo.cycle_groups.get_or_insert_with(|| self.cycle_groups());
+        Arc::clone(&groups[&cell])
     }
 
     /// Returns each cycle formula's cycle: the strongly connected component of the dependencies

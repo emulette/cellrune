@@ -101,7 +101,7 @@ impl<'workbook> Engine<'workbook> {
         let mut cells = BTreeMap::new();
         let mut saved_precedents = BTreeMap::new();
         let mut spills = BTreeMap::new();
-        let mut cycle_groups = None;
+        let mut memo = crate::calculation::eval::IssueMemo::default();
         for target in targets {
             if cancelled() {
                 return Err(cancelled_error());
@@ -112,10 +112,7 @@ impl<'workbook> Engine<'workbook> {
                     let owner_result =
                         planner.substituted.get(&owner).cloned().unwrap_or_else(|| {
                             crate::calculation::pipeline::target_result(
-                                workbook,
-                                &engine,
-                                owner,
-                                &mut cycle_groups,
+                                workbook, &engine, owner, &mut memo,
                             )
                         });
                     match owner_result {
@@ -248,9 +245,14 @@ impl Planner<'_> {
         let Some(trust) = self.saved else {
             return;
         };
-        // Planning has not classified cycles yet, so no cycle groups carry over between calls.
-        let result =
-            crate::calculation::pipeline::target_result(engine.workbook, engine, cell, &mut None);
+        // Planning has not classified cycles yet, so nothing an issue finds carries over between
+        // calls.
+        let result = crate::calculation::pipeline::target_result(
+            engine.workbook,
+            engine,
+            cell,
+            &mut crate::calculation::eval::IssueMemo::default(),
+        );
         if !matches!(result, CalculationCellResult::Unavailable(_)) || reads_volatile(engine, cell)
         {
             return;

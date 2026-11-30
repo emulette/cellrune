@@ -5534,3 +5534,61 @@ fn blocked_and_circular_issues_name_their_cause_and_cycle_in_every_mode() {
         );
     }
 }
+
+#[test]
+fn running_sums_over_a_failing_cell_name_it_as_their_cause() {
+    // Each running sum reads a longer range holding the failing B1, so a cause search that walked
+    // every range would visit the column once per formula.
+    const ROWS: u32 = 2_000;
+    let sheet_id = SheetId::new(1).expect("constant sheet ID");
+    let mut changes = vec![WorkbookChange::set_cell_formula(
+        sheet_id,
+        address("B1"),
+        formula("MYSTERY()"),
+    )];
+    for row in 1..=ROWS {
+        if row > 1 {
+            changes.push(WorkbookChange::set_cell_formula(
+                sheet_id,
+                CellAddress::from_indices(row, 2).expect("address"),
+                formula("1+1"),
+            ));
+        }
+        changes.push(WorkbookChange::set_cell_formula(
+            sheet_id,
+            CellAddress::from_indices(row, 3).expect("address"),
+            formula(&format!("SUM(B$1:B{row})")),
+        ));
+    }
+    let mut session = WorkbookCalculationSession::create();
+    session
+        .apply_changes(0, EditBatch::new(changes))
+        .expect("running sums");
+    session
+        .recalculate(
+            RecalculationMode::Full,
+            CalculationOptions::default(),
+            CancellationToken::new(),
+        )
+        .expect("calculation");
+    let calculation = session.calculation().expect("installed");
+    for row in [1, ROWS / 2, ROWS] {
+        let cell = CalculationCellId::new(
+            sheet_id,
+            CellAddress::from_indices(row, 3).expect("address"),
+        );
+        let CalculationCellResult::Unavailable(issue) = calculation
+            .materialized_cell(cell)
+            .expect("result")
+            .result()
+        else {
+            panic!("C{row} calculated");
+        };
+        assert_eq!(issue.code(), CalculationIssueCode::BlockedByUpstream);
+        assert_eq!(
+            issue.cause(),
+            Some(CalculationCellId::new(sheet_id, address("B1"))),
+            "C{row}"
+        );
+    }
+}
