@@ -6542,13 +6542,9 @@ fn literals_under_an_array_formula_do_not_supply_the_near_zero_decision() {
 }
 
 /// A workbook whose `Sheet1!A1` holds a legacy array formula declared over `A1:{end}` with the
-/// follower `B1` stored as a literal.
-fn declared_legacy_array_workbook(end: &str) -> WorkbookSnapshot {
-    let mut sheet = Sheet::new(
-        SheetId::new(1).expect("valid sheet ID"),
-        SheetName::new("Sheet1").expect("valid sheet name"),
-        SheetVisibility::Visible,
-    );
+/// follower `B1` stored as a literal, beside the given formulas of `Sheet1`.
+fn declared_legacy_array_workbook(end: &str, formulas: &[(u32, u32, &str)]) -> WorkbookSnapshot {
+    let mut sheet = formula_sheet(1, "Sheet1", formulas);
     let anchor = CellAddress::from_a1("A1").expect("array anchor");
     let array_formula = FormulaCell::new(
         FormulaDialect::ExcelA1,
@@ -6578,7 +6574,7 @@ fn legacy_arrays_declared_past_the_array_limit_materialize_only_stored_cells() {
         ("J10", limited),
         ("XFD1048576", CalculationOptions::default()),
     ] {
-        let workbook = declared_legacy_array_workbook(end);
+        let workbook = declared_legacy_array_workbook(end, &[]);
         let calculation = calculate_workbook(&workbook, options);
         let materialized = calculation
             .materialized_cells()
@@ -7017,4 +7013,35 @@ fn sheet_qualified_names_read_that_sheets_name_else_the_workbooks() {
         assert_number(&calculation, column, expected, 0.0);
     }
     assert_issue(&calculation, 11, CalculationIssueCode::UnsupportedName);
+}
+
+#[test]
+fn formulas_reading_a_legacy_array_past_the_array_limit_take_its_limit_issue() {
+    let limited = CalculationOptions::default().with_limits(
+        CalculationLimits::default()
+            .with_max_array_cells(10)
+            .expect("positive array limit"),
+    );
+    // K1 reads C3, a cell of the declared range the sheet does not store; K2 reads the stored
+    // follower B1, and K3 the whole range.
+    let workbook = declared_legacy_array_workbook(
+        "J10",
+        &[(1, 11, "C3"), (2, 11, "B1"), (3, 11, "SUM(A1:J10)")],
+    );
+    let calculation = calculate_workbook(&workbook, limited);
+    for reader in ["K1", "K2", "K3"] {
+        let Some(CalculationCellResult::Unavailable(issue)) =
+            calculation.cell(CalculationCellId::new(
+                SheetId::new(1).expect("valid sheet ID"),
+                CellAddress::from_a1(reader).expect("reader address"),
+            ))
+        else {
+            panic!("expected {reader} to be unavailable");
+        };
+        assert_eq!(
+            issue.limit(),
+            Some(CalculationLimitKind::ArrayCells),
+            "{reader}"
+        );
+    }
 }

@@ -1,8 +1,8 @@
 use cellrune::{
     CalculationCellId, CalculationCellResult, CalculationOptions, CellAddress, CellContent,
-    CellValue, ExcelError, OpenOptions, RecalculationWriteOptions, RecalculationWritePolicy,
-    SavedResult, WorkbookDraft, XlsxDocument, XlsxWriteErrorCode, calculate_workbook,
-    open_xlsx_document_bytes, write_xlsx_draft_bytes,
+    CellValue, CsvErrorCode, CsvWriteOptions, ExcelError, OpenOptions, RecalculationWriteOptions,
+    RecalculationWritePolicy, SavedResult, WorkbookDraft, XlsxDocument, XlsxWriteErrorCode,
+    calculate_workbook, open_xlsx_document_bytes, write_csv, write_xlsx_draft_bytes,
 };
 
 use crate::support::generated_xlsx::generated_package;
@@ -107,6 +107,49 @@ fn a_value_typed_into_a_dynamic_spill_is_not_saved_over() {
         .expect_err("the spill result must not replace a typed value"),
         XlsxWriteErrorCode::OutputVerificationFailed
     );
+}
+
+#[test]
+fn a_legacy_array_declared_over_the_whole_sheet_saves_and_exports_without_its_followers() {
+    // A1 declares `{=1}` over the whole sheet, past the default array limit, and B1 stores its
+    // saved follower. Each step visits the cells the sheet stores, not every declared cell.
+    let document = open(
+        r#"<row r="1"><c r="A1"><f t="array" ref="A1:XFD1048576">1</f><v>1</v></c><c r="B1"><v>1</v></c></row>"#,
+    );
+    let draft = WorkbookDraft::from_document(&document);
+    let calculation = calculate_workbook(draft.workbook(), CalculationOptions::default());
+
+    assert_eq!(
+        write_xlsx_draft_bytes(&draft, &calculation, RecalculationWriteOptions::default())
+            .map(|_| ())
+            .expect_err("the unavailable array is incomplete")
+            .code(),
+        XlsxWriteErrorCode::IncompleteCalculation
+    );
+    let output = write_xlsx_draft_bytes(
+        &draft,
+        &calculation,
+        RecalculationWriteOptions::default()
+            .with_policy(RecalculationWritePolicy::InvalidateUnavailable),
+    )
+    .expect("save the invalidated array");
+    let reopened =
+        open_xlsx_document_bytes(output.bytes(), OpenOptions::default()).expect("reopen output");
+    let Some(CellContent::Formula(anchor)) = content(&reopened, "A1") else {
+        panic!("the array anchor remains a formula");
+    };
+    assert_eq!(anchor.saved_result(), &SavedResult::Missing);
+    assert_eq!(content(&reopened, "B1"), None);
+
+    let error = write_csv(
+        draft.workbook(),
+        Some(&calculation),
+        document.workbook().sheets()[0].id(),
+        CsvWriteOptions::default(),
+    )
+    .expect_err("the array has no value to export");
+    assert_eq!(error.code(), CsvErrorCode::UnavailableResult);
+    assert_eq!(error.detail(), Some("A1"));
 }
 
 fn assert_doubles_follow_an_input_edit(cells: &str) {

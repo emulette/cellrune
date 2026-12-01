@@ -2346,13 +2346,23 @@ fn stale_and_cancelled_jobs_never_replace_current_results() {
 #[test]
 fn lookups_over_arrays_stop_soon_after_cancellation() {
     // Each formula searches a computed array, which reads no cell, once per lookup value; run to
-    // the end they take seconds even in a release build.
+    // the end they take seconds even in a release build. XMATCH charges its scan as function work,
+    // so the work limit is lifted for it to run until cancelled.
+    let options = CalculationOptions::default().with_limits(
+        CalculationLimits::default()
+            .with_max_function_iterations(u64::MAX)
+            .expect("positive function iteration limit"),
+    );
     for text in [
         "SUM(IFERROR(MATCH(SEQUENCE(30000),SEQUENCE(30000),0),0))",
         "SUM(IFERROR(MATCH(SEQUENCE(30000)+0.5,SEQUENCE(30000),1),0))",
         "SUM(IFERROR(LOOKUP(SEQUENCE(30000),SEQUENCE(30000)),0))",
         "SUM(IFERROR(VLOOKUP(SEQUENCE(30000),SEQUENCE(30000),1,FALSE),0))",
         "SUM(IFERROR(VLOOKUP(SEQUENCE(30000)+0.5,SEQUENCE(30000),1,TRUE),0))",
+        "SUM(IFERROR(HLOOKUP(SEQUENCE(1,30000),SEQUENCE(1,30000),1,FALSE),0))",
+        "SUM(IFERROR(HLOOKUP(SEQUENCE(1,30000)+0.5,SEQUENCE(1,30000),1,TRUE),0))",
+        "SUM(IFERROR(XMATCH(SEQUENCE(30000),SEQUENCE(30000)),0))",
+        "SUM(IFERROR(XMATCH(SEQUENCE(30000)+0.5,SEQUENCE(30000),-1),0))",
     ] {
         let mut session = WorkbookCalculationSession::create();
         session
@@ -2367,11 +2377,7 @@ fn lookups_over_arrays_stop_soon_after_cancellation() {
             .expect("lookup workbook");
         let token = CancellationToken::new();
         let prepared = session
-            .prepare_recalculation(
-                RecalculationMode::Full,
-                CalculationOptions::default(),
-                token.clone(),
-            )
+            .prepare_recalculation(RecalculationMode::Full, options, token.clone())
             .expect("prepared lookup calculation");
         let canceller = std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_millis(100));
