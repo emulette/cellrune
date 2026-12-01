@@ -24,7 +24,7 @@ pub(super) fn stable_semantic_snapshot(version: CompatibilityVersion) -> String 
             result_kind_name(descriptor.result_kind_for_version(version)),
             sheet_span_name(descriptor.sheet_span_policy()),
             volatility_name(descriptor.volatility()),
-            dependency_name(descriptor.dependency_kind()),
+            dependency_name(descriptor.dependency_kind_for_version(version)),
             storage_policy_name(descriptor.storage_prefix_policy()),
             compatibility_version_name(descriptor.minimum_version()),
             bool_name(descriptor.catalog_returns_array_for_version(version)),
@@ -106,6 +106,7 @@ const fn reference_metadata_name(kind: ReferenceMetadataKind) -> &'static str {
         ReferenceMetadataKind::SheetIndex => "sheet_index",
         ReferenceMetadataKind::SheetCount => "sheet_count",
         ReferenceMetadataKind::AreaCount => "area_count",
+        ReferenceMetadataKind::Geometry => "geometry",
     }
 }
 

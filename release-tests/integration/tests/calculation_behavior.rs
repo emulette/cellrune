@@ -7016,6 +7016,37 @@ fn sheet_qualified_names_read_that_sheets_name_else_the_workbooks() {
 }
 
 #[test]
+fn row_and_column_of_a_range_holding_their_own_cell_are_no_circular_reference() {
+    // Windows Excel 16.0 build 20326: these read only where the reference is, not its cells.
+    let formulas = [
+        (5, 4, "ROW(D5:E5)"),
+        (6, 4, "COLUMN(INDIRECT(\"D:D\"))"),
+        (7, 4, "ROWS(A7:D7)"),
+        (8, 4, "COLUMNS(D8:F8)"),
+        (9, 4, "ROW(INDIRECT(\"R\",FALSE))"),
+        (10, 4, "ROWS(INDIRECT(\"R\",FALSE))"),
+        (11, 4, "ROW(INDIRECT(\"A11:XFD11\"))"),
+        (12, 4, "ROW(D12)"),
+        (13, 4, "COLUMN(INDIRECT(\"C\",FALSE))"),
+    ];
+    let workbook = workbook_with_sheets_and_names(vec![formula_sheet(1, "Sheet1", &formulas)], &[]);
+    let calculation = calculate_workbook(&workbook, CalculationOptions::default());
+    for (row, column, expected) in [
+        (5, 4, 5.0),
+        (6, 4, 4.0),
+        (7, 4, 1.0),
+        (8, 4, 3.0),
+        (9, 4, 9.0),
+        (10, 4, 1.0),
+        (11, 4, 11.0),
+        (12, 4, 12.0),
+        (13, 4, 4.0),
+    ] {
+        assert_number_at(&calculation, row, column, expected, 0.0);
+    }
+}
+
+#[test]
 fn formulas_reading_a_legacy_array_past_the_array_limit_take_its_limit_issue() {
     let limited = CalculationOptions::default().with_limits(
         CalculationLimits::default()

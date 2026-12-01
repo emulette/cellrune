@@ -122,6 +122,8 @@ pub(in crate::calculation) enum ReferenceMetadataKind {
     SheetIndex,
     SheetCount,
     AreaCount,
+    /// Where a reference is and its shape: `ROW`, `COLUMN`, `ROWS`, and `COLUMNS`.
+    Geometry,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -167,6 +169,7 @@ pub(super) struct FunctionDescriptor {
     sheet_span_policy: SheetSpanPolicy,
     volatility: Volatility,
     dependency_kind: DependencyKind,
+    dependency_minimum_version: CompatibilityVersion,
     storage_prefix_policy: StoragePrefixPolicy,
     minimum_version: CompatibilityVersion,
     array_result_minimum_version: CompatibilityVersion,
@@ -191,6 +194,7 @@ impl FunctionDescriptor {
             sheet_span_policy: SheetSpanPolicy::Unsupported,
             volatility: Volatility::None,
             dependency_kind: DependencyKind::Standard,
+            dependency_minimum_version: CompatibilityVersion::Baseline,
             storage_prefix_policy: StoragePrefixPolicy::ExcelNamespaces,
             minimum_version: CompatibilityVersion::Baseline,
             array_result_minimum_version: CompatibilityVersion::Baseline,
@@ -299,6 +303,17 @@ impl FunctionDescriptor {
         self
     }
 
+    /// Gives the descriptor `kind` from `minimum_version`; earlier versions keep the standard kind.
+    const fn with_dependency_kind_from(
+        mut self,
+        kind: DependencyKind,
+        minimum_version: CompatibilityVersion,
+    ) -> Self {
+        self.dependency_kind = kind;
+        self.dependency_minimum_version = minimum_version;
+        self
+    }
+
     const fn with_minimum_version(mut self, version: CompatibilityVersion) -> Self {
         self.minimum_version = version;
         self
@@ -381,6 +396,18 @@ impl FunctionDescriptor {
 
     pub(super) const fn dependency_kind(self) -> DependencyKind {
         self.dependency_kind
+    }
+
+    #[cfg(test)]
+    pub(super) fn dependency_kind_for_version(
+        self,
+        version: CompatibilityVersion,
+    ) -> DependencyKind {
+        if self.dependency_minimum_version <= version {
+            self.dependency_kind
+        } else {
+            DependencyKind::Standard
+        }
     }
 
     pub(super) const fn storage_prefix_policy(self) -> StoragePrefixPolicy {
@@ -531,6 +558,8 @@ macro_rules! function {
 const COLLECT_ACROSS_SHEETS: SheetSpanPolicy = SheetSpanPolicy::CollectAcrossSheets;
 const VALUE_ON_SHEET_SPAN: SheetSpanPolicy = SheetSpanPolicy::ReturnExcelError(ErrorKind::Value);
 const REF_ON_SHEET_SPAN: SheetSpanPolicy = SheetSpanPolicy::ReturnExcelError(ErrorKind::Ref);
+const GEOMETRY_DEPENDENCY: DependencyKind =
+    DependencyKind::ReferenceMetadataOnly(ReferenceMetadataKind::Geometry);
 
 // This is the sole inventory of supported functions and accepted public aliases. Keep behavior
 // flags beside each canonical registration so evaluation, capability analysis and catalog
@@ -759,11 +788,14 @@ const DESCRIPTORS: &[FunctionDescriptor] = &[
     function!(Address, "ADDRESS", Lookup),
     function!(Choose, "CHOOSE", Lookup)
         .with_array_evaluator(ArrayEvaluator::Selection(SelectionFunction::Choose)),
-    function!(Column, "COLUMN", Lookup).with_scalar_array_evaluator_from(
-        ArrayEvaluator::Legacy(LegacyArrayFunction::Column),
-        CompatibilityVersion::V0_2_2,
-    ),
-    function!(Columns, "COLUMNS", Lookup),
+    function!(Column, "COLUMN", Lookup)
+        .with_scalar_array_evaluator_from(
+            ArrayEvaluator::Legacy(LegacyArrayFunction::Column),
+            CompatibilityVersion::V0_2_2,
+        )
+        .with_dependency_kind_from(GEOMETRY_DEPENDENCY, CompatibilityVersion::V0_2_2),
+    function!(Columns, "COLUMNS", Lookup)
+        .with_dependency_kind_from(GEOMETRY_DEPENDENCY, CompatibilityVersion::V0_2_2),
     function!(HLookup, "HLOOKUP", Lookup),
     function!(Hyperlink, "HYPERLINK", Lookup),
     function!(Indirect, "INDIRECT", Lookup)
@@ -778,11 +810,14 @@ const DESCRIPTORS: &[FunctionDescriptor] = &[
         .with_dependency_kind(DependencyKind::DynamicReference(
             DynamicReferenceKind::Offset,
         )),
-    function!(Rows, "ROWS", Lookup),
-    function!(Row, "ROW", Lookup).with_scalar_array_evaluator_from(
-        ArrayEvaluator::Legacy(LegacyArrayFunction::Row),
-        CompatibilityVersion::V0_2_2,
-    ),
+    function!(Rows, "ROWS", Lookup)
+        .with_dependency_kind_from(GEOMETRY_DEPENDENCY, CompatibilityVersion::V0_2_2),
+    function!(Row, "ROW", Lookup)
+        .with_scalar_array_evaluator_from(
+            ArrayEvaluator::Legacy(LegacyArrayFunction::Row),
+            CompatibilityVersion::V0_2_2,
+        )
+        .with_dependency_kind_from(GEOMETRY_DEPENDENCY, CompatibilityVersion::V0_2_2),
     function!(Sheet, "SHEET", Lookup)
         .with_dependency_kind(DependencyKind::ReferenceMetadataOnly(
             ReferenceMetadataKind::SheetIndex,

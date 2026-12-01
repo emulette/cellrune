@@ -4523,6 +4523,67 @@ fn defined_name_edits_recalculate_only_the_formulas_reading_them() {
 }
 
 #[test]
+fn rows_of_a_computed_array_follows_the_values_it_is_computed_from() {
+    let mut session = WorkbookCalculationSession::create();
+    let sheet_id = SheetId::new(1).expect("constant sheet ID");
+    let mut changes: Vec<WorkbookChange> = (1..=3)
+        .map(|row| {
+            WorkbookChange::set_cell_value(
+                sheet_id,
+                address(&format!("A{row}")),
+                number(f64::from(row)),
+            )
+        })
+        .collect();
+    changes.push(WorkbookChange::set_cell_formula(
+        sheet_id,
+        address("B1"),
+        formula("ROWS(FILTER(A1:A3,A1:A3>1)+0)"),
+    ));
+    changes.push(WorkbookChange::set_cell_formula(
+        sheet_id,
+        address("C1"),
+        formula("ROW(B1:C1)+ROWS(A1:A3)"),
+    ));
+    session
+        .apply_changes(0, EditBatch::new(changes))
+        .expect("workbook");
+    session
+        .recalculate(
+            RecalculationMode::Auto,
+            CalculationOptions::default(),
+            CancellationToken::new(),
+        )
+        .expect("initial calculation");
+    let revision = session.workbook().semantic_revision();
+    session
+        .apply_changes(
+            revision,
+            EditBatch::new([WorkbookChange::set_cell_value(
+                sheet_id,
+                address("A1"),
+                number(5.0),
+            )]),
+        )
+        .expect("edit");
+    session
+        .recalculate(
+            RecalculationMode::Incremental,
+            CalculationOptions::default(),
+            CancellationToken::new(),
+        )
+        .expect("incremental recalculation");
+    let calculation = session.calculation().expect("calculation");
+    for (cell, expected) in [("B1", 3.0), ("C1", 4.0)] {
+        assert_eq!(
+            calculation.cell(CalculationCellId::new(sheet_id, address(cell))),
+            Some(&CalculationCellResult::Value(number(expected))),
+            "{cell}"
+        );
+    }
+}
+
+#[test]
 fn edits_of_names_shadowing_built_in_functions_recalculate_their_callers() {
     let mut session = WorkbookCalculationSession::create();
     let sheet_id = SheetId::new(1).expect("constant sheet ID");

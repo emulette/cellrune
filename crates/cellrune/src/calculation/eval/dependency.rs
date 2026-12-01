@@ -6,7 +6,9 @@ use sha2::{Digest, Sha256};
 use super::dependency_areas::AreaNodes;
 use super::{Engine, EvalContext, EvaluationBudget};
 use crate::calculation::ast::{Expr, SheetPrefix, StructuredReference};
-use crate::calculation::functions::descriptor::{DependencyKind, DynamicReferenceKind};
+use crate::calculation::functions::descriptor::{
+    DependencyKind, DynamicReferenceKind, ReferenceMetadataKind,
+};
 use crate::calculation::functions::kernel::{LegacyFunction, LookupFunction};
 use crate::calculation::functions::{
     CallableArity, CallableShadow, DynamicFunction, Evaluator,
@@ -1420,6 +1422,22 @@ impl Engine<'_> {
                     {
                         let mut selection_names = VisitedDefinitions::default();
                         for arg in args {
+                            // Where a written or computed reference is reads none of its cells,
+                            // but the shape of a computed array follows the values it is
+                            // computed from (Windows Excel 16.0 build 20326: `ROW(D5:E5)` in D5
+                            // is 5, not a circular reference).
+                            if kind == ReferenceMetadataKind::Geometry
+                                && self.resolve_reference_value_expr(context, arg).is_err()
+                            {
+                                self.collect_dependency_targets(
+                                    context,
+                                    arg,
+                                    visited,
+                                    local_names,
+                                    output,
+                                );
+                                continue;
+                            }
                             if matches!(
                             kind,
                             crate::calculation::functions::descriptor::ReferenceMetadataKind::FormulaPredicate
