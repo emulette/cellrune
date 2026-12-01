@@ -4584,6 +4584,72 @@ fn rows_of_a_computed_array_follows_the_values_it_is_computed_from() {
 }
 
 #[test]
+fn workbook_names_excel_saves_as_book_qualified_follow_cell_and_name_edits() {
+    // Excel saves `Book!Rate` as `[0]!Rate`.
+    let mut session = WorkbookCalculationSession::create();
+    let sheet_id = SheetId::new(1).expect("constant sheet ID");
+    session
+        .apply_changes(
+            0,
+            EditBatch::new([
+                WorkbookChange::set_cell_value(sheet_id, address("A1"), number(1.0)),
+                WorkbookChange::set_cell_value(sheet_id, address("A2"), number(10.0)),
+                WorkbookChange::set_defined_name(defined_name("Rate", "Sheet1!$A$1")),
+                WorkbookChange::set_cell_formula(sheet_id, address("B1"), formula("[0]!Rate*2")),
+                WorkbookChange::set_cell_formula(sheet_id, address("C1"), formula("A2+1")),
+            ]),
+        )
+        .expect("named workbook");
+    session
+        .recalculate(
+            RecalculationMode::Auto,
+            CalculationOptions::default(),
+            CancellationToken::new(),
+        )
+        .expect("initial calculation");
+    let mut edit = |changes: Vec<WorkbookChange>| {
+        let revision = session.workbook().semantic_revision();
+        session
+            .apply_changes(revision, EditBatch::new(changes))
+            .expect("edit");
+        let delta = session
+            .recalculate(
+                RecalculationMode::Auto,
+                CalculationOptions::default(),
+                CancellationToken::new(),
+            )
+            .expect("recalculation");
+        (
+            delta.mode(),
+            delta.evaluated_count(),
+            session
+                .calculation()
+                .expect("calculation")
+                .cell(CalculationCellId::new(sheet_id, address("B1")))
+                .cloned(),
+        )
+    };
+    let value = |number_value: f64| Some(CalculationCellResult::Value(number(number_value)));
+
+    assert_eq!(
+        edit(vec![WorkbookChange::set_cell_value(
+            sheet_id,
+            address("A1"),
+            number(3.0)
+        )]),
+        (CalculationExecutionMode::Incremental, 1, value(6.0))
+    );
+    let (mode, _, moved) = edit(vec![WorkbookChange::set_defined_name(defined_name(
+        "Rate",
+        "Sheet1!$A$2",
+    ))]);
+    assert_eq!(
+        (mode, moved),
+        (CalculationExecutionMode::Incremental, value(20.0))
+    );
+}
+
+#[test]
 fn edits_of_names_shadowing_built_in_functions_recalculate_their_callers() {
     let mut session = WorkbookCalculationSession::create();
     let sheet_id = SheetId::new(1).expect("constant sheet ID");

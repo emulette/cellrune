@@ -162,6 +162,21 @@ pub struct ExternalWorkbookReference {
     pub target: ExternalReferenceTarget,
 }
 
+impl ExternalWorkbookReference {
+    /// Returns the name of `[0]!Name`, which Excel saves for `Book!Name`: the workbook-scope name
+    /// of this workbook, whichever sheet the formula is on.
+    pub fn this_workbook_name(&self) -> Option<&str> {
+        match &self.target {
+            ExternalReferenceTarget::DefinedName(name)
+                if self.workbook.as_ref() == "[0]" && self.sheet.is_none() =>
+            {
+                Some(name)
+            }
+            _ => None,
+        }
+    }
+}
+
 #[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FormulaDisplayMode {
@@ -340,6 +355,16 @@ impl Expr {
     /// implementation cannot be destructured by value.
     pub(super) fn take(&mut self) -> Self {
         std::mem::replace(self, Self::Missing)
+    }
+
+    /// Reports whether this names a defined name of this workbook: `Name`, `Sheet!Name`, or
+    /// `[0]!Name`.
+    pub(super) fn is_defined_name_use(&self) -> bool {
+        match self {
+            Self::Name(_) | Self::QualifiedName { .. } => true,
+            Self::ExternalReference(reference) => reference.this_workbook_name().is_some(),
+            _ => false,
+        }
     }
 
     #[allow(dead_code)]

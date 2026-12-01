@@ -913,13 +913,9 @@ fn expr_volatility(
         | Expr::ErrorLit(_)
         | Expr::Ref(_)
         | Expr::StructuredRef(_)
-        | Expr::ExternalReference(_)
         | Expr::Missing => VolatileInputs::default(),
-        Expr::QualifiedName {
-            sheet: prefix,
-            name,
-        } => engine
-            .resolve_qualified_name_expr(prefix, name)
+        Expr::QualifiedName { .. } | Expr::ExternalReference(_) => engine
+            .resolve_qualified_use(expr)
             .filter(|(id, _)| names.insert(id.clone()))
             .map_or_else(VolatileInputs::default, |(id, named)| {
                 expr_volatility(
@@ -1440,6 +1436,18 @@ fn inspect_expr(
             }
             Expr::StructuredRef(_) => {}
             Expr::ExternalReference(reference) => {
+                if let Some(name) = reference.this_workbook_name() {
+                    inspect_qualified_name(
+                        engine,
+                        sheet,
+                        engine.resolve_workbook_name_expr(name),
+                        name,
+                        policy,
+                        names,
+                        issues,
+                    );
+                    return;
+                }
                 let mut detail = reference.workbook.to_string();
                 if let Some(sheet) = &reference.sheet {
                     detail.push_str(sheet);
@@ -1456,26 +1464,15 @@ fn inspect_expr(
             Expr::QualifiedName {
                 sheet: prefix,
                 name,
-            } => match engine.resolve_qualified_name_expr(prefix, name) {
-                Some((id, named)) => {
-                    if names.insert((id.clone(), policy)) {
-                        inspect_expr(
-                            engine,
-                            sheet.for_definition(id.scope()),
-                            named,
-                            policy,
-                            names,
-                            &mut CapabilityScope::default(),
-                            issues,
-                        );
-                    }
-                }
-                None if policy.suppress_missing_names => {}
-                None => issues.push(CalculationIssue::new(
-                    CalculationIssueCode::UnsupportedName,
-                    Some(name.to_string()),
-                )),
-            },
+            } => inspect_qualified_name(
+                engine,
+                sheet,
+                engine.resolve_qualified_name_expr(prefix, name),
+                name,
+                policy,
+                names,
+                issues,
+            ),
             Expr::Number(_)
             | Expr::Text(_)
             | Expr::Logical(_)
@@ -1483,6 +1480,39 @@ fn inspect_expr(
             | Expr::Missing => {}
         }
     })
+}
+
+/// Inspects the definition a qualified name (`Sheet!Name` or `[0]!Name`) resolved to, or reports
+/// the name missing.
+fn inspect_qualified_name(
+    engine: &Engine<'_>,
+    sheet: NameScanContext,
+    resolved: Option<(DefinedLambdaId, &Expr)>,
+    name: &str,
+    policy: CapabilityInspectionPolicy,
+    names: &mut HashSet<(DefinedLambdaId, CapabilityInspectionPolicy)>,
+    issues: &mut Vec<CalculationIssue>,
+) {
+    match resolved {
+        Some((id, named)) => {
+            if names.insert((id.clone(), policy)) {
+                inspect_expr(
+                    engine,
+                    sheet.for_definition(id.scope()),
+                    named,
+                    policy,
+                    names,
+                    &mut CapabilityScope::default(),
+                    issues,
+                );
+            }
+        }
+        None if policy.suppress_missing_names => {}
+        None => issues.push(CalculationIssue::new(
+            CalculationIssueCode::UnsupportedName,
+            Some(name.to_owned()),
+        )),
+    }
 }
 
 /// Inspects the value of the binding at `index` in `local_scope` under the `policy` of a name

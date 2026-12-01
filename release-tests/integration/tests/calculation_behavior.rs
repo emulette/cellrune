@@ -7047,6 +7047,77 @@ fn row_and_column_of_a_range_holding_their_own_cell_are_no_circular_reference() 
 }
 
 #[test]
+fn book_qualified_names_read_the_workbooks_name_only() {
+    // Windows Excel 16.0 build 20326 saves `Book!Name` as `[0]!Name` and reads the workbook's name
+    // even on a sheet with its own name spelled so; a name only a sheet has is #NAME?.
+    let formulas = [
+        (1, 1, "[0]!Dup"),
+        (1, 2, "Dup"),
+        (1, 3, "SUM([0]!Dup,1)"),
+        (1, 4, "ROWS([0]!Block)"),
+        (1, 5, "SUM([0]!Block)"),
+        (1, 6, "[0]!Loc"),
+        (1, 7, "[1]!Remote"),
+    ];
+    let mut first = formula_sheet(1, "Sheet1", &formulas);
+    for (address, value) in [("Z1", 7.0), ("Z2", 8.0), ("Z3", 9.0)] {
+        insert_number(&mut first, address, value);
+    }
+    let name = |text: &str, scope: DefinedNameScope, formula: &str| {
+        DefinedName::new(
+            text,
+            scope,
+            FormulaText::from_xlsx(formula).expect("name formula"),
+            false,
+        )
+        .expect("defined name")
+    };
+    let sheet1 = DefinedNameScope::Sheet(SheetId::new(1).expect("Sheet1"));
+    let workbook = WorkbookSnapshot::new_with_metadata(
+        vec![first, formula_sheet(2, "Sheet2", &[])],
+        vec![
+            name("Dup", DefinedNameScope::Workbook, "Sheet1!$Z$1"),
+            name("Dup", sheet1, "Sheet1!$Z$2"),
+            name("Block", DefinedNameScope::Workbook, "Sheet1!$Z$1:$Z$3"),
+            name(
+                "Loc",
+                DefinedNameScope::Sheet(SheetId::new(2).expect("Sheet2")),
+                "Sheet1!$Z$3",
+            ),
+        ],
+        Vec::new(),
+        DateSystem::Excel1900,
+        CalculationHints::default(),
+        WorkbookSource::default(),
+        Provenance::new(
+            ProviderIdentity::new("calculation-test", "1").expect("provider"),
+            None,
+        ),
+    )
+    .expect("workbook");
+    let report = scan_formula_capabilities(&workbook);
+    assert_eq!(report.supported_count(), 5);
+    assert_capability_issue(
+        &report,
+        6,
+        CalculationIssueCode::UnsupportedName,
+        Some("Loc"),
+    );
+    assert_capability_issue(
+        &report,
+        7,
+        CalculationIssueCode::UnsupportedExpression,
+        Some("[1]"),
+    );
+    let calculation = calculate_workbook(&workbook, CalculationOptions::default());
+    for (column, expected) in [(1, 7.0), (2, 8.0), (3, 8.0), (4, 3.0), (5, 24.0)] {
+        assert_number(&calculation, column, expected, 0.0);
+    }
+    assert_issue(&calculation, 6, CalculationIssueCode::UnsupportedName);
+    assert_issue(&calculation, 7, CalculationIssueCode::UnsupportedExpression);
+}
+
+#[test]
 fn formulas_reading_a_legacy_array_past_the_array_limit_take_its_limit_issue() {
     let limited = CalculationOptions::default().with_limits(
         CalculationLimits::default()

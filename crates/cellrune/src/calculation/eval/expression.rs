@@ -123,6 +123,12 @@ impl Engine<'_> {
                 || scope_error(ErrorKind::Name),
                 |(id, named)| self.eval_definition_scope_value(context, id, named),
             ),
+            Expr::ExternalReference(reference) if reference.this_workbook_name().is_some() => {
+                self.resolve_named_expr(context, expr).map_or_else(
+                    || scope_error(ErrorKind::Name),
+                    |(id, named)| self.eval_definition_scope_value(context, id, named),
+                )
+            }
             Expr::BuiltinCallable(callable) => {
                 self.eval_name_scope_value(context, callable.canonical_name(), Some(*callable))
             }
@@ -248,6 +254,7 @@ impl Engine<'_> {
                 | Expr::QualifiedName { .. }
                 | Expr::BuiltinCallable(_)
                 | Expr::Invoke { .. } => true,
+                Expr::ExternalReference(reference) => reference.this_workbook_name().is_some(),
                 Expr::Call { name, .. } => {
                     function_result_kind(name).is_some_and(|kind| {
                         matches!(
@@ -408,20 +415,24 @@ impl Engine<'_> {
                 .and_then(|rect| self.implicit_intersection_rect(context, rect))
                 .and_then(|rect| self.scalar_reference_cell(context, rect))
                 .map_or_else(Value::Error, |evaluated| evaluated.value),
-            Expr::Name(_) | Expr::QualifiedName { .. } => match self
-                .resolve_named_expr(context, expr)
+            Expr::Name(_) | Expr::QualifiedName { .. } | Expr::ExternalReference(_)
+                if expr.is_defined_name_use() =>
             {
-                Some((id, named)) => match context.enter_defined_name(self.calculation_limits()) {
-                    Ok(_active_name) => self.eval_implicit_intersection(
-                        context
-                            .without_bindings()
-                            .with_defined_name_scope(Some(id.scope())),
-                        named,
-                    ),
-                    Err(kind) => Value::Error(kind),
-                },
-                None => Value::Error(ErrorKind::Name),
-            },
+                match self.resolve_named_expr(context, expr) {
+                    Some((id, named)) => {
+                        match context.enter_defined_name(self.calculation_limits()) {
+                            Ok(_active_name) => self.eval_implicit_intersection(
+                                context
+                                    .without_bindings()
+                                    .with_defined_name_scope(Some(id.scope())),
+                                named,
+                            ),
+                            Err(kind) => Value::Error(kind),
+                        }
+                    }
+                    None => Value::Error(ErrorKind::Name),
+                }
+            }
             Expr::Call { name, args } => {
                 if let Some(scoped) = callable_call_scope(self, context, name, args) {
                     return self.scalar_from_scope(context, &scoped).value;
@@ -469,7 +480,7 @@ impl Engine<'_> {
             Expr::Text(text) => ScalarEvaluation::new(Value::Text(text.clone())),
             Expr::Logical(logical) => ScalarEvaluation::new(Value::Logical(*logical)),
             Expr::ErrorLit(kind) => ScalarEvaluation::new(Value::Error(*kind)),
-            Expr::ExternalReference(_) => {
+            Expr::ExternalReference(reference) if reference.this_workbook_name().is_none() => {
                 ScalarEvaluation::new(Value::Error(ErrorKind::Unsupported))
             }
             Expr::Missing => ScalarEvaluation::new(Value::Blank),
@@ -493,7 +504,7 @@ impl Engine<'_> {
                 context,
                 context.binding(name).expect("binding presence checked"),
             ),
-            Expr::Name(_) | Expr::QualifiedName { .. } => match self
+            Expr::Name(_) | Expr::QualifiedName { .. } | Expr::ExternalReference(_) => match self
                 .resolve_named_expr(context, expr)
             {
                 Some((id, named)) => match context.enter_defined_name(self.calculation_limits()) {
@@ -687,7 +698,9 @@ impl Engine<'_> {
                 context.binding(name).expect("binding presence checked"),
                 evaluation,
             ),
-            Expr::Name(_) | Expr::QualifiedName { .. } => {
+            Expr::Name(_) | Expr::QualifiedName { .. } | Expr::ExternalReference(_)
+                if expr.is_defined_name_use() =>
+            {
                 match self.resolve_named_expr(context, expr) {
                     Some((id, named)) => {
                         let _active_name = context.enter_defined_name(self.calculation_limits())?;
@@ -921,7 +934,9 @@ impl Engine<'_> {
                             .resolve_name_expr_with_id_in_context(context, name)
                             .is_some()
                 }
-                Expr::QualifiedName { .. } => self.resolve_named_expr(context, expr).is_some(),
+                Expr::QualifiedName { .. } | Expr::ExternalReference(_) => {
+                    self.resolve_named_expr(context, expr).is_some()
+                }
                 Expr::Call { name, .. } => {
                     function_result_kind(name).is_some_and(|kind| {
                         matches!(
@@ -1058,7 +1073,7 @@ impl Engine<'_> {
                     | ScopeValue::Callable(_) => None,
                 }
             }
-            Expr::Name(_) | Expr::QualifiedName { .. } => {
+            Expr::Name(_) | Expr::QualifiedName { .. } | Expr::ExternalReference(_) => {
                 let (id, named) = self.resolve_named_expr(context, expr)?;
                 if !names.insert(id.clone()) {
                     return None;
@@ -1111,7 +1126,6 @@ impl Engine<'_> {
             | Expr::Text(_)
             | Expr::Logical(_)
             | Expr::ErrorLit(_)
-            | Expr::ExternalReference(_)
             | Expr::Missing
             | Expr::ImplicitIntersection(_)
             | Expr::Array(_)

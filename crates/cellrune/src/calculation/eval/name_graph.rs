@@ -268,8 +268,33 @@ impl Engine<'_> {
         self.resolve_name_expr_with_id_for_scope(index, Some(scope), name)
     }
 
-    /// Resolves the defined name `expr` reaches: an unqualified name in the context's scope and a
-    /// sheet-qualified one in that sheet's. A LET or LAMBDA binding is no defined name.
+    /// Resolves `[0]!Name`, Excel's saved spelling of `Book!Name`, to the workbook-scope name only:
+    /// a sheet's own name of the same spelling is not read (Windows Excel 16.0 build 20326).
+    pub(in crate::calculation) fn resolve_workbook_name_expr(
+        &self,
+        name: &str,
+    ) -> Option<(DefinedLambdaId, &Expr)> {
+        self.resolve_name_expr_with_id_for_scope(0, Some(DefinedNameScope::Workbook), name)
+    }
+
+    /// Resolves a qualified name, `Sheet!Name` or `[0]!Name`, which reads the same definition in
+    /// any context. Any other expression resolves to none.
+    pub(in crate::calculation) fn resolve_qualified_use(
+        &self,
+        expr: &Expr,
+    ) -> Option<(DefinedLambdaId, &Expr)> {
+        match expr {
+            Expr::QualifiedName { sheet, name } => self.resolve_qualified_name_expr(sheet, name),
+            Expr::ExternalReference(reference) => reference
+                .this_workbook_name()
+                .and_then(|name| self.resolve_workbook_name_expr(name)),
+            _ => None,
+        }
+    }
+
+    /// Resolves the defined name `expr` reaches: an unqualified name in the context's scope, a
+    /// sheet-qualified one in that sheet's, and `[0]!Name` in the workbook's. A LET or LAMBDA
+    /// binding is no defined name.
     pub(in crate::calculation) fn resolve_named_expr(
         &self,
         context: EvalContext<'_>,
@@ -277,8 +302,7 @@ impl Engine<'_> {
     ) -> Option<(DefinedLambdaId, &Expr)> {
         match expr {
             Expr::Name(name) => self.resolve_name_expr_with_id_in_context(context, name),
-            Expr::QualifiedName { sheet, name } => self.resolve_qualified_name_expr(sheet, name),
-            _ => None,
+            _ => self.resolve_qualified_use(expr),
         }
     }
 

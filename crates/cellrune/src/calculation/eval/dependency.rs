@@ -5,7 +5,7 @@ use sha2::{Digest, Sha256};
 
 use super::dependency_areas::AreaNodes;
 use super::{Engine, EvalContext, EvaluationBudget};
-use crate::calculation::ast::{Expr, SheetPrefix, StructuredReference};
+use crate::calculation::ast::{Expr, StructuredReference};
 use crate::calculation::functions::descriptor::{
     DependencyKind, DynamicReferenceKind, ReferenceMetadataKind,
 };
@@ -336,16 +336,15 @@ impl Engine<'_> {
         ))
     }
 
-    /// Resolves a sheet-qualified name such as `Data!Rate` to its definition, in the definition's
-    /// own scope, unless the definition is already being expanded.
+    /// Resolves a qualified name such as `Data!Rate` or `[0]!Rate` to its definition, in the
+    /// definition's own scope, unless the definition is already being expanded.
     fn reachable_qualified_name<'engine, 'scope>(
         &'engine self,
         context: EvalContext<'scope>,
-        sheet: &SheetPrefix,
-        name: &str,
+        expr: &Expr,
         visited: &mut VisitedDefinitions,
     ) -> Option<(EvalContext<'scope>, &'engine Expr)> {
-        let (id, named) = self.resolve_qualified_name_expr(sheet, name)?;
+        let (id, named) = self.resolve_qualified_use(expr)?;
         if !visited.values.insert(id.clone()) {
             return None;
         }
@@ -1028,10 +1027,9 @@ impl Engine<'_> {
                 | Expr::ErrorLit(_)
                 | Expr::Ref(_)
                 | Expr::StructuredRef(_)
-                | Expr::ExternalReference(_)
                 | Expr::Missing => false,
-                Expr::QualifiedName { sheet, name } => self
-                    .reachable_qualified_name(context, sheet, name, visited)
+                Expr::QualifiedName { .. } | Expr::ExternalReference(_) => self
+                    .reachable_qualified_name(context, expr, visited)
                     .is_some_and(|(defined_context, named)| {
                         self.expr_has_unresolved_dynamic_dependency(
                             defined_context,
@@ -1553,13 +1551,10 @@ impl Engine<'_> {
                 | Expr::Text(_)
                 | Expr::Logical(_)
                 | Expr::ErrorLit(_)
-                | Expr::ExternalReference(_)
                 | Expr::Missing => {}
-                // Calculation reports a sheet-qualified name as unsupported, but impact tracking
-                // still follows the cells its definition reads.
-                Expr::QualifiedName { sheet, name } => {
+                Expr::QualifiedName { .. } | Expr::ExternalReference(_) => {
                     if let Some((defined_context, named)) =
-                        self.reachable_qualified_name(context, sheet, name, visited)
+                        self.reachable_qualified_name(context, expr, visited)
                     {
                         self.collect_dependency_targets(
                             defined_context,
@@ -2087,10 +2082,9 @@ impl Engine<'_> {
                 | Expr::ErrorLit(_)
                 | Expr::Ref(_)
                 | Expr::StructuredRef(_)
-                | Expr::ExternalReference(_)
                 | Expr::Missing => false,
-                Expr::QualifiedName { sheet, name } => self
-                    .reachable_qualified_name(context, sheet, name, visited)
+                Expr::QualifiedName { .. } | Expr::ExternalReference(_) => self
+                    .reachable_qualified_name(context, expr, visited)
                     .is_some_and(|(defined_context, named)| {
                         self.expr_contains_dynamic_reference_function(
                             usage,

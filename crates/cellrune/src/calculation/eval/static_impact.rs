@@ -424,11 +424,15 @@ impl FormulaTokens {
                     pending.push(right);
                 }
                 Expr::Array(rows) => pending.extend(rows.iter().flatten()),
+                Expr::ExternalReference(reference) => {
+                    if let Some(name) = reference.this_workbook_name() {
+                        tokens.names.insert(case_insensitive_key(name));
+                    }
+                }
                 Expr::Number(_)
                 | Expr::Text(_)
                 | Expr::Logical(_)
                 | Expr::ErrorLit(_)
-                | Expr::ExternalReference(_)
                 | Expr::Missing => {}
             }
         }
