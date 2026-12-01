@@ -593,7 +593,9 @@ than guessing a name from a different XLSX crate (`calamine`,
   `WorkbookChange::set_hyperlink(sheet, hyperlink)` replaces the links its
   range overlaps and fails with `HyperlinkCountExceeded` where the sheet would
   hold more than 65,530, and `clear_hyperlinks(sheet, range)` removes them. `Comment::note(address, text)` and `.with_author(..)` build a
-  note; `WorkbookChange::set_comment(sheet, note)` and `clear_comment(sheet,
+  note and fail with `CommentTextInvalid` for text or an author holding a
+  character XML 1.0 cannot carry, or an empty author;
+  `WorkbookChange::set_comment(sheet, note)` and `clear_comment(sheet,
   address)` set and remove notes and fail with `CommentThreaded` on a cell
   holding a threaded comment, which no change writes. A minimal write keeps
   every untouched `<hyperlink>`, comment, and VML shape as it is and adds the
