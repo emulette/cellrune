@@ -1273,7 +1273,7 @@ impl WorkbookDraft {
                     sheet_id,
                     hyperlink,
                 } => {
-                    if sheet_by_id_mut(&mut sheets, *sheet_id)?.set_hyperlink(hyperlink.clone()) {
+                    if sheet_by_id_mut(&mut sheets, *sheet_id)?.set_hyperlink(hyperlink.clone())? {
                         presentation.advance_revision()?;
                     }
                 }

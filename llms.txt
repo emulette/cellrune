@@ -587,9 +587,12 @@ than guessing a name from a different XLSX crate (`calamine`,
   `Hyperlink::internal(range, location)` build a link, with
   `.with_location`, `.with_display`, and `.with_tooltip`; text that is empty
   or holds a character XML 1.0 cannot carry fails with
-  `HyperlinkTextInvalid`. `WorkbookChange::set_hyperlink(sheet, hyperlink)`
-  replaces the links its range overlaps, and `clear_hyperlinks(sheet, range)`
-  removes them. `Comment::note(address, text)` and `.with_author(..)` build a
+  `HyperlinkTextInvalid`, and text longer than Excel keeps, in UTF-16 code
+  units a target over 8,192, a location or display text over 2,084, or a
+  tooltip over 255, with `HyperlinkTextTooLong`.
+  `WorkbookChange::set_hyperlink(sheet, hyperlink)` replaces the links its
+  range overlaps and fails with `HyperlinkCountExceeded` where the sheet would
+  hold more than 65,530, and `clear_hyperlinks(sheet, range)` removes them. `Comment::note(address, text)` and `.with_author(..)` build a
   note; `WorkbookChange::set_comment(sheet, note)` and `clear_comment(sheet,
   address)` set and remove notes and fail with `CommentThreaded` on a cell
   holding a threaded comment, which no change writes. A minimal write keeps

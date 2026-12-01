@@ -1,7 +1,7 @@
 //! The changes that bring back a sheet's hidden rows and columns, its outlines, its hyperlinks,
 //! and its notes.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use super::WorkbookChange;
 use crate::{Column, Outline, Row, Sheet, SheetId, WorkbookDraft};
@@ -141,14 +141,18 @@ fn note_changes(sheet: &Sheet, current: &Sheet, target: SheetId) -> Vec<Workbook
 /// those it gained or changed, then the hyperlinks it lost set again. The hyperlinks come back
 /// with their own order changed only where they were set again.
 fn hyperlink_changes(sheet: &Sheet, current: &Sheet, target: SheetId) -> Vec<WorkbookChange> {
+    let (wanted, now) = (
+        sheet.hyperlinks().iter().collect::<HashSet<_>>(),
+        current.hyperlinks().iter().collect::<HashSet<_>>(),
+    );
     let lost = sheet
         .hyperlinks()
         .iter()
-        .filter(|hyperlink| !current.hyperlinks().contains(hyperlink));
+        .filter(|hyperlink| !now.contains(hyperlink));
     let gained = current
         .hyperlinks()
         .iter()
-        .filter(|hyperlink| !sheet.hyperlinks().contains(hyperlink));
+        .filter(|hyperlink| !wanted.contains(hyperlink));
     gained
         .map(|hyperlink| WorkbookChange::clear_hyperlinks(target, hyperlink.range()))
         .chain(lost.map(|hyperlink| WorkbookChange::set_hyperlink(target, hyperlink.clone())))

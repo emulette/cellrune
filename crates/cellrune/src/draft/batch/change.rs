@@ -488,7 +488,8 @@ pub enum WorkbookChange {
         outline: Outline,
     },
     /// Sets a hyperlink over its range, replacing every hyperlink that overlaps it, a
-    /// presentation change.
+    /// presentation change. Fails where the sheet would hold more than Excel's 65,530
+    /// hyperlinks.
     SetHyperlink {
         /// Target sheet.
         sheet_id: SheetId,

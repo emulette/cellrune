@@ -146,6 +146,10 @@ const MESSAGE_SHEET_IMPORT_UNSUPPORTED: &str =
     "a sheet cannot be imported with content the target workbook cannot hold";
 const MESSAGE_MERGED_RANGE_OVERLAP: &str = "a merged range cannot overlap another merged range, a table, an array formula, or a spill range";
 const MESSAGE_HYPERLINK_TEXT_INVALID: &str = "a hyperlink target, location, display text, or tooltip must not be empty or hold a character XML 1.0 cannot carry";
+const MESSAGE_HYPERLINK_TEXT_TOO_LONG: &str =
+    "a hyperlink target, location, display text, or tooltip must not be longer than Excel keeps";
+const MESSAGE_HYPERLINK_COUNT_EXCEEDED: &str =
+    "a sheet must not hold more hyperlinks than Excel keeps";
 const MESSAGE_COMMENT_TEXT_INVALID: &str = "a note's text or author must hold only characters XML 1.0 can carry, and an author must not be empty";
 const MESSAGE_COMMENT_THREADED: &str =
     "a cell holding a threaded comment cannot have a note set or cleared";
@@ -383,6 +387,10 @@ pub enum ValidationErrorCode {
     /// A hyperlink target, location, display text, or tooltip is empty or holds a character
     /// XML 1.0 cannot carry.
     HyperlinkTextInvalid,
+    /// A hyperlink target, location, display text, or tooltip is longer than Excel keeps.
+    HyperlinkTextTooLong,
+    /// A hyperlink edit would leave a sheet with more hyperlinks than Excel keeps.
+    HyperlinkCountExceeded,
     /// A note's text or author holds a character XML 1.0 cannot carry, or its author is empty.
     CommentTextInvalid,
     /// A note edit names a cell holding a threaded comment.
@@ -512,6 +520,8 @@ impl ValidationErrorCode {
             Self::SheetImportUnsupported => "validation.sheet_import_unsupported",
             Self::MergedRangeOverlap => "validation.merged_range_overlap",
             Self::HyperlinkTextInvalid => "validation.hyperlink_text_invalid",
+            Self::HyperlinkTextTooLong => "validation.hyperlink_text_too_long",
+            Self::HyperlinkCountExceeded => "validation.hyperlink_count_exceeded",
             Self::CommentTextInvalid => "validation.comment_text_invalid",
             Self::CommentThreaded => "validation.comment_threaded",
         }
@@ -1058,6 +1068,20 @@ pub enum ValidationError {
         /// The OOXML attribute holding the text: `target`, `location`, `display`, or `tooltip`.
         attribute: &'static str,
     },
+    /// A hyperlink target, location, display text, or tooltip is longer than Excel keeps.
+    HyperlinkTextTooLong {
+        /// The OOXML attribute holding the text: `target`, `location`, `display`, or `tooltip`.
+        attribute: &'static str,
+        /// Excel's limit in UTF-16 code units.
+        limit: usize,
+    },
+    /// A hyperlink edit would leave a sheet with more hyperlinks than Excel keeps.
+    HyperlinkCountExceeded {
+        /// Target sheet.
+        sheet_id: u32,
+        /// Excel's limit of hyperlinks on one worksheet.
+        limit: usize,
+    },
     /// A note's text or author holds a character XML 1.0 cannot carry, or its author is empty.
     CommentTextInvalid {
         /// The invalid part: `text` or `author`.
@@ -1239,6 +1263,8 @@ impl ValidationError {
             Self::SheetImportUnsupported { .. } => ValidationErrorCode::SheetImportUnsupported,
             Self::MergedRangeOverlap { .. } => ValidationErrorCode::MergedRangeOverlap,
             Self::HyperlinkTextInvalid { .. } => ValidationErrorCode::HyperlinkTextInvalid,
+            Self::HyperlinkTextTooLong { .. } => ValidationErrorCode::HyperlinkTextTooLong,
+            Self::HyperlinkCountExceeded { .. } => ValidationErrorCode::HyperlinkCountExceeded,
             Self::CommentTextInvalid { .. } => ValidationErrorCode::CommentTextInvalid,
             Self::CommentThreaded { .. } => ValidationErrorCode::CommentThreaded,
         }
@@ -1668,6 +1694,14 @@ impl fmt::Display for ValidationError {
             Self::HyperlinkTextInvalid { attribute } => {
                 write!(formatter, "{MESSAGE_HYPERLINK_TEXT_INVALID}: {attribute}")
             }
+            Self::HyperlinkTextTooLong { attribute, limit } => write!(
+                formatter,
+                "{MESSAGE_HYPERLINK_TEXT_TOO_LONG}: {attribute} over {limit}"
+            ),
+            Self::HyperlinkCountExceeded { sheet_id, limit } => write!(
+                formatter,
+                "{MESSAGE_HYPERLINK_COUNT_EXCEEDED}: sheet {sheet_id} over {limit}"
+            ),
             Self::CommentTextInvalid { attribute } => {
                 write!(formatter, "{MESSAGE_COMMENT_TEXT_INVALID}: {attribute}")
             }
@@ -2112,6 +2146,14 @@ mod tests {
             (
                 ValidationErrorCode::HyperlinkTextInvalid,
                 "validation.hyperlink_text_invalid",
+            ),
+            (
+                ValidationErrorCode::HyperlinkTextTooLong,
+                "validation.hyperlink_text_too_long",
+            ),
+            (
+                ValidationErrorCode::HyperlinkCountExceeded,
+                "validation.hyperlink_count_exceeded",
             ),
             (
                 ValidationErrorCode::CommentTextInvalid,

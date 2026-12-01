@@ -194,3 +194,85 @@ fn a_hyperlink_replaces_those_it_overlaps_and_refuses_empty_text() {
         ));
     }
 }
+
+#[test]
+fn hyperlink_texts_longer_than_excel_keeps_are_refused() {
+    // Excel counts UTF-16 code units: each emoji is two.
+    let url = |units: usize| {
+        format!(
+            "https://example.com/{}",
+            "\u{1F600}".repeat((units - 20) / 2)
+        )
+    };
+    let text = |units: usize| "x".repeat(units);
+    let link = |target: &str| Hyperlink::external(range("A1"), target);
+    let internal = |location: String| Hyperlink::internal(range("A1"), location);
+    for (attribute, limit, at_limit, over) in [
+        ("target", 8_192, link(&url(8_192)), link(&url(8_194))),
+        (
+            "location",
+            2_084,
+            internal(text(2_084)),
+            internal(text(2_085)),
+        ),
+        (
+            "location",
+            2_084,
+            link("https://example.com/").and_then(|link| link.with_location(text(2_084))),
+            link("https://example.com/").and_then(|link| link.with_location(text(2_085))),
+        ),
+        (
+            "display",
+            2_084,
+            link("https://example.com/").and_then(|link| link.with_display(text(2_084))),
+            link("https://example.com/").and_then(|link| link.with_display(text(2_085))),
+        ),
+        (
+            "tooltip",
+            255,
+            link("https://example.com/").and_then(|link| link.with_tooltip(text(255))),
+            link("https://example.com/").and_then(|link| link.with_tooltip(text(256))),
+        ),
+    ] {
+        assert!(at_limit.is_ok(), "{attribute}");
+        assert_eq!(
+            over,
+            Err(ValidationError::HyperlinkTextTooLong { attribute, limit }),
+            "{attribute}"
+        );
+    }
+}
+
+#[test]
+fn a_sheet_holding_as_many_hyperlinks_as_excel_keeps_refuses_another() {
+    let limit = 65_530;
+    let links = (1..=limit)
+        .map(|row| format!(r#"<hyperlink ref="B{row}" location="Styled!A{row}"/>"#))
+        .collect::<String>();
+    let source = support::replace_part_text(
+        &generated_format_workbook(),
+        SHEET_PART,
+        "</sheetData>",
+        &format!("</sheetData><hyperlinks>{links}</hyperlinks>"),
+    );
+    let (mut draft, sheet) = open(&source);
+    let another = Hyperlink::internal(range("C1"), "Styled!A1").expect("hyperlink");
+    let error = draft
+        .apply_changes(EditBatch::new([WorkbookChange::set_hyperlink(
+            sheet, another,
+        )]))
+        .expect_err("one hyperlink past the limit");
+    assert_eq!(
+        error,
+        ValidationError::HyperlinkCountExceeded {
+            sheet_id: sheet.get(),
+            limit,
+        }
+    );
+    // Replacing a hyperlink keeps the count.
+    let replacement = Hyperlink::internal(range("B1"), "Styled!C3").expect("hyperlink");
+    apply(
+        &mut draft,
+        vec![WorkbookChange::set_hyperlink(sheet, replacement)],
+    );
+}

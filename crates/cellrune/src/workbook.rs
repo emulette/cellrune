@@ -813,20 +813,29 @@ impl Sheet {
 
     /// Replaces the hyperlinks overlapping the range of `hyperlink` with it, after the rest, and
     /// returns whether the hyperlinks changed.
-    pub(crate) fn set_hyperlink(&mut self, hyperlink: Hyperlink) -> bool {
-        if self.hyperlinks.contains(&hyperlink)
-            && self
-                .hyperlinks
-                .iter()
-                .filter(|other| crate::grid::intersect(other.range(), hyperlink.range()).is_some())
-                .count()
-                == 1
-        {
-            return false;
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ValidationError::HyperlinkCountExceeded`] when the sheet would hold more
+    /// hyperlinks than Excel keeps.
+    pub(crate) fn set_hyperlink(&mut self, hyperlink: Hyperlink) -> Result<bool, ValidationError> {
+        let overlapping = self
+            .hyperlinks
+            .iter()
+            .filter(|other| crate::grid::intersect(other.range(), hyperlink.range()).is_some())
+            .count();
+        if overlapping == 1 && self.hyperlinks.contains(&hyperlink) {
+            return Ok(false);
+        }
+        if self.hyperlinks.len() - overlapping >= annotations::MAX_SHEET_HYPERLINKS {
+            return Err(ValidationError::HyperlinkCountExceeded {
+                sheet_id: self.id.get(),
+                limit: annotations::MAX_SHEET_HYPERLINKS,
+            });
         }
         self.clear_hyperlinks(hyperlink.range());
         Arc::make_mut(&mut self.hyperlinks).push(hyperlink);
-        true
+        Ok(true)
     }
 
     /// Sets `note` on its cell, replacing the note there, and returns whether the comments

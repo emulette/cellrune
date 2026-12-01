@@ -96,7 +96,10 @@ inventories, and measurements belong in the linked documentation rather than in 
 - `Hyperlink::external` and `Hyperlink::internal` build a link with an optional location,
   display text, and tooltip; `WorkbookChange::SetHyperlink` sets one over its range, replacing the
   links it overlaps, and `ClearHyperlinks` removes them. Text XML cannot carry is refused with the
-  new code `validation.hyperlink_text_invalid`.
+  new code `validation.hyperlink_text_invalid`. Text longer than Excel opens without repair, in
+  UTF-16 code units a target over 8,192, a location or display text over 2,084, or a tooltip over
+  255, is refused with `validation.hyperlink_text_too_long`, and a link that would leave a sheet
+  with more than 65,530 with `validation.hyperlink_count_exceeded`.
 - `Comment::note` builds a note with an optional author; `WorkbookChange::SetComment` and
   `ClearComment` set and remove notes, writing the comments part, VML drawing, `legacyDrawing`,
   and relationships Excel needs. A cell holding a threaded comment is refused with the new code

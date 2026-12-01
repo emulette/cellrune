@@ -1,13 +1,22 @@
 use crate::table::is_xml_10_character;
 use crate::{CellAddress, CellRange, ValidationError};
 
+/// Excel's length limits for a hyperlink's texts, in UTF-16 code units; Excel repairs a file
+/// holding a longer one by dropping the hyperlink.
+const MAX_TARGET: usize = 8_192;
+const MAX_LOCATION: usize = 2_084;
+const MAX_DISPLAY: usize = 2_084;
+const MAX_TOOLTIP: usize = 255;
+/// Excel keeps at most this many hyperlinks on a worksheet and repairs a file holding more.
+pub(crate) const MAX_SHEET_HYPERLINKS: usize = 65_530;
+
 /// One worksheet hyperlink.
 ///
 /// An external hyperlink names its target through a worksheet relationship; an internal one
 /// names a place in this workbook through `location`, which a sheet rename rewrites as it does in
 /// the saved part. [`crate::WorkbookChange::SetHyperlink`] sets one built with
 /// [`Self::external`] or [`Self::internal`].
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Hyperlink {
     range: CellRange,
     external: bool,
@@ -43,12 +52,13 @@ impl Hyperlink {
     /// # Errors
     ///
     /// Returns [`ValidationError::HyperlinkTextInvalid`] for an empty target or one holding a
-    /// character XML 1.0 cannot carry.
+    /// character XML 1.0 cannot carry, or [`ValidationError::HyperlinkTextTooLong`] for one longer
+    /// than Excel's 8,192 UTF-16 code units.
     pub fn external(range: CellRange, target: impl Into<String>) -> Result<Self, ValidationError> {
         Ok(Self {
             range,
             external: true,
-            target: Some(hyperlink_text("target", target.into())?),
+            target: Some(hyperlink_text("target", target.into(), MAX_TARGET)?),
             location: None,
             display: None,
             tooltip: None,
@@ -61,7 +71,8 @@ impl Hyperlink {
     /// # Errors
     ///
     /// Returns [`ValidationError::HyperlinkTextInvalid`] for an empty location or one holding a
-    /// character XML 1.0 cannot carry.
+    /// character XML 1.0 cannot carry, or [`ValidationError::HyperlinkTextTooLong`] for one longer
+    /// than Excel's 2,084 UTF-16 code units.
     pub fn internal(
         range: CellRange,
         location: impl Into<String>,
@@ -70,7 +81,7 @@ impl Hyperlink {
             range,
             external: false,
             target: None,
-            location: Some(hyperlink_text("location", location.into())?),
+            location: Some(hyperlink_text("location", location.into(), MAX_LOCATION)?),
             display: None,
             tooltip: None,
         })
@@ -80,10 +91,11 @@ impl Hyperlink {
     ///
     /// # Errors
     ///
-    /// Returns [`ValidationError::HyperlinkTextInvalid`] as [`Self::internal`] does.
+    /// Returns [`ValidationError::HyperlinkTextInvalid`] or
+    /// [`ValidationError::HyperlinkTextTooLong`] as [`Self::internal`] does.
     pub fn with_location(self, location: impl Into<String>) -> Result<Self, ValidationError> {
         Ok(Self {
-            location: Some(hyperlink_text("location", location.into())?),
+            location: Some(hyperlink_text("location", location.into(), MAX_LOCATION)?),
             ..self
         })
     }
@@ -94,10 +106,11 @@ impl Hyperlink {
     /// # Errors
     ///
     /// Returns [`ValidationError::HyperlinkTextInvalid`] for empty text or text holding a
-    /// character XML 1.0 cannot carry.
+    /// character XML 1.0 cannot carry, or [`ValidationError::HyperlinkTextTooLong`] for text
+    /// longer than Excel's 2,084 UTF-16 code units.
     pub fn with_display(self, display: impl Into<String>) -> Result<Self, ValidationError> {
         Ok(Self {
-            display: Some(hyperlink_text("display", display.into())?),
+            display: Some(hyperlink_text("display", display.into(), MAX_DISPLAY)?),
             ..self
         })
     }
@@ -106,10 +119,12 @@ impl Hyperlink {
     ///
     /// # Errors
     ///
-    /// Returns [`ValidationError::HyperlinkTextInvalid`] as [`Self::with_display`] does.
+    /// Returns [`ValidationError::HyperlinkTextInvalid`] as [`Self::with_display`] does, or
+    /// [`ValidationError::HyperlinkTextTooLong`] for text longer than Excel's 255 UTF-16 code
+    /// units.
     pub fn with_tooltip(self, tooltip: impl Into<String>) -> Result<Self, ValidationError> {
         Ok(Self {
-            tooltip: Some(hyperlink_text("tooltip", tooltip.into())?),
+            tooltip: Some(hyperlink_text("tooltip", tooltip.into(), MAX_TOOLTIP)?),
             ..self
         })
     }
@@ -159,9 +174,16 @@ impl Hyperlink {
     }
 }
 
-fn hyperlink_text(attribute: &'static str, text: String) -> Result<Box<str>, ValidationError> {
+fn hyperlink_text(
+    attribute: &'static str,
+    text: String,
+    limit: usize,
+) -> Result<Box<str>, ValidationError> {
     if text.is_empty() || !text.chars().all(is_xml_10_character) {
         return Err(ValidationError::HyperlinkTextInvalid { attribute });
+    }
+    if text.encode_utf16().count() > limit {
+        return Err(ValidationError::HyperlinkTextTooLong { attribute, limit });
     }
     Ok(text.into_boxed_str())
 }

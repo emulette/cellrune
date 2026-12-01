@@ -211,6 +211,8 @@ fn registry() -> Vec<Vec<&'static str>> {
             SheetImportUnsupported,
             MergedRangeOverlap,
             HyperlinkTextInvalid,
+            HyperlinkTextTooLong,
+            HyperlinkCountExceeded,
             CommentTextInvalid,
             CommentThreaded,
         ),
