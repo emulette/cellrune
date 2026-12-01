@@ -9,7 +9,7 @@ use crate::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ClearedContent {
-    /// Values and formulas.
+    /// Values and formulas; each cleared cell's formats stay.
     Contents,
     /// Number formats and cell formats.
     Formats,
@@ -71,9 +71,10 @@ pub enum WorkbookChange {
     },
     /// Clears the contents, the formats, or both of every cell in a range.
     ///
-    /// Clearing contents removes each sparse cell of the range as [`Self::ClearCell`] does, with
-    /// the style a cell holding a value carried, and fails where that fails, as on part of an
-    /// array formula. Clearing formats gives each cell
+    /// Clearing contents removes the values and formulas of the range as Excel's Clear Contents
+    /// does: each sparse cell goes as [`Self::ClearCell`] removes it, failing where that fails, as
+    /// on part of an array formula, and its position keeps the cell's style and number format,
+    /// which a value written there later takes. Clearing formats gives each cell
     /// of the range that carries a format of its own the workbook's default style: its font,
     /// fill, border, and alignment, and, for a cell holding a value, its number format. Row and
     /// column styles stay.

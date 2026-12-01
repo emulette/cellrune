@@ -426,6 +426,14 @@ impl WorkbookDraft {
                     for address in clear.default_styled {
                         sheet.reset_blank_cell_style(address);
                     }
+                    for kept in clear.kept_styles {
+                        sheet.keep_blank_cell_style(
+                            kept.address,
+                            kept.index,
+                            &kept.index_number_format,
+                            &kept.number_format,
+                        );
+                    }
                     for edit in clear.changes.into_iter().rev() {
                         queue.push_front(std::borrow::Cow::Owned(edit));
                     }

@@ -18,6 +18,9 @@ pub(crate) struct NewCellStyles {
     /// Whether a valued cell arrived out of row-major order, so `valued_cells` needs sorting.
     valued_cells_unsorted: bool,
     blank_cells: BTreeMap<CellAddress, usize>,
+    /// The number format of each empty position whose own differs from its style's, as a cell
+    /// whose number format was edited leaves when its contents are cleared.
+    blank_number_formats: BTreeMap<CellAddress, NumberFormat>,
     rows: BTreeMap<Row, usize>,
     columns: Vec<(Column, Column, usize)>,
     number_formats: BTreeMap<usize, NumberFormat>,
@@ -35,8 +38,21 @@ impl NewCellStyles {
         index: usize,
         number_format: &NumberFormat,
     ) {
-        self.blank_cells.insert(address, index);
         self.insert_number_format(index, number_format);
+        self.set_blank_cell(address, index, number_format);
+    }
+
+    /// Gives the empty `address` style `index`, whose number format is `index_number_format`,
+    /// with `number_format`, as clearing the contents of a cell keeps the cell's formats.
+    pub(crate) fn keep_blank_cell(
+        &mut self,
+        address: CellAddress,
+        index: usize,
+        index_number_format: &NumberFormat,
+        number_format: &NumberFormat,
+    ) {
+        self.insert_number_format(index, index_number_format);
+        self.set_blank_cell(address, index, number_format);
     }
 
     /// Gives the empty `address` the default style, `cellXfs` index 0, over its row's and
@@ -46,9 +62,40 @@ impl NewCellStyles {
         self.insert_blank_cell(address, 0, &default);
     }
 
-    /// Reports whether the empty positions carry the same styles of their own in both.
-    pub(crate) fn same_blank_cells(&self, other: &Self) -> bool {
-        self.blank_cells == other.blank_cells
+    /// Reports whether the positions carry the same styles of their own in both, leaving out
+    /// those `occupied` reports, where a cell shows its own style instead.
+    pub(crate) fn same_blank_cells(
+        &self,
+        other: &Self,
+        occupied: impl Fn(CellAddress) -> bool,
+    ) -> bool {
+        let positions = self
+            .blank_cells
+            .keys()
+            .chain(other.blank_cells.keys())
+            .filter(|address| !occupied(**address))
+            .collect::<std::collections::BTreeSet<_>>();
+        positions
+            .into_iter()
+            .all(|address| self.blank_cell(*address) == other.blank_cell(*address))
+    }
+
+    /// Returns the style index and number format the empty `address` carries of its own.
+    pub(crate) fn blank_cell(&self, address: CellAddress) -> Option<(usize, &NumberFormat)> {
+        self.blank_cells
+            .contains_key(&address)
+            .then(|| self.style(address))
+            .flatten()
+    }
+
+    /// Reports whether `address` carries a number format other than its style's.
+    pub(crate) fn has_own_number_format(&self, address: CellAddress) -> bool {
+        self.blank_number_formats.contains_key(&address)
+    }
+
+    /// Returns every empty position whose number format is not its style's.
+    pub(crate) fn own_number_format_positions(&self) -> impl Iterator<Item = CellAddress> + '_ {
+        self.blank_number_formats.keys().copied()
     }
 
     /// Records the nonzero style of a source cell that holds a value. Cells usually arrive in
@@ -114,10 +161,16 @@ impl NewCellStyles {
     /// Returns the source style index and number format that a cell written at the empty
     /// `address` receives, or `None` when the default style applies.
     pub(crate) fn style(&self, address: CellAddress) -> Option<(usize, &NumberFormat)> {
+        if let Some(index) = self.blank_cells.get(&address) {
+            return self
+                .blank_number_formats
+                .get(&address)
+                .or_else(|| self.number_formats.get(index))
+                .map(|number_format| (*index, number_format));
+        }
         let index = self
-            .blank_cells
-            .get(&address)
-            .or_else(|| self.rows.get(&address.row()))
+            .rows
+            .get(&address.row())
             .or_else(|| {
                 self.columns
                     .iter()
@@ -171,10 +224,11 @@ impl NewCellStyles {
             .collect::<Vec<_>>();
         styles.extend(
             self.blank_cells
-                .iter()
-                .filter(|(address, _)| on_line(address))
-                .filter_map(|(address, index)| {
-                    Some((*address, *index, self.number_formats.get(index)?.clone()))
+                .keys()
+                .filter(|address| on_line(address))
+                .filter_map(|address| {
+                    let (index, number_format) = self.style(*address)?;
+                    Some((*address, index, number_format.clone()))
                 }),
         );
         styles
@@ -199,6 +253,12 @@ impl NewCellStyles {
             .blank_cells
             .iter()
             .filter_map(|(address, index)| Some((edit.map_address(*address)?, *index)))
+            .collect();
+        self.blank_number_formats = std::mem::take(&mut self.blank_number_formats)
+            .into_iter()
+            .filter_map(|(address, number_format)| {
+                Some((edit.map_address(address)?, number_format))
+            })
             .collect();
         let inherited_line = match edit {
             GridEdit::Insert { at, count, .. } if at > 1 => Some((at - 1, at..at + count)),
@@ -249,8 +309,19 @@ impl NewCellStyles {
             None => {}
         }
         for (address, index, number_format) in inherited {
-            self.blank_cells.insert(address, index);
-            self.insert_number_format(index, &number_format);
+            self.insert_blank_cell(address, index, &number_format);
+        }
+    }
+
+    /// Gives the empty `address` style `index` with `number_format`, recorded apart only where it
+    /// is not the style's own.
+    fn set_blank_cell(&mut self, address: CellAddress, index: usize, number_format: &NumberFormat) {
+        self.blank_cells.insert(address, index);
+        if self.number_formats.get(&index) == Some(number_format) {
+            self.blank_number_formats.remove(&address);
+        } else {
+            self.blank_number_formats
+                .insert(address, number_format.clone());
         }
     }
 

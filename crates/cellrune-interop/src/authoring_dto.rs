@@ -15,7 +15,7 @@ use crate::{ColorDto, InteropError};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ClearedContentDto {
-    /// Values and formulas, as `clear_cell` clears them.
+    /// Values and formulas; each cleared cell's style and number format stay.
     Contents,
     /// Formats: the default style replaces each cell's own.
     Formats,

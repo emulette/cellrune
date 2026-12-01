@@ -1,11 +1,15 @@
 use cellrune::{
-    CalculationOptions, CellAddress, CellContent, CellFormat, CellRange, CellValue, ClearedContent,
-    EditBatch, FormulaText, NumberFormat, OpenOptions, RecalculationWriteOptions, SheetId,
-    ValidationError, WorkbookChange, WorkbookDraft, WriteOptions, calculate_workbook,
-    open_xlsx_document_bytes, write_xlsx_draft_bytes, write_xlsx_draft_edits_bytes,
+    CalculationOptions, CellAddress, CellContent, CellFormat, CellFormatEdit, CellRange, CellValue,
+    ClearedContent, Color, EditBatch, FormulaText, NumberFormat, OpenOptions, PatternFill,
+    RecalculationWriteOptions, SheetId, ValidationError, WorkbookChange, WorkbookDraft,
+    WriteOptions, calculate_workbook, open_xlsx_document_bytes, write_xlsx_draft_bytes,
+    write_xlsx_draft_edits_bytes,
 };
 
+use super::recalculation_write_support as support;
 use crate::support::generated_xlsx::generated_format_workbook;
+
+const SHEET_PART: &str = "xl/worksheets/sheet1.xml";
 
 fn address(a1: &str) -> CellAddress {
     CellAddress::from_a1(a1).expect("address")
@@ -68,35 +72,79 @@ fn written(draft: &WorkbookDraft) -> [WorkbookDraft; 2] {
     .map(|bytes| open(&bytes).0)
 }
 
+fn percent() -> NumberFormat {
+    NumberFormat::built_in(9, cellrune::NumberFormatKind::Number).expect("percent")
+}
+
+/// The ID of the number format a value written at `a1` takes.
+fn written_number_format(draft: &WorkbookDraft, sheet: SheetId, a1: &str) -> Option<u32> {
+    let mut draft = draft.clone();
+    draft
+        .set_cell_value(sheet, address(a1), CellValue::number(1.0).expect("number"))
+        .expect("write");
+    number_format(&draft, sheet, a1)
+}
+
 #[test]
-fn clearing_contents_removes_each_cell_as_clearing_the_cell_does() {
+fn clearing_contents_keeps_each_cleared_cell_format_as_excel_does() {
+    let (mut draft, sheet) = open(&generated_format_workbook());
+    // A1's number format is edited, and E1 is a cell the draft adds with its own.
+    draft
+        .apply_changes(EditBatch::new([
+            WorkbookChange::set_cell_number_format(sheet, address("A1"), percent()),
+            WorkbookChange::set_cell_value(
+                sheet,
+                address("E1"),
+                CellValue::number(4.0).expect("number"),
+            ),
+            WorkbookChange::set_cell_number_format(sheet, address("E1"), percent()),
+        ]))
+        .expect("edits");
+    let positions = ["A1", "B1", "C2", "E1"];
+    let formats = positions.map(|position| format(&draft, sheet, position));
+    clear(&mut draft, sheet, "A1:E2", ClearedContent::Contents);
+    let check = |draft: &WorkbookDraft| {
+        for (position, kept) in positions.iter().zip(&formats) {
+            assert_eq!(content(draft, sheet, position), None, "{position}");
+            assert_eq!(&format(draft, sheet, position), kept, "{position}");
+        }
+        assert_eq!(written_number_format(draft, sheet, "A1"), Some(9));
+        assert_eq!(written_number_format(draft, sheet, "C2"), Some(164));
+        assert_eq!(written_number_format(draft, sheet, "E1"), Some(9));
+    };
+    check(&draft);
+    for reopened in written(&draft) {
+        check(&reopened);
+    }
+}
+
+#[test]
+fn undoing_a_contents_clear_restores_the_worksheet_part() {
     let source = generated_format_workbook();
     let (mut draft, sheet) = open(&source);
-    let (mut one_by_one, _) = open(&source);
-    clear(&mut draft, sheet, "A1:C2", ClearedContent::Contents);
-    one_by_one
-        .apply_changes(EditBatch::new(
-            ["A1", "C2"].map(|position| WorkbookChange::clear_cell(sheet, address(position))),
-        ))
-        .expect("clear cells");
-    for position in ["A1", "B1", "C2"] {
-        assert_eq!(content(&draft, sheet, position), None, "{position}");
-        assert_eq!(
-            format(&draft, sheet, position),
-            format(&one_by_one, sheet, position),
-            "{position}"
-        );
-    }
-    for reopened in written(&draft) {
-        for position in ["A1", "B1", "C2"] {
-            assert_eq!(content(&reopened, sheet, position), None, "{position}");
-            assert_eq!(
-                format(&reopened, sheet, position),
-                format(&draft, sheet, position),
-                "{position}"
-            );
-        }
-    }
+    let receipt = draft
+        .apply_changes(EditBatch::new([WorkbookChange::clear_range(
+            sheet,
+            range("A1:C2"),
+            ClearedContent::Contents,
+        )]))
+        .expect("clear contents");
+    let inverse = receipt.inverse().expect("inverse").clone();
+    assert!(
+        inverse.unrestored().is_empty(),
+        "{:?}",
+        inverse.unrestored()
+    );
+    draft
+        .apply_changes(EditBatch::new(inverse.changes().to_vec()))
+        .expect("undo");
+    let minimal = write_xlsx_draft_edits_bytes(&draft, WriteOptions::default())
+        .expect("minimal write")
+        .into_bytes();
+    assert_eq!(
+        support::part_text(&minimal, SHEET_PART),
+        support::part_text(&source, SHEET_PART)
+    );
 }
 
 #[test]
@@ -206,10 +254,23 @@ fn a_new_workbook_clears_ranges_through_the_canonical_writer() {
                 address("C1"),
                 CellValue::number(7.0).expect("n"),
             ),
+            WorkbookChange::set_cell_value(
+                sheet,
+                address("D1"),
+                CellValue::number(0.25).expect("n"),
+            ),
+            WorkbookChange::set_cell_number_format(sheet, address("D1"), percent.clone()),
+            WorkbookChange::set_cell_format(
+                sheet,
+                address("D1"),
+                CellFormatEdit::new().with_fill(PatternFill::solid(Color::argb(0xFFFF_FF00))),
+            ),
             WorkbookChange::clear_range(sheet, range("A1:A1"), ClearedContent::Formats),
             WorkbookChange::clear_range(sheet, range("B1:B1"), ClearedContent::Contents),
+            WorkbookChange::clear_range(sheet, range("D1:D1"), ClearedContent::Contents),
         ]))
         .expect("edits");
+    let filled = format(&draft, sheet, "D1");
     assert_eq!(number_format(&draft, sheet, "A1"), Some(0));
     assert_eq!(content(&draft, sheet, "B1"), None);
     let calculation = calculate_workbook(draft.workbook(), CalculationOptions::default());
@@ -223,6 +284,10 @@ fn a_new_workbook_clears_ranges_through_the_canonical_writer() {
         content(&reopened, sheet, "C1"),
         Some(CellContent::Literal(CellValue::number(7.0).expect("n")))
     );
+    // D1's contents went and its fill and percent format stayed.
+    assert_eq!(content(&reopened, sheet, "D1"), None);
+    assert_eq!(format(&reopened, sheet, "D1"), filled);
+    assert_eq!(written_number_format(&reopened, sheet, "D1"), Some(9));
 }
 
 #[test]

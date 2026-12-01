@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Cursor, Write};
 
 use zip::CompressionMethod;
@@ -104,10 +104,13 @@ pub(crate) fn write_canonical_draft(
                 (cell.address(), styles.index(cell.number_format(), format))
             })
             .collect::<BTreeMap<_, _>>();
-        for (address, format) in presentation.edited_cell_formats(sheet.id()) {
-            style_indexes
-                .entry(address)
-                .or_insert_with(|| styles.index(&NumberFormat::default(), Some(format)));
+        for address in blank_styled_positions(sheet, presentation) {
+            style_indexes.entry(address).or_insert_with(|| {
+                styles.index(
+                    &sheet.new_cell_number_format(address),
+                    presentation.edited_cell_format(sheet.id(), address),
+                )
+            });
         }
         parts.insert(
             worksheet_part_name(index),
@@ -204,23 +207,26 @@ pub(super) struct StyleRegistry {
 
 impl StyleRegistry {
     /// Registers every cell's number format with the format the draft displays it with, and the
-    /// formats of edited cells that hold no value.
+    /// formats of empty positions that carry an edited format or a number format of their own.
     fn for_draft(draft: &WorkbookDraft) -> Result<Self, XlsxWriteError> {
         let mut keys = Vec::new();
+        let presentation = draft.presentation();
         for sheet in draft.workbook().sheets() {
             for cell in sheet.cells() {
                 keys.push((
                     cell.number_format().clone(),
-                    draft
-                        .presentation()
+                    presentation
                         .edited_cell_format(sheet.id(), cell.address())
                         .cloned(),
                 ));
             }
-            for (address, format) in draft.presentation().edited_cell_formats(sheet.id()) {
-                if sheet.cell(address).is_none() {
-                    keys.push((NumberFormat::default(), Some(format.clone())));
-                }
+            for address in blank_styled_positions(sheet, presentation) {
+                keys.push((
+                    sheet.new_cell_number_format(address),
+                    presentation
+                        .edited_cell_format(sheet.id(), address)
+                        .cloned(),
+                ));
             }
         }
         Self::for_formats(
@@ -443,6 +449,20 @@ fn resolved_spill_range(
 const DEFAULT_FONT_XML: &str =
     r#"<font><sz val="11"/><name val="Calibri"/><family val="2"/><scheme val="minor"/></font>"#;
 const DEFAULT_BORDER_XML: &str = "<border><left/><right/><top/><bottom/><diagonal/></border>";
+
+/// Returns the empty positions of `sheet` that carry an edited format or, as clearing the
+/// contents of a cell with an edited number format leaves, a number format of their own.
+fn blank_styled_positions(
+    sheet: &Sheet,
+    presentation: &crate::DocumentPresentation,
+) -> BTreeSet<CellAddress> {
+    presentation
+        .edited_cell_formats(sheet.id())
+        .map(|(address, _)| address)
+        .chain(sheet.new_cell_styles().own_number_format_positions())
+        .filter(|address| sheet.cell(*address).is_none())
+        .collect()
+}
 
 pub(super) fn generated_worksheet_xml(
     sheet: &Sheet,

@@ -928,7 +928,9 @@ fn format_changes(
         .same_line_styles(current.new_cell_styles())
         || !sheet
             .new_cell_styles()
-            .same_blank_cells(current.new_cell_styles())
+            .same_blank_cells(current.new_cell_styles(), |address| {
+                sheet.cell(address).is_some() && current.cell(address).is_some()
+            })
     {
         unrestored.insert(UnrestoredContent::sheet(
             UnrestoredContentKind::CellFormats,

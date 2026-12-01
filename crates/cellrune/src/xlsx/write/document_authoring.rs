@@ -235,6 +235,24 @@ fn format_edits(draft: &WorkbookDraft) -> BTreeMap<SheetId, BTreeMap<CellAddress
         .collect()
 }
 
+/// Returns the empty positions of every sheet whose number format is not their style's, as
+/// clearing the contents of a cell with an edited number format leaves, by sheet.
+fn own_number_format_cells(draft: &WorkbookDraft) -> BTreeMap<SheetId, BTreeSet<CellAddress>> {
+    draft
+        .workbook()
+        .sheets()
+        .iter()
+        .filter_map(|sheet| {
+            let positions = sheet
+                .new_cell_styles()
+                .own_number_format_positions()
+                .filter(|address| sheet.cell(*address).is_none())
+                .collect::<BTreeSet<_>>();
+            (!positions.is_empty()).then_some((sheet.id(), positions))
+        })
+        .collect()
+}
+
 /// Returns the column width, row height, hidden line, and outline changes of each source sheet
 /// whose lines the draft changed, from `source`, the source presentation moved by the draft's
 /// structural edits, and the hidden rows of `document` moved by them.
@@ -323,6 +341,7 @@ pub(super) fn write_document_package(
     let hyperlink_sheets = changed_hyperlink_sheets(draft, document);
     let note_sheets = changed_note_sheets(draft, document);
     let format_edits = format_edits(draft);
+    let own_number_formats = own_number_format_cells(draft);
     let source_presentation = moved_source_presentation(draft, document);
     let layout_changes = layout_sheets(draft, document, &source_presentation);
     let tab_color_changes = tab_color_sheets(draft, &source_presentation);
@@ -462,6 +481,7 @@ pub(super) fn write_document_package(
         .chain(note_sheets.iter().copied())
         .chain(date_typed_literals.keys().copied())
         .chain(format_edits.keys().copied())
+        .chain(own_number_formats.keys().copied())
         .chain(layout_changes.keys().copied())
         .chain(tab_color_changes.iter().copied())
         .chain(copy_parts.keys().copied())
@@ -597,7 +617,7 @@ pub(super) fn write_document_package(
     let mut style_requests = BTreeMap::<CalculationCellId, StyleRequest>::new();
     for (id, mutation) in draft.cell_mutations().iter() {
         let DraftCellMutation::Upsert {
-            number_format_changed: true,
+            number_format_changed,
             ..
         } = mutation
         else {
@@ -607,6 +627,10 @@ pub(super) fn write_document_package(
             .workbook()
             .sheet_by_id(id.sheet_id())
             .ok_or_else(|| invalid_plan(DETAIL_MISSING_SHEET_PART))?;
+        // A cell written where a cleared cell kept its own number format takes that format.
+        if !number_format_changed && !sheet.new_cell_styles().has_own_number_format(id.address()) {
+            continue;
+        }
         let cell = sheet
             .cell(id.address())
             .ok_or_else(|| invalid_plan(DETAIL_MISSING_SHEET_PART))?;
@@ -664,6 +688,28 @@ pub(super) fn write_document_package(
                     presentation: Some(format.clone()),
                 },
             );
+        }
+    }
+    for (sheet_id, positions) in &own_number_formats {
+        let sheet = draft
+            .workbook()
+            .sheet_by_id(*sheet_id)
+            .ok_or_else(|| invalid_plan(DETAIL_MISSING_SHEET_PART))?;
+        for address in positions {
+            let id = CalculationCellId::new(*sheet_id, *address);
+            if let (false, Some((base_index, number_format))) = (
+                style_requests.contains_key(&id),
+                sheet.new_cell_styles().blank_cell(*address),
+            ) {
+                style_requests.insert(
+                    id,
+                    StyleRequest {
+                        base_index,
+                        format: number_format.clone(),
+                        presentation: None,
+                    },
+                );
+            }
         }
     }
     let existing_style_bytes = styles_part
@@ -750,6 +796,13 @@ pub(super) fn write_document_package(
                     .flat_map(BTreeMap::keys)
                     .copied(),
             )
+            .chain(
+                own_number_formats
+                    .get(&sheet_id)
+                    .into_iter()
+                    .flatten()
+                    .copied(),
+            )
             .chain(copy_addresses)
             .collect::<BTreeSet<_>>();
         let sheet_format_edits = format_edits.get(&sheet_id);
@@ -757,15 +810,23 @@ pub(super) fn write_document_package(
             let id = CalculationCellId::new(sheet_id, address);
             let mutation = draft.cell_mutations().get(&id);
             let formatted = sheet_format_edits.is_some_and(|edits| edits.contains_key(&address));
-            // A formatted position that holds no value keeps its format as an empty styled cell,
-            // as Excel keeps the format of a cell whose content is cleared.
-            if formatted && draft_sheet.cell(address).is_none() {
-                semantic_edits.insert(
-                    address,
-                    WorksheetSemanticEdit::Blank {
-                        style_index: style_indexes.get(&id).copied().unwrap_or(0),
-                    },
-                );
+            // A position that holds no value keeps a format of its own, edited or kept by
+            // clearing its contents, as an empty styled cell, as Excel keeps the format of a cell
+            // whose content is cleared.
+            let blank_style = draft_sheet.cell(address).is_none().then(|| {
+                style_indexes.get(&id).copied().or_else(|| {
+                    if formatted {
+                        return Some(0);
+                    }
+                    draft_sheet
+                        .new_cell_styles()
+                        .blank_cell(address)
+                        .map(|(index, _)| index)
+                        .filter(|index| *index != 0)
+                })
+            });
+            if let Some(Some(style_index)) = blank_style {
+                semantic_edits.insert(address, WorksheetSemanticEdit::Blank { style_index });
                 continue;
             }
             let edit = match mutation {
@@ -1391,6 +1452,13 @@ pub(super) fn write_document_package(
                     .get(sheet_id)
                     .into_iter()
                     .flat_map(BTreeMap::keys)
+                    .copied(),
+            )
+            .chain(
+                own_number_formats
+                    .get(sheet_id)
+                    .into_iter()
+                    .flatten()
                     .copied(),
             )
             .map(|address| {

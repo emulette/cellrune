@@ -1031,13 +1031,31 @@ impl Sheet {
         self.name = name;
     }
 
-    /// Drops the source styles of empty positions and line styles, as an imported sheet's
-    /// formats are carried explicitly.
     /// Gives the empty `address` the default style over its row's and column's.
     pub(crate) fn reset_blank_cell_style(&mut self, address: CellAddress) {
         Arc::make_mut(&mut self.new_cell_styles).reset_blank_cell(address);
     }
 
+    /// Gives the empty `address` source style `index`, whose number format is
+    /// `index_number_format`, with `number_format`, as clearing a cell's contents keeps its
+    /// formats.
+    pub(crate) fn keep_blank_cell_style(
+        &mut self,
+        address: CellAddress,
+        index: usize,
+        index_number_format: &NumberFormat,
+        number_format: &NumberFormat,
+    ) {
+        Arc::make_mut(&mut self.new_cell_styles).keep_blank_cell(
+            address,
+            index,
+            index_number_format,
+            number_format,
+        );
+    }
+
+    /// Drops the source styles of empty positions and line styles, as an imported sheet's
+    /// formats are carried explicitly.
     pub(crate) fn clear_new_cell_styles(&mut self) {
         self.new_cell_styles = Arc::default();
     }

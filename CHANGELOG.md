@@ -81,8 +81,9 @@ inventories, and measurements belong in the linked documentation rather than in 
   passes, and `CancellationToken::with_timeout` sets that deadline a duration from now. Python's calculate, recalculate, preview, targeted, and evaluate calls take `timeout` in
   seconds, Node.js's take `timeoutMs`, and the matching MCP tools take `timeout_ms`.
 - `WorkbookChange::ClearRange` clears the contents, the formats, or both (`ClearedContent`) of a
-  range as Excel's Clear commands do: contents as `ClearCell` clears each cell, formats by giving
-  each cell with a format of its own the default style.
+  range as Excel's Clear commands do: contents by removing each cell as `ClearCell` does while its
+  position keeps the cell's style and number format for a value written there later, formats by
+  giving each cell with a format of its own the default style.
 - `WorkbookChange::MergeCells` merges a range and keeps only its top-left value, refusing one over
   another merged range, a table, an array formula, or a spill range with the new code
   `validation.merged_range_overlap`; `UnmergeCells` unmerges every merge a range touches.
