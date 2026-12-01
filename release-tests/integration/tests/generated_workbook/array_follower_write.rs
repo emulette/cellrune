@@ -152,6 +152,30 @@ fn a_legacy_array_declared_over_the_whole_sheet_saves_and_exports_without_its_fo
     assert_eq!(error.detail(), Some("A1"));
 }
 
+#[test]
+fn dynamic_arrays_of_offset_and_indirect_references_spill_their_cells() {
+    // Windows Excel 16.0 build 20326 saves these as volatile arrays whose followers are
+    // `<f ca="1"/>`, and spills 10, 20, 30.
+    let document = open(
+        r#"<row r="1"><c r="A1"><v>10</v></c><c r="C1" cm="1"><f t="array" aca="1" ref="C1:C3" ca="1">OFFSET(A1:A3,0,0)</f><v>10</v></c><c r="D1" cm="1"><f t="array" aca="1" ref="D1:D3" ca="1">INDIRECT("A1:A3")</f><v>10</v></c><c r="E1" cm="1"><f t="array" aca="1" ref="E1:E3" ca="1">OFFSET(A1,0,0,3,1)</f><v>10</v></c></row><row r="2"><c r="A2"><v>20</v></c><c r="C2"><f ca="1"/><v>20</v></c><c r="D2"><f ca="1"/><v>20</v></c><c r="E2"><f ca="1"/><v>20</v></c></row><row r="3"><c r="A3"><v>30</v></c><c r="C3"><f ca="1"/><v>30</v></c><c r="D3"><f ca="1"/><v>30</v></c><c r="E3"><f ca="1"/><v>30</v></c></row>"#,
+    );
+    let workbook = document.workbook();
+    let sheet = workbook.sheets()[0].id();
+    let calculation = calculate_workbook(workbook, CalculationOptions::default());
+    for column in ["C", "D", "E"] {
+        for (row, value) in [(1, 10.0), (2, 20.0), (3, 30.0)] {
+            let cell = format!("{column}{row}");
+            assert_eq!(
+                calculation
+                    .materialized_cell(CalculationCellId::new(sheet, address(&cell)))
+                    .map(|cell| cell.result()),
+                Some(&CalculationCellResult::Value(number(value))),
+                "{cell}"
+            );
+        }
+    }
+}
+
 fn assert_doubles_follow_an_input_edit(cells: &str) {
     let document = open(cells);
     let reopened = save_calculated(

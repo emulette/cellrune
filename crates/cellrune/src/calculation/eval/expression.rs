@@ -793,6 +793,15 @@ impl Engine<'_> {
                         evaluation.charge(self, cells)?;
                     }
                     Ok(evaluated)
+                } else if call_returns_reference(context, name, args) {
+                    // `OFFSET` and `INDIRECT` give the cells of the reference they return, as a
+                    // written reference does.
+                    let reference = self.resolve_reference_value_expr(context, expr)?;
+                    if reference.has_sheet_span() {
+                        return Err(ErrorKind::Value);
+                    }
+                    let rect = reference.into_single_rect()?;
+                    self.array_evaluation_from_rect(context, rect, evaluation)
                 } else {
                     Ok(ArrayEvaluation::scalar(call_function_evaluation(
                         self, context, name, args,
