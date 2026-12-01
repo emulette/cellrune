@@ -2165,7 +2165,12 @@ than guessing a name from a different XLSX crate (`calamine`,
   argument taking an array reads whole (`INDEX(ROW(A1:A3),2)` is 2,
   `SUMPRODUCT(ROW(A1:A3))` is 6); a formula that is not an array formula
   ends with the first number, and they stay one number where an argument
-  takes a value. `INDIRECT(ref_text, FALSE)` reads R1C1 text (`R2C2`,
+  takes a value. `ROW`, `COLUMN`, `ROWS`, and `COLUMNS` of a reference read
+  only where it is, so one holding the formula's own cell is no circular
+  reference (`=ROW(D5:E5)` in D5 is 5); an array computed from cells, such as
+  `ROWS(FILTER(...)+0)`, reads those cells. A dynamic formula returning the
+  reference of `OFFSET` or `INDIRECT` spills that reference's cells.
+  `INDIRECT(ref_text, FALSE)` reads R1C1 text (`R2C2`,
   `R[-1]C`, `R1C1:R2C3`, `R2`, `C3`, with an optional sheet prefix): a
   relative row or column counts from the formula cell and wraps around the
   sheet's edge, and text that is no R1C1 reference reads only as a name or
@@ -2272,7 +2277,9 @@ than guessing a name from a different XLSX crate (`calamine`,
   when a shape changes.
 - External-workbook references and sheet-qualified defined names are typed by
   the parser. External workbook calculation remains unsupported and never
-  opens or follows the referenced package.
+  opens or follows the referenced package. `[0]!Name`, which Excel saves for
+  `Book!Name`, is no external reference: it reads this workbook's name of that
+  spelling, never a sheet's.
 
 ### Diagnostics and provenance
 

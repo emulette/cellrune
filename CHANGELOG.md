@@ -23,7 +23,8 @@ inventories, and measurements belong in the linked documentation rather than in 
   which it only reported as unrestored.
 - Formulas calculate a defined name qualified by a sheet, such as `Sheet2!Loc` or
   `SUM(Sheet2!Loc)`: the name that sheet holds, else the workbook's name of that spelling, as
-  Excel reads it. Such formulas were unavailable.
+  Excel reads it. Such formulas were unavailable. `[0]!Rate`, as Excel saves `Book!Rate`, reads
+  the workbook's name only, also on a sheet holding a name of that spelling.
 - `TEXTBEFORE` and `TEXTAFTER` take an array of delimiters and cut at the first one found, the
   longest where several start at one position. A whole row or column of delimiters stays
   unavailable.
@@ -198,6 +199,15 @@ inventories, and measurements belong in the linked documentation rather than in 
 - Formulas read defined names and sheet names written without quotes that hold `?`, `\`, or a
   non-ASCII symbol after their first character, such as `x?` and `a€b`, as Excel does; such
   formulas failed to parse, and renaming a name a formula used to one of them failed.
+- `ROW`, `COLUMN`, `ROWS`, and `COLUMNS` of a reference holding their own cell read only where
+  the reference is, as Excel does: `=ROW(D5:E5)` in D5 is 5 and `ROW(INDIRECT("R",FALSE))` the
+  formula's row, where they were circular references. An array computed from cells, such as
+  `ROWS(FILTER(A1:A3,A1:A3>1)+0)`, still reads those cells.
+- A dynamic-array formula returning the reference of `OFFSET` or `INDIRECT`, such as
+  `=OFFSET(A1:A3,0,0)` spilling over a declared C1:C3, spills that reference's cells; it was
+  `#SPILL!`.
+- Setting many hyperlinks in one batch no longer copies the sheet's hyperlinks for each one:
+  65,530 links take seconds where they took minutes.
 
 ### Changed
 
