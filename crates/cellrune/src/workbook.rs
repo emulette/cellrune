@@ -797,17 +797,12 @@ impl Sheet {
 
     /// Removes the hyperlinks overlapping `range` and returns whether one did.
     pub(crate) fn clear_hyperlinks(&mut self, range: CellRange) -> bool {
-        let before = self.hyperlinks.len();
-        let kept = self
-            .hyperlinks
-            .iter()
-            .filter(|hyperlink| crate::grid::intersect(hyperlink.range(), range).is_none())
-            .cloned()
-            .collect::<Vec<_>>();
-        if kept.len() == before {
+        let overlaps =
+            |hyperlink: &Hyperlink| crate::grid::intersect(hyperlink.range(), range).is_some();
+        if !self.hyperlinks.iter().any(overlaps) {
             return false;
         }
-        self.hyperlinks = Arc::new(kept);
+        Arc::make_mut(&mut self.hyperlinks).retain(|hyperlink| !overlaps(hyperlink));
         true
     }
 
@@ -833,7 +828,9 @@ impl Sheet {
                 limit: annotations::MAX_SHEET_HYPERLINKS,
             });
         }
-        self.clear_hyperlinks(hyperlink.range());
+        if overlapping > 0 {
+            self.clear_hyperlinks(hyperlink.range());
+        }
         Arc::make_mut(&mut self.hyperlinks).push(hyperlink);
         Ok(true)
     }
