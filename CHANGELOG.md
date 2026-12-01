@@ -10,6 +10,8 @@ inventories, and measurements belong in the linked documentation rather than in 
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-01
+
 ### Added
 
 - `CsvWriteOptions::with_max_cells` limits the cells a CSV write holds, refused before anything
@@ -2302,7 +2304,8 @@ Existing error codes, details, and messages are unchanged.
   user workbook corpus, and native-producer evidence used during development are not distributed
   with 0.1.0 and are not represented as release gates.
 
-[Unreleased]: https://github.com/emulette/cellrune/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/emulette/cellrune/compare/v0.2.2...HEAD
+[0.2.2]: https://github.com/emulette/cellrune/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/emulette/cellrune/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/emulette/cellrune/compare/v0.1.27...v0.2.0
 [0.1.27]: https://github.com/emulette/cellrune/compare/v0.1.26...v0.1.27
