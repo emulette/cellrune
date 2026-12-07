@@ -1,4 +1,4 @@
-//! Bounded XLSX/XLSM reading, deterministic calculation, editing, and writing.
+//! Open .xlsx and .xlsm workbooks, calculate their Excel formulas without Excel, and save the results.
 //!
 //! `CellRune` separates source data from recalculated results:
 //!

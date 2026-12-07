@@ -1,7 +1,7 @@
 # `@cellrune/node`
 
-Node.js bindings for CellRune, a headless XLSX/XLSM reader, deterministic
-calculation engine, editor, and writer.
+Node.js package for CellRune: open `.xlsx` and `.xlsm` workbooks, calculate their
+Excel formulas without Excel, edit them, and save the results.
 
 ## Requirements
 

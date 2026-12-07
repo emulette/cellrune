@@ -1,42 +1,116 @@
 # CellRune
 
-> Rust XLSX/XLSM backend with deterministic, explicitly scoped formula
-> calculation and a package-backed round-trip document foundation. Reading and
-> calculation are separate operations, macros are never executed, external
-> links are never followed, and parsing, calculation, and writing costs are
-> bounded.
+> Opens .xlsx and .xlsm workbooks and calculates their Excel formulas, without Excel. Rust crate
+> `cellrune`, Python package `cellrune`, Node.js package `@cellrune/node`, and a local MCP
+> server `cellrune-mcp` (MCP Registry: `io.github.emulette/cellrune`).
 
-This file is a condensed, code-accurate reference for coding agents and other
-tools that add `cellrune` as a dependency. It is hand-maintained against the
-`pub use` list in `crates/cellrune/src/lib.rs`; treat a mismatch with that file
-as a bug in this file, not in the crate. The version described by this file is
-0.2.2, uses Semantic Versioning, and requires Rust 1.88 or newer. Runnable,
-task-focused patterns are shipped as `examples/` in the crate package and live
-at `crates/cellrune/examples/` in the repository workspace.
+This file is a condensed API reference for coding agents and tools that use CellRune.
+The version described by this file is 0.2.2, which requires Rust 1.88 or newer.
+
+## Install
+
+```bash
+python -m pip install "cellrune==0.2.2"   # Python 3.10-3.14
+npm install "@cellrune/node@0.2.2"        # Node.js 22 or newer
+cargo add cellrune@0.2.2                  # Rust 1.88 or newer
+```
+
+The MCP server is a download, not a package: `cellrune-mcp-<version>.mcpb` for Claude Desktop or a
+platform archive from https://github.com/emulette/cellrune/releases/latest. It requires
+`--root <dir>` (repeatable) for the directories it may open and save in; add `--allow-overwrite`
+to let Save As replace existing files.
+
+## Links
+
+- API documentation: https://docs.rs/cellrune
+- Examples: https://github.com/emulette/cellrune/tree/main/crates/cellrune/examples
+- Error codes: https://raw.githubusercontent.com/emulette/cellrune/main/docs/ERROR_CODES.md
+- Differences from Excel: https://raw.githubusercontent.com/emulette/cellrune/main/docs/NUMERICS.md
+- Node.js package: https://github.com/emulette/cellrune/blob/main/bindings/node/README.md
+- MCP server: https://github.com/emulette/cellrune/tree/main/crates/cellrune-mcp
+- Changelog: https://github.com/emulette/cellrune/blob/main/CHANGELOG.md
 
 ## Quick start
 
+`loan.xlsx` has an amount in B1, a yearly rate in B2, a term in months in B3, and
+`=PMT(B2/12,B3,-B1)` in B4 on a sheet named `Loan`.
+
+Python:
+
+```python
+from cellrune import Workbook
+
+with Workbook.open_path("loan.xlsx") as workbook:
+    workbook.calculate()
+    print(workbook.read_values("Loan", "B4", "B4")[0][0]["value"])  # 1266.71...
+    workbook.set_number("Loan", "B2", 0.05)
+    workbook.recalculate()                   # only what depends on B2
+    print(workbook.read_values("Loan", "B4", "B4")[0][0]["value"])  # 1342.05...
+    workbook.save("loan-5pct.xlsx", replace_existing=True)
+```
+
+Node.js:
+
+```js
+import { Workbook } from "@cellrune/node";
+
+const workbook = await Workbook.openPath("loan.xlsx");
+try {
+  await workbook.calculate();
+  workbook.setNumber("Loan", "B2", 0.05);
+  await workbook.recalculate();
+  console.log(workbook.readValues("Loan", "B4", "B4")[0][0].value); // 1342.05...
+  await workbook.save("loan-5pct.xlsx", { replaceExisting: true });
+} finally {
+  workbook.close();
+}
+```
+
+Rust:
+
+```toml
+[dependencies]
+cellrune = "0.2.2"
+```
+
 ```rust
 use cellrune::{
-    CalculationCellResult, CalculationOptions, ReadOptions, calculate_workbook, read_xlsx_path,
+    CalculationCellResult, CalculationOptions, CellValue, OpenOptions, RecalculationWriteOptions,
+    calculate_workbook, open_xlsx_document_path, write_recalculated_xlsx_path,
 };
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let workbook = read_xlsx_path("input.xlsx", ReadOptions::default())?;
-    let calculation = calculate_workbook(&workbook, CalculationOptions::default());
+    let document = open_xlsx_document_path("loan.xlsx", OpenOptions::default())?;
+    let calculation = calculate_workbook(document.workbook(), CalculationOptions::default());
 
     for (cell, result) in calculation.cells() {
         match result {
-            CalculationCellResult::Value(value) => println!("{cell:?}: {value:?}"),
+            CalculationCellResult::Value(CellValue::Number(n)) => {
+                println!("{}: {}", cell.address(), n.get());
+            }
+            CalculationCellResult::Value(value) => println!("{}: {value:?}", cell.address()),
             CalculationCellResult::Unavailable(issue) => {
-                eprintln!("{cell:?}: {}", issue.code().as_str());
+                println!("{}: {}", cell.address(), issue.code().as_str());
             }
         }
     }
 
+    write_recalculated_xlsx_path(
+        &document,
+        &calculation,
+        "loan-calculated.xlsx",
+        RecalculationWriteOptions::default(),
+    )?;
     Ok(())
 }
 ```
+
+The call order is open -> calculate -> set_* -> recalculate -> read_values -> save. `TODAY()`,
+`NOW()` and `RAND()` need `today_serial` / `now_serial` / `random_seed` (Rust:
+`CalculationOptions::with_today_serial` and its siblings); otherwise the cell is unavailable with
+`calculation.volatile_input_missing`. `save` fails with `xlsx.write.incomplete_calculation` while
+any formula is unavailable unless `invalidate_unavailable` is set; `save_edits` / `saveEdits`
+writes edits without calculating. Branch on error `code` values, never on message text.
 
 Reading and calculation are separate calls. Reading alone never calculates a
 formula; calculating never mutates the `WorkbookSnapshot` you read or the
@@ -384,7 +458,7 @@ than guessing a name from a different XLSX crate (`calamine`,
   `const fn` (`.code()`, `.severity()`, `.limits()`,
   `.max_dependency_edges()`, `.today_serial()`).
 - **Public failure/value families are owned by different boundaries — never mixed:**
-  see the Error taxonomy table below. Pick the family by *what layer failed*,
+  see the Error types table below. Pick the family by *what layer failed*,
   not by guessing a generic `Error`/`Result` shape.
 - **Respect `#[non_exhaustive]` on public enums.** Examples include `CellValue`,
   `ExcelError`, `ValidationError`, `CalculationIssueCode`, `WorkbookChange`,
@@ -2302,7 +2376,7 @@ than guessing a name from a different XLSX crate (`calamine`,
   revisions, calculator identity, and deterministic calculation options used
   by a completed write.
 
-## Error taxonomy — pick the right one, never mix
+## Error types
 
 `docs/ERROR_CODES.md` lists every stable code these types, the interop layer, MCP, and the
 Node.js wrapper report.
@@ -2328,12 +2402,10 @@ can never be hidden by a spreadsheet-side `IFERROR`/`IFNA` — it always
 surfaces as a `CalculationIssue`, which is a Rust-level fact about the
 engine, not a spreadsheet-level fact about the data.
 
-## Scope / non-goals
+## Not supported
 
-CellRune supports ordinary Transitional SpreadsheetML workbooks and a scoped
-set of Excel formula syntax and functions. Unsupported formulas appear as
-structured per-cell calculation issues while independent formulas continue to
-calculate. Out of scope for the current version:
+Unsupported formulas appear as per-cell calculation issues while the rest of the workbook
+calculates. Not supported in this version:
 
 - Browser, frontend/UI, WebAssembly, hosted-service, and remote-MCP transports.
 - `.xls`, `.xlsb`, and `.ods`.
@@ -2343,14 +2415,6 @@ calculate. Out of scope for the current version:
 - Iterative calculation and automatic host-time or random inputs (`TODAY()`,
   `NOW()`, `RAND()`, `RANDBETWEEN()`, and `RANDARRAY()` are supported only
   through explicit `CalculationOptions` inputs).
-
-## Development verification
-
-- `cargo test --workspace --all-features --locked` runs the standard Rust test
-  suite.
-- `conformance/README.md` documents the Excel-saved and Apache POI fixture
-  layout, focused audit command, classifications, maintenance policy, and
-  optional local corpus tests.
 
 ## Runnable examples
 

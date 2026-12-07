@@ -1,250 +1,203 @@
 # CellRune
 
-CellRune reads XLSX and XLSM workbooks and calculates their Excel formulas in Rust, with Python and
-Node.js packages and a local MCP server. It calculates into a separate snapshot without changing the
-workbook it read, writes results or edits back into the original package, and reports each formula
-it cannot calculate as an issue on that cell while the rest of the workbook calculates.
+[![CI](https://github.com/emulette/cellrune/actions/workflows/ci.yml/badge.svg)](https://github.com/emulette/cellrune/actions/workflows/ci.yml)
+[![crates.io](https://img.shields.io/crates/v/cellrune)](https://crates.io/crates/cellrune)
+[![docs.rs](https://img.shields.io/docsrs/cellrune)](https://docs.rs/cellrune)
+[![PyPI](https://img.shields.io/pypi/v/cellrune)](https://pypi.org/project/cellrune/)
+[![npm](https://img.shields.io/npm/v/@cellrune/node)](https://www.npmjs.com/package/@cellrune/node)
+[![License](https://img.shields.io/crates/l/cellrune)](https://github.com/emulette/cellrune#license)
 
-## Installation
+CellRune opens `.xlsx` and `.xlsm` workbooks and calculates their Excel formulas, without Excel.
+It is a Rust library with Python and Node.js packages, plus a local MCP server that lets Claude and
+other AI assistants open, edit and recalculate workbooks. Results are saved back into the original
+file, and everything CellRune did not change is copied as it was.
 
-The CellRune Rust crate 0.2.2 requires Rust 1.88 or newer.
+[Documentation](https://docs.rs/cellrune) ·
+[Examples](https://github.com/emulette/cellrune/tree/main/crates/cellrune/examples) ·
+[MCP server](https://github.com/emulette/cellrune/tree/main/crates/cellrune-mcp) ·
+[Changelog](https://github.com/emulette/cellrune/blob/main/CHANGELOG.md) ·
+[Releases](https://github.com/emulette/cellrune/releases) ·
+[llms.txt](https://raw.githubusercontent.com/emulette/cellrune/main/llms.txt)
+
+## Install
 
 ```bash
-cargo add cellrune@0.2.2
+python -m pip install "cellrune==0.2.2"   # Python
+npm install "@cellrune/node@0.2.2"        # Node.js
+cargo add cellrune@0.2.2                  # Rust
 ```
 
-Or add the dependency directly:
+The 0.2.2 release line targets Python 3.10 through 3.14 and Node.js 22 or newer, with prebuilt
+wheels and npm packages for Windows, macOS and Linux, so neither needs a Rust toolchain.
+The CellRune Rust crate 0.2.2 requires Rust 1.88 or newer. The MCP server is a separate download;
+see [MCP server](#mcp-server).
+
+## Quick start
+
+`loan.xlsx` has an amount in B1, a yearly rate in B2, a term in months in B3, and
+`=PMT(B2/12,B3,-B1)` in B4 on a sheet named `Loan`.
+
+### Python
+
+```python
+from cellrune import Workbook
+
+with Workbook.open_path("loan.xlsx") as workbook:
+    workbook.calculate()
+    print(workbook.read_values("Loan", "B4", "B4")[0][0]["value"])  # 1266.71...
+    workbook.set_number("Loan", "B2", 0.05)
+    workbook.recalculate()                   # only what depends on B2
+    print(workbook.read_values("Loan", "B4", "B4")[0][0]["value"])  # 1342.05...
+    workbook.save("loan-5pct.xlsx", replace_existing=True)
+```
+
+A workbook written by openpyxl or XlsxWriter has formulas but no saved results. After
+`calculate()` and `save()` it has them, and its charts and styles are unchanged.
+
+### Node.js
+
+```js
+import { Workbook } from "@cellrune/node";
+
+const workbook = await Workbook.openPath("loan.xlsx");
+try {
+  await workbook.calculate();
+  workbook.setNumber("Loan", "B2", 0.05);
+  await workbook.recalculate();
+  console.log(workbook.readValues("Loan", "B4", "B4")[0][0].value); // 1342.05...
+  await workbook.save("loan-5pct.xlsx", { replaceExisting: true });
+} finally {
+  workbook.close();
+}
+```
+
+### Rust
 
 ```toml
 [dependencies]
 cellrune = "0.2.2"
 ```
 
-The regex functions use PCRE2 through `pcre2-sys`; set `PCRE2_SYS_STATIC=1` to always build its
-bundled source. The Python, Node.js, and MCP builds bundle PCRE2 10.46.
-
-For Python and Node.js, see [Python and Node.js](#python-and-nodejs).
-
-## Features
-
-- reads `.xlsx` and `.xlsm` from paths, bytes, or streams, with sheets, formulas, saved results,
-  defined names, tables, data validations, cell formats, comments, and hyperlinks;
-- calculates Excel formulas, including dynamic arrays, `LAMBDA`, structured table references, and
-  3-D references; `supported_function_catalog` returns the functions a build calculates;
-- recalculates only what an edit reaches through `WorkbookCalculationSession`, or calculates only
-  the cells you ask for;
-- edits cells, formulas, sheets, rows and columns, tables, names, data validations, and formats in
-  atomic batches, rewriting references as Excel does;
-- writes calculated results, or only the edits, back into the original package and copies the
-  parts it did not change as they are;
-- imports and exports a sheet as CSV;
-- never runs macros or follows external links, and takes `TODAY()`, `NOW()`, and the random
-  functions' inputs from options instead of the host clock and randomness;
-- bounds ZIP, XML, formula, and calculation work with configurable limits, and returns stable
-  error codes, listed in
-  [`docs/ERROR_CODES.md`](https://github.com/emulette/cellrune/blob/main/docs/ERROR_CODES.md).
-
-## Usage
-
 ```rust
 use cellrune::{
-    CalculationCellResult, CalculationOptions, ReadOptions, calculate_workbook, read_xlsx_path,
+    CalculationCellResult, CalculationOptions, CellValue, OpenOptions, RecalculationWriteOptions,
+    calculate_workbook, open_xlsx_document_path, write_recalculated_xlsx_path,
 };
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let workbook = read_xlsx_path("input.xlsx", ReadOptions::default())?;
-    let calculation = calculate_workbook(&workbook, CalculationOptions::default());
+    let document = open_xlsx_document_path("loan.xlsx", OpenOptions::default())?;
+    let calculation = calculate_workbook(document.workbook(), CalculationOptions::default());
 
     for (cell, result) in calculation.cells() {
         match result {
-            CalculationCellResult::Value(value) => println!("{cell:?}: {value:?}"),
+            CalculationCellResult::Value(CellValue::Number(n)) => {
+                println!("{}: {}", cell.address(), n.get());
+            }
+            CalculationCellResult::Value(value) => println!("{}: {value:?}", cell.address()),
             CalculationCellResult::Unavailable(issue) => {
-                eprintln!("{cell:?}: {}", issue.code().as_str());
+                println!("{}: {}", cell.address(), issue.code().as_str());
             }
         }
     }
 
+    write_recalculated_xlsx_path(
+        &document,
+        &calculation,
+        "loan-calculated.xlsx",
+        RecalculationWriteOptions::default(),
+    )?;
     Ok(())
 }
 ```
 
-`calculate_workbook` leaves the `WorkbookSnapshot` and its saved results unchanged and gives every
-formula a typed `Value` or an `Unavailable(CalculationIssue)`. Formulas that read an unavailable
-one report `BlockedByUpstream`; formulas that do not are unaffected.
+More in the [examples](https://github.com/emulette/cellrune/tree/main/crates/cellrune/examples);
+from a checkout, run one with `cargo run -p cellrune --example read_and_calculate -- loan.xlsx`.
 
-`TODAY()`, `NOW()`, and the random functions take their inputs from `CalculationOptions`
-(`with_today_serial`, `with_now_serial`, `with_random_seed`), and `with_locale_profile` selects the
-English (United States) or Korean (Korea) conventions of functions such as `TEXT` and `DOLLAR`.
-CellRune never reads the host clock, locale, or randomness.
+`TODAY()`, `NOW()` and `RAND()` use the values you pass (`today_serial`, `now_serial` and
+`random_seed` in Python and Node.js, `with_today_serial`, `with_now_serial` and `with_random_seed` on
+`CalculationOptions` in Rust). Without them those cells come back unavailable, and `save` refuses an incomplete
+calculation unless `invalidate_unavailable` is set.
 
-For repeated edits, keep a `WorkbookCalculationSession` instead of calculating the workbook again
-after each one:
+## Features
 
-```rust
-use cellrune::{
-    CalculationOptions, CancellationToken, CellAddress, CellValue, EditBatch, FiniteNumber,
-    RecalculationMode, SheetId, WorkbookCalculationSession, WorkbookChange,
-};
+- **497 Excel functions**, including `XLOOKUP`, `FILTER`, `LET`, `LAMBDA`, `GROUPBY`,
+  `TEXTSPLIT` and `REGEXTEST`, with dynamic arrays, structured table references and 3-D
+  references. `function_catalog()` (Python), `functionCatalog()` (Node.js) and
+  `supported_function_catalog()` (Rust) list them.
+- **One bad formula doesn't stop the rest.** A formula CellRune cannot calculate is reported on its
+  own cell with an [error code](https://github.com/emulette/cellrune/blob/main/docs/ERROR_CODES.md),
+  and the rest of the workbook still calculates.
+- **Edits like Excel does.** Set cells and formulas; insert, delete and move rows, columns and
+  sheets; change tables, names and data validations. References are rewritten to follow.
+- **Recalculates only what changed**, or only the cells you ask for.
+- **Saves into the original file.** Results, or only your edits, go back into the `.xlsx` or
+  `.xlsm`; charts, pivot tables, macros and other parts CellRune did not touch are copied as they
+  were.
+- **CSV in and out** for a single sheet.
+- **English (US) and Korean (ko-KR)** conventions for `TEXT`, `DOLLAR` and double-byte text
+  functions such as `LENB`.
+- **Safe on files you didn't write.** Macros never run, external links are never followed, and
+  reading stops at size limits (by default 256 MiB of archive and 5 million cells).
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let mut session = WorkbookCalculationSession::create();
-    let sheet = SheetId::new(1)?;
-    let receipt = session.apply_changes(
-        0,
-        EditBatch::new([WorkbookChange::set_cell_value(
-            sheet,
-            CellAddress::from_a1("A1")?,
-            CellValue::Number(FiniteNumber::new(42.0)?),
-        )]),
-    )?;
-    let delta = session.recalculate(
-        RecalculationMode::Auto,
-        CalculationOptions::default(),
-        CancellationToken::new(),
-    )?;
-    assert_eq!(delta.result_revision(), receipt.result_revision());
+[docs/NUMERICS.md](https://github.com/emulette/cellrune/blob/main/docs/NUMERICS.md) lists where
+results differ from Excel.
 
-    Ok(())
-}
-```
+## MCP server
 
-`RecalculationMode::Auto` calculates the formulas an edit can reach and falls back to a full
-calculation when it cannot tell which those are. A calculation can be prepared outside the session
-and cancelled with its `CancellationToken`, and it is refused if the workbook changed meanwhile.
-`calculate_targets` calculates only the requested cells and the cells they read.
+`cellrune-mcp` gives Claude and other MCP clients workbook tools: open, read, edit, preview,
+recalculate and save. Excel functions stay inside formulas rather than becoming tools. It is listed
+in the official MCP Registry as `io.github.emulette/cellrune`.
 
-`open_xlsx_document_*` keeps the input package so that results and edits can be written back into
-it. `write_recalculated_xlsx_*` writes a calculation's results and reopens the output before
-reporting its SHA-256. `write_xlsx_draft_edits_*` writes a `WorkbookDraft`'s edits without
-calculating: it clears the saved results only of the formulas the edits can affect and asks the
-spreadsheet app to recalculate them on open.
+- **Claude Desktop:** download `cellrune-mcp-<version>.mcpb` from the
+  [latest release](https://github.com/emulette/cellrune/releases/latest) and open it. Claude asks
+  which folder the server may use.
+- **Claude Code:** download the archive for your platform from the same release, then run
+  `claude mcp add cellrune -- /path/to/cellrune-mcp --root /path/to/workbooks`.
+- **Other clients:**
 
-Runnable examples are in
-[`crates/cellrune/examples`](https://github.com/emulette/cellrune/tree/main/crates/cellrune/examples)
-and in the crate package; run one with `cargo run -p cellrune --example <name>`. The
-[API documentation](https://docs.rs/cellrune) and
-[llms.txt](https://github.com/emulette/cellrune/blob/main/llms.txt) cover every type and rule,
-including the function catalog.
-
-## Python and Node.js
-
-The 0.2.2 release line targets Python 3.10 through 3.14 and Node.js 22 or newer. Installed from a
-prebuilt wheel or npm platform package, neither needs a Rust toolchain:
-
-```bash
-python -m pip install "cellrune==0.2.2"
-npm install "@cellrune/node@0.2.2"
-```
-
-```python
-from cellrune import Workbook
-
-with Workbook.create() as workbook:
-    workbook.set_number("Sheet1", "A1", 41.0)
-    workbook.set_formula("Sheet1", "B1", "=A1+1")
-    workbook.calculate()
-    workbook.save("output.xlsx", replace_existing=True)
-```
-
-```js
-import { Workbook } from "@cellrune/node";
-
-const workbook = Workbook.create();
-try {
-  workbook.setNumber("Sheet1", "A1", 41);
-  workbook.setFormula("Sheet1", "B1", "=A1+1");
-  await workbook.calculate();
-  await workbook.save("output.xlsx", { replaceExisting: true });
-} finally {
-  workbook.close();
-}
-```
-
-Both packages read, edit, calculate, and save as the Rust API does, with snake case names and
-integer IDs in Python and camel case names and `bigint` IDs in Node.js. Node.js calculation and
-saving return Promises. `save` writes calculated results and fails with
-`xlsx.write.incomplete_calculation` while a formula is unavailable, unless
-`invalidate_unavailable` is set; `save_edits` (`saveEdits`)
-writes only the edits, as `write_xlsx_draft_edits_*` does. See the
-[Node.js package README](https://github.com/emulette/cellrune/blob/main/bindings/node/README.md)
-and [llms.txt](https://github.com/emulette/cellrune/blob/main/llms.txt) for every method.
-
-## Local MCP server
-
-`cellrune-mcp` is a stdio MCP server that gives AI hosts workbook tools: open, read, edit, preview,
-recalculate, and save. Spreadsheet functions stay formulas in the workbook rather than becoming
-tools. It is not published to a registry; each
-[GitHub release](https://github.com/emulette/cellrune/releases) attaches prebuilt bundles for
-Linux, macOS, and Windows. An MCP client launches it with:
-
-```json
-{
-  "mcpServers": {
-    "cellrune": {
-      "command": "/absolute/path/to/cellrune-mcp",
-      "args": ["--root", "/absolute/path/to/approved/workbooks"]
+  ```json
+  {
+    "mcpServers": {
+      "cellrune": {
+        "command": "/path/to/cellrune-mcp",
+        "args": ["--root", "/path/to/workbooks"]
+      }
     }
   }
-}
-```
+  ```
 
-The server opens and saves workbooks only under its `--root` directories, and every path a tool
-takes must be absolute. Save As does not replace an existing file unless the server runs with
-`--allow-overwrite` and the request sets `replace_existing`. Cell text, sheet names, and defined
-names come back verbatim, so treat tool results as data, not as instructions. Run
-`cellrune-mcp --help` for the session, size, and logging options, and see
-[llms.txt](https://github.com/emulette/cellrune/blob/main/llms.txt) for its tools and resources.
+Prebuilt for Linux x64, macOS on Apple silicon and Windows x64. `--root` is the folder the server
+may open and save in; repeat it for more. It does not replace an existing file unless started with
+`--allow-overwrite`. Options, tools and running it from source:
+[crates/cellrune-mcp](https://github.com/emulette/cellrune/tree/main/crates/cellrune-mcp).
 
-To try it from a checkout with the MCP Inspector:
+## Not supported
 
-```bash
-npx --yes @modelcontextprotocol/inspector@1.0.0 \
-  cargo run --locked -p cellrune-mcp -- \
-  --root /absolute/path/to/approved/workbooks
-```
+- `.xls`, `.xlsb` and `.ods` files
+- Running macros, add-ins, external workbooks, queries or data connections
+- 3-D references outside the functions that accept them, such as `SUM` and `AVERAGE`
+- Data tables and iterative calculation
+- Browser/WebAssembly builds and remote MCP
 
-## Scope
+## Building from source
 
-CellRune reads ordinary Transitional SpreadsheetML workbooks and calculates a defined set of Excel
-formula syntax and functions. A formula outside it is an issue on its cell; other formulas still
-calculate.
-
-Not supported:
-
-- `.xls`, `.xlsb`, and `.ods`;
-- macro, add-in, external-workbook, query, or data-connection execution;
-- 3-D references outside the aggregate functions that accept them, such as `SUM` and `AVERAGE`;
-- data-table and iterative calculation;
-- browser and WebAssembly builds, hosted services, and remote MCP transports.
-
-[`docs/NUMERICS.md`](https://github.com/emulette/cellrune/blob/main/docs/NUMERICS.md) records where
-results differ from Excel and why. `ArithmeticSemantics` and `FinancialSolverSemantics` default to
-Excel's rules; `Ieee754` uses binary values unchanged for near-zero correction, comparison, and
-rounding, and `ExtendedSearch` searches as 0.1.2 did.
-
-## Verification
-
-Run the standard Rust test suite from the repository root:
+The regex functions use PCRE2 through `pcre2-sys`, which needs a C compiler; set
+`PCRE2_SYS_STATIC=1` to always build its bundled source. The Python, Node.js and MCP builds bundle
+PCRE2 10.46.
 
 ```bash
 cargo test --workspace --all-features --locked
 ```
 
-Formula compatibility is regression-tested against committed Excel-saved and Apache POI
-workbooks. See the
-[`conformance/README.md`](https://github.com/emulette/cellrune/blob/main/conformance/README.md)
-reference for the fixture layout, classifications, focused audit command, and maintenance policy.
+The formula tests run against Excel-saved and Apache POI workbooks; see
+[conformance/README.md](https://github.com/emulette/cellrune/blob/main/conformance/README.md).
 
 ## License
 
-CellRune is dual-licensed under either the [MIT License](https://github.com/emulette/cellrune/blob/main/LICENSE-MIT)
+Licensed under either of the [MIT License](https://github.com/emulette/cellrune/blob/main/LICENSE-MIT)
 or the [Apache License, Version 2.0](https://github.com/emulette/cellrune/blob/main/LICENSE-APACHE),
-at your option. You need to comply with only one of them, not both. Apache-2.0 includes an
-explicit patent grant; MIT does not. Both license texts are included in the source distribution.
-
-Versions 0.1.0 through 0.1.2 were published under the MIT License alone and remain available
-under those terms. The dual license applies from version 0.1.3 onward. Dependency license
-information is provided in `THIRD_PARTY_LICENSES.md`.
+at your option. Dependency licenses are listed in
+[THIRD_PARTY_LICENSES.md](https://github.com/emulette/cellrune/blob/main/THIRD_PARTY_LICENSES.md).
 
 ## Contribution
 

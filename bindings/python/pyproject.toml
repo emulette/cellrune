@@ -5,7 +5,7 @@ build-backend = "maturin"
 [project]
 name = "cellrune"
 version = "0.2.2"
-description = "Headless XLSX/XLSM reading, deterministic calculation, editing, and writing"
+description = "Open .xlsx and .xlsm workbooks, calculate their Excel formulas without Excel, and save the results"
 readme = "../../README.md"
 requires-python = ">=3.10"
 license = "MIT OR Apache-2.0"

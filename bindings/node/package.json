@@ -1,7 +1,7 @@
 {
   "name": "@cellrune/node",
   "version": "0.2.2",
-  "description": "Headless XLSX/XLSM reading, deterministic calculation, editing, and writing",
+  "description": "Open .xlsx and .xlsm workbooks, calculate their Excel formulas without Excel, and save the results",
   "license": "MIT OR Apache-2.0",
   "homepage": "https://github.com/emulette/cellrune#readme",
   "repository": {

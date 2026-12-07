@@ -1,6 +1,6 @@
 [package]
 name = "cellrune"
-description = "Bounded XLSX/XLSM reading, deterministic calculation, editing, and writing for Rust"
+description = "Open .xlsx and .xlsm workbooks, calculate their Excel formulas without Excel, and save the results"
 documentation = "https://docs.rs/cellrune"
 version.workspace = true
 edition.workspace = true
