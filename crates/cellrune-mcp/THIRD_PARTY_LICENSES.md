@@ -78,7 +78,7 @@ are not part of this binary notice.
 | `pcre2` | `0.2.11` | `Unlicense OR MIT` |
 | `pcre2-sys` | `0.2.10` | `Unlicense OR MIT` |
 | `percent-encoding` | `2.3.2` | `MIT OR Apache-2.0` |
-| `pin-project-lite` | `0.2.17` | `Apache-2.0 OR MIT` |
+| `pin-project-lite` | `0.2.19` | `Apache-2.0 OR MIT` |
 | `portable-atomic` | `1.14.0` | `Apache-2.0 OR MIT` |
 | `portable-atomic-util` | `0.2.8` | `Apache-2.0 OR MIT` |
 | `psm` | `0.1.32` | `MIT OR Apache-2.0` |
@@ -89,9 +89,9 @@ are not part of this binary notice.
 | `rustix` | `1.1.6` | `Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT` |
 | `rustix-linux-procfs` | `0.1.1` | `Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT` |
 | `schemars` | `1.2.1` | `MIT` |
-| `serde` | `1.0.229` | `MIT OR Apache-2.0` |
-| `serde_core` | `1.0.229` | `MIT OR Apache-2.0` |
-| `serde_json` | `1.0.154` | `MIT OR Apache-2.0` |
+| `serde` | `1.0.230` | `MIT OR Apache-2.0` |
+| `serde_core` | `1.0.230` | `MIT OR Apache-2.0` |
+| `serde_json` | `1.0.157` | `MIT OR Apache-2.0` |
 | `sha2` | `0.11.0` | `MIT OR Apache-2.0` |
 | `sharded-slab` | `0.1.7` | `MIT` |
 | `simd-adler32` | `0.3.10` | `MIT` |
@@ -382,9 +382,9 @@ limitations under the License.
 
 Components: `adler2 2.0.1`, `ambient-authority 0.0.2`, `cap-primitives 4.0.3`, `cap-std 4.0.3`, `dyn-clone
   1.0.20`, `fs-set-times 0.20.3`, `io-extras 0.19.0`, `io-lifetimes 2.0.4`, `io-lifetimes 3.0.1`,
-  `itoa 1.0.18`, `linux-raw-sys 0.12.1`, `once_cell 1.21.4`, `pin-project-lite 0.2.17`, `portable-
+  `itoa 1.0.18`, `linux-raw-sys 0.12.1`, `once_cell 1.21.4`, `pin-project-lite 0.2.19`, `portable-
   atomic 1.14.0`, `portable-atomic-util 0.2.8`, `ref-cast 1.0.26`, `rustix 1.1.6`, `rustix-linux-
-  procfs 0.1.1`, `serde 1.0.229`, `serde_core 1.0.229`, `serde_json 1.0.154`, `thiserror 2.0.19`,
+  procfs 0.1.1`, `serde 1.0.230`, `serde_core 1.0.230`, `serde_json 1.0.157`, `thiserror 2.0.19`,
   `typed-path 0.13.0`, `unicode-ident 1.0.24`, `wasi 0.11.1+wasi-snapshot-preview1`, `zmij 1.0.23`
 
 Source filenames: `LICENSE-MIT`
@@ -1964,7 +1964,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ### License text 20
 
 Components: `constant_time_eq 0.6.2`, `dyn-clone 1.0.20`, `itoa 1.0.18`, `libc 0.2.189`, `ref-cast 1.0.26`,
-  `serde 1.0.229`, `serde_core 1.0.229`, `serde_json 1.0.154`, `thiserror 2.0.19`, `typed-path
+  `serde 1.0.230`, `serde_core 1.0.230`, `serde_json 1.0.157`, `thiserror 2.0.19`, `typed-path
   0.13.0`, `unicode-ident 1.0.24`, `utf8parse 0.2.2`
 
 Source filenames: `LICENSE-APACHE`
@@ -4069,7 +4069,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 
 ### License text 51
 
-Components: `miniz_oxide 0.8.9`, `pin-project-lite 0.2.17`, `portable-atomic 1.14.0`, `portable-atomic-util
+Components: `miniz_oxide 0.8.9`, `pin-project-lite 0.2.19`, `portable-atomic 1.14.0`, `portable-atomic-util
   0.2.8`
 
 Source filenames: `LICENSE-APACHE`, `LICENSE-APACHE.md`

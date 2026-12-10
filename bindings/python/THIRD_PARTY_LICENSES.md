@@ -49,9 +49,9 @@ are not part of this binary notice.
 | `r-efi` | `6.0.0` | `MIT OR Apache-2.0 OR LGPL-2.1-or-later` |
 | `ref-cast` | `1.0.26` | `MIT OR Apache-2.0` |
 | `schemars` | `1.2.1` | `MIT` |
-| `serde` | `1.0.229` | `MIT OR Apache-2.0` |
-| `serde_core` | `1.0.229` | `MIT OR Apache-2.0` |
-| `serde_json` | `1.0.154` | `MIT OR Apache-2.0` |
+| `serde` | `1.0.230` | `MIT OR Apache-2.0` |
+| `serde_core` | `1.0.230` | `MIT OR Apache-2.0` |
+| `serde_json` | `1.0.157` | `MIT OR Apache-2.0` |
 | `sha2` | `0.11.0` | `MIT OR Apache-2.0` |
 | `simd-adler32` | `0.3.10` | `MIT` |
 | `stacker` | `0.1.25` | `MIT OR Apache-2.0` |
@@ -303,7 +303,7 @@ limitations under the License.
 ### License text 3
 
 Components: `adler2 2.0.1`, `dyn-clone 1.0.20`, `itoa 1.0.18`, `once_cell 1.21.4`, `portable-atomic 1.14.0`,
-  `ref-cast 1.0.26`, `serde 1.0.229`, `serde_core 1.0.229`, `serde_json 1.0.154`, `typed-path
+  `ref-cast 1.0.26`, `serde 1.0.230`, `serde_core 1.0.230`, `serde_json 1.0.157`, `typed-path
   0.13.0`, `unicode-ident 1.0.24`, `zmij 1.0.23`
 
 Source filenames: `LICENSE-MIT`
@@ -1016,7 +1016,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ### License text 11
 
 Components: `constant_time_eq 0.6.2`, `dyn-clone 1.0.20`, `itoa 1.0.18`, `libc 0.2.189`, `ref-cast 1.0.26`,
-  `serde 1.0.229`, `serde_core 1.0.229`, `serde_json 1.0.154`, `typed-path 0.13.0`, `unicode-ident
+  `serde 1.0.230`, `serde_core 1.0.230`, `serde_json 1.0.157`, `typed-path 0.13.0`, `unicode-ident
   1.0.24`
 
 Source filenames: `LICENSE-APACHE`

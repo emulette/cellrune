@@ -54,16 +54,16 @@ are not part of this binary notice.
 | `once_cell` | `1.21.4` | `MIT OR Apache-2.0` |
 | `pcre2` | `0.2.11` | `Unlicense OR MIT` |
 | `pcre2-sys` | `0.2.10` | `Unlicense OR MIT` |
-| `pin-project-lite` | `0.2.17` | `Apache-2.0 OR MIT` |
+| `pin-project-lite` | `0.2.19` | `Apache-2.0 OR MIT` |
 | `psm` | `0.1.32` | `MIT OR Apache-2.0` |
 | `quick-xml` | `0.42.0` | `MIT` |
 | `r-efi` | `6.0.0` | `MIT OR Apache-2.0 OR LGPL-2.1-or-later` |
 | `ref-cast` | `1.0.26` | `MIT OR Apache-2.0` |
 | `rustc-hash` | `2.1.3` | `Apache-2.0 OR MIT` |
 | `schemars` | `1.2.1` | `MIT` |
-| `serde` | `1.0.229` | `MIT OR Apache-2.0` |
-| `serde_core` | `1.0.229` | `MIT OR Apache-2.0` |
-| `serde_json` | `1.0.154` | `MIT OR Apache-2.0` |
+| `serde` | `1.0.230` | `MIT OR Apache-2.0` |
+| `serde_core` | `1.0.230` | `MIT OR Apache-2.0` |
+| `serde_json` | `1.0.157` | `MIT OR Apache-2.0` |
 | `sha2` | `0.11.0` | `MIT OR Apache-2.0` |
 | `simd-adler32` | `0.3.10` | `MIT` |
 | `slab` | `0.4.12` | `MIT` |
@@ -315,9 +315,9 @@ limitations under the License.
 
 ### License text 3
 
-Components: `adler2 2.0.1`, `dyn-clone 1.0.20`, `itoa 1.0.18`, `once_cell 1.21.4`, `pin-project-lite 0.2.17`,
-  `ref-cast 1.0.26`, `rustc-hash 2.1.3`, `serde 1.0.229`, `serde_core 1.0.229`, `serde_json
-  1.0.154`, `typed-path 0.13.0`, `unicode-ident 1.0.24`, `zmij 1.0.23`
+Components: `adler2 2.0.1`, `dyn-clone 1.0.20`, `itoa 1.0.18`, `once_cell 1.21.4`, `pin-project-lite 0.2.19`,
+  `ref-cast 1.0.26`, `rustc-hash 2.1.3`, `serde 1.0.230`, `serde_core 1.0.230`, `serde_json
+  1.0.157`, `typed-path 0.13.0`, `unicode-ident 1.0.24`, `zmij 1.0.23`
 
 Source filenames: `LICENSE-MIT`
 
@@ -1029,7 +1029,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ### License text 11
 
 Components: `constant_time_eq 0.6.2`, `dyn-clone 1.0.20`, `itoa 1.0.18`, `libc 0.2.189`, `ref-cast 1.0.26`,
-  `rustc-hash 2.1.3`, `serde 1.0.229`, `serde_core 1.0.229`, `serde_json 1.0.154`, `typed-path
+  `rustc-hash 2.1.3`, `serde 1.0.230`, `serde_core 1.0.230`, `serde_json 1.0.157`, `typed-path
   0.13.0`, `unicode-ident 1.0.24`
 
 Source filenames: `LICENSE-APACHE`
@@ -2689,7 +2689,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 
 ### License text 35
 
-Components: `miniz_oxide 0.8.9`, `pin-project-lite 0.2.17`
+Components: `miniz_oxide 0.8.9`, `pin-project-lite 0.2.19`
 
 Source filenames: `LICENSE-APACHE`, `LICENSE-APACHE.md`
 
