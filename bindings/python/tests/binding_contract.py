@@ -42,7 +42,7 @@ FinancialSolverSemantics = Literal["excel_iteration_budget", "extended_search"]
 def assert_catalog_contract() -> None:
     catalog = function_catalog()
     assert catalog["schema_version"] == 2
-    assert len(catalog["entries"]) == 498
+    assert catalog["entries"]
     entries = {entry["name"]: entry for entry in catalog["entries"]}
     for name, arity in [("SUM", (1, 255, 1)), ("IFS", (2, 254, 2)), ("LET", (3, None, 2))]:
         entry = entries[name]

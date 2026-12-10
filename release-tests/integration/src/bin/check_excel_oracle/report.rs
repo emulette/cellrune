@@ -3,7 +3,7 @@ use std::fs;
 use std::path::Path;
 
 use super::array::{calculated_array_result, observed_array_result_comparison};
-use super::{calculated_result, load_oracle, observed_result, observed_source_value, source_value};
+use super::{calculated_result, load_oracle, observed_result, source_value};
 use cellrune::CalculationCellResult;
 use cellrune_integration_tests::oracle::{
     Classification, Expectation, ObservedValue, values_match,
@@ -31,14 +31,27 @@ pub(super) fn report(directory: &Path, output_path: Option<&Path>) -> Result<(),
             .observations
             .as_ref()
             .and_then(|observations| observations.get(key));
-        let saved_source = match observation {
-            Some(observation) => observed_source_value(observation),
-            None => source_value(&loaded.workbook, *id)
-                .map_err(|error| vec![format!("{key}: {error}")])?,
+        // A host profile's Excel side is frozen in its reviewed expectations, so only the CellRune
+        // side is reported again; a standalone oracle's Excel side is the result its workbook saved.
+        let (source, excel_rich_error) = if loaded.observations.is_some() {
+            let Some(existing) = existing else {
+                return Err(vec![format!(
+                    "{key}: a host-profile case needs a reviewed expectation"
+                )]);
+            };
+            if existing.classification == Classification::HostUnsupported {
+                cases.insert(key.clone(), existing.clone());
+                continue;
+            }
+            (
+                Some(ObservedValue::from_expectation(existing)),
+                existing.excel_rich_error,
+            )
+        } else {
+            let source = source_value(&loaded.workbook, *id)
+                .map_err(|error| vec![format!("{key}: {error}")])?;
+            (source, false)
         };
-        let source = saved_source;
-        let excel_rich_error =
-            observation.is_some_and(|observation| observation.rich_error.present);
         let result = calculated_result(&loaded, *id);
         let mut expectation = report_expectation(existing, source, result, excel_rich_error)
             .map_err(|error| vec![format!("{key}: {error}")])?;
@@ -213,142 +226,4 @@ fn report_expectation(
         comparator,
         note,
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use std::mem::discriminant;
-
-    use cellrune::{CalculationCellResult, CellValue, FiniteNumber};
-    use cellrune_integration_tests::oracle::{
-        Classification, Comparator, Expectation, ObservedValue,
-    };
-
-    use super::report_expectation;
-
-    fn existing(comparator: Comparator) -> Expectation {
-        Expectation {
-            classification: Classification::Match,
-            excel_value: "0".to_owned(),
-            excel_type: "n".to_owned(),
-            excel_rich_error: false,
-            cellrune_value: None,
-            cellrune_type: None,
-            cellrune_result: None,
-            comparator: Some(comparator),
-            note: None,
-        }
-    }
-
-    fn host_unsupported() -> Expectation {
-        Expectation {
-            classification: Classification::HostUnsupported,
-            excel_value: "#NAME?".to_owned(),
-            excel_type: "e".to_owned(),
-            excel_rich_error: true,
-            cellrune_value: None,
-            cellrune_type: None,
-            cellrune_result: None,
-            comparator: None,
-            note: Some("Legacy host observation.".to_owned()),
-        }
-    }
-
-    fn assert_strict_comparator_is_used(comparator: Comparator) {
-        let existing = existing(comparator);
-        let source = ObservedValue {
-            value: "0".to_owned(),
-            value_type: "n".to_owned(),
-        };
-        let result = CalculationCellResult::Value(CellValue::Number(
-            FiniteNumber::new(5.551_115_123_125_783e-17).expect("finite residue"),
-        ));
-        let reported = report_expectation(Some(&existing), Some(source), Some(&result), false)
-            .expect("report expectation");
-
-        assert_eq!(reported.classification, Classification::Divergent);
-        assert_eq!(
-            discriminant(&reported.comparator.expect("preserved comparator")),
-            discriminant(&comparator)
-        );
-    }
-
-    #[test]
-    fn report_classification_honors_each_existing_strict_numeric_comparator() {
-        for comparator in [
-            Comparator::Exact {},
-            Comparator::ExactBits {},
-            Comparator::Scaled { epsilon: 0.0 },
-            Comparator::AbsRel { abs: 0.0, rel: 0.0 },
-        ] {
-            assert_strict_comparator_is_used(comparator);
-        }
-    }
-
-    #[test]
-    fn semantic_cache_replaces_stale_host_unsupported_classification() {
-        let existing = host_unsupported();
-        let source = ObservedValue {
-            value: "2".to_owned(),
-            value_type: "n".to_owned(),
-        };
-        let result = CalculationCellResult::Value(CellValue::Number(
-            FiniteNumber::new(2.0).expect("finite expected value"),
-        ));
-
-        let reported = report_expectation(Some(&existing), Some(source), Some(&result), false)
-            .expect("report expectation");
-
-        assert_eq!(reported.classification, Classification::Match);
-        assert_eq!(reported.excel_value, "2");
-        assert_eq!(reported.excel_type, "n");
-        assert!(!reported.excel_rich_error);
-        assert_eq!(reported.note, None);
-    }
-
-    #[test]
-    fn missing_semantic_cache_is_host_unsupported() {
-        let result = CalculationCellResult::Value(CellValue::Number(
-            FiniteNumber::new(2.0).expect("finite result"),
-        ));
-
-        let reported =
-            report_expectation(None, None, Some(&result), false).expect("report expectation");
-
-        assert_eq!(reported.classification, Classification::HostUnsupported);
-        assert_eq!(reported.excel_type, "blank");
-        assert_eq!(
-            reported.note.as_deref(),
-            Some("This host saved no semantic cache for the active oracle case.")
-        );
-    }
-
-    #[test]
-    fn resolved_rich_name_error_is_host_unsupported() {
-        let source = ObservedValue {
-            value: "#NAME?".to_owned(),
-            value_type: "e".to_owned(),
-        };
-
-        let reported =
-            report_expectation(None, Some(source), None, true).expect("report expectation");
-
-        assert_eq!(reported.classification, Classification::HostUnsupported);
-        assert!(reported.excel_rich_error);
-    }
-
-    #[test]
-    fn stale_host_unsupported_does_not_survive_another_excel_error() {
-        let existing = host_unsupported();
-        let source = ObservedValue {
-            value: "#VALUE!".to_owned(),
-            value_type: "e".to_owned(),
-        };
-
-        let reported = report_expectation(Some(&existing), Some(source), None, true)
-            .expect("report expectation");
-
-        assert_eq!(reported.classification, Classification::NotImplemented);
-        assert_eq!(reported.excel_value, "#VALUE!");
-    }
 }

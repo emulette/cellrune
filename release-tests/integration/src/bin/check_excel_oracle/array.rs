@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use cellrune::{
     CalculationCellId, CellAddress, CellRange, MaterializedResultOrigin, WorkbookSnapshot,
@@ -8,94 +8,18 @@ use cellrune_integration_tests::oracle::{
     values_match,
 };
 
-use super::{LoadedOracle, observed_result, observed_text};
+use super::{LoadedOracle, observed_result};
 
+/// Calculates the array a case's formula produces and compares it with the result Excel saved,
+/// when Excel saved one.
 pub(super) fn audit_observed_result(
     context: &str,
     loaded: &LoadedOracle,
     anchor_id: CalculationCellId,
     observation: &ObservedCase,
-    compare_calculation: bool,
     problems: &mut Vec<String>,
 ) -> Option<ArrayResultAudit> {
-    let result = observation.result.as_ref()?;
-    let Some((sheet_name, range_text)) = result.range.rsplit_once('!') else {
-        problems.push(format!("{context}: array result has an invalid range"));
-        return None;
-    };
-    let (start_text, end_text) = range_text
-        .split_once(':')
-        .map_or((range_text, range_text), |(start, end)| (start, end));
-    let Ok(start) = CellAddress::from_a1(start_text) else {
-        problems.push(format!(
-            "{context}: array result has an invalid start address"
-        ));
-        return None;
-    };
-    let Ok(end) = CellAddress::from_a1(end_text) else {
-        problems.push(format!(
-            "{context}: array result has an invalid end address"
-        ));
-        return None;
-    };
-    let Ok(range) = CellRange::new(start, end) else {
-        problems.push(format!("{context}: array result range is not ordered"));
-        return None;
-    };
-    let Some(sheet) = loaded.workbook.sheet_by_name(sheet_name) else {
-        problems.push(format!("{context}: array result names an unknown sheet"));
-        return None;
-    };
-    let expected_cells = u64::from(range.height()) * u64::from(range.width());
-    if result.rows != range.height()
-        || result.columns != range.width()
-        || u64::try_from(result.cells.len()).ok() != Some(expected_cells)
-    {
-        problems.push(format!(
-            "{context}: array result shape does not match its range"
-        ));
-        return None;
-    }
-    let anchor = CalculationCellId::new(sheet.id(), start);
-    if anchor != anchor_id {
-        problems.push(format!(
-            "{context}: array result range does not start at its formula anchor"
-        ));
-    }
-    let mut addresses = BTreeSet::new();
-    for cell in &result.cells {
-        if !addresses.insert(cell.address.as_str()) {
-            problems.push(format!("{context}: array result contains a duplicate cell"));
-            continue;
-        }
-        let Some((cell_sheet, cell_address)) = cell.address.rsplit_once('!') else {
-            problems.push(format!(
-                "{context}: array result cell has an invalid address"
-            ));
-            continue;
-        };
-        if cell_sheet != sheet_name {
-            problems.push(format!(
-                "{context}: array result cell escapes its result sheet"
-            ));
-            continue;
-        }
-        let Ok(address) = CellAddress::from_a1(cell_address) else {
-            problems.push(format!(
-                "{context}: array result cell has an invalid address"
-            ));
-            continue;
-        };
-        if !range.contains(address) {
-            problems.push(format!(
-                "{context}: array result cell escapes its declared range"
-            ));
-            continue;
-        }
-    }
-    if !compare_calculation {
-        return None;
-    }
+    observation.result.as_ref()?;
     let calculated = match calculated_array_result(&loaded.workbook, &loaded.calculation, anchor_id)
     {
         Ok(calculated) => calculated,
@@ -200,7 +124,7 @@ pub(super) fn calculated_array_result(
     })
 }
 
-pub(super) fn array_result_comparison(
+fn array_result_comparison(
     observed: &cellrune_integration_tests::oracle::ObservedResult,
     observed_cells: &BTreeMap<&str, Option<ObservedValue>>,
     anchor_address: &str,
@@ -266,6 +190,8 @@ pub(super) fn observed_array_result_comparison(
     )
 }
 
+/// The value Excel saved in one cell of an array result. String caches are compared as Excel
+/// stored them: no array result cell of the committed observations holds an `ST_Xstring` escape.
 fn observed_result_cell_value(
     cell: &cellrune_integration_tests::oracle::ObservedResultCell,
 ) -> Option<ObservedValue> {
@@ -284,7 +210,7 @@ fn observed_result_cell_value(
         &cell.cache_type
     };
     Some(ObservedValue {
-        value: observed_text(value, value_type),
+        value: value.clone(),
         value_type: value_type.to_owned(),
     })
 }

@@ -72,7 +72,7 @@ jobs:
     strategy:
       fail-fast: false
       # The full product is what gets published, so it is built where publication happens: the
-      # tag, plus maintenance dispatch for checking runner-image drift ahead of one.
+      # tag, plus a manual dispatch for checking runner-image drift ahead of one.
       #
       # Everywhere else this runs a single job on the DECLARED FLOOR. The wheels are not abi3,
       # so 3.10 is compiled separately from 3.14 and is the version a new syntax or a raised

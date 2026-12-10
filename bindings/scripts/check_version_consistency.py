@@ -8,8 +8,8 @@ much later in the release. The 0.1.1 bump found stale declarations in eight plac
 documented checklist, three of which would have failed a release outright.
 
 This release-contract check derives the expected version from `[workspace.package]` and checks
-every other declaration against it. Developers run it locally while preparing a release, and both
-CI and the tag workflow run it before artifact builds or any publication job.
+every other declaration against it. Developers run it locally while preparing a release, and CI
+runs it on every commit.
 
 Every check here is written so that finding nothing is a failure rather than a pass. A gate whose
 regex stops matching because a generator changed its output, or whose file was moved, would

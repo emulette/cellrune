@@ -4,7 +4,6 @@ on:
   pull_request:
   push:
     branches: [main]
-  workflow_call:
   workflow_dispatch:
 
 permissions:
@@ -52,8 +51,57 @@ jobs:
       - name: Check workspace dependency policy
         run: cargo deny --all-features check licenses bans sources
 
+      - name: Check standalone fuzz dependency policy
+        run: >-
+          cargo deny
+          --manifest-path fuzz/Cargo.toml
+          --config fuzz/deny.toml
+          check licenses bans sources
+
+      # The advisory database changes without a commit here, so a new advisory is reported
+      # without failing an unrelated change.
+      - name: Check the workspace against the advisory database
+        continue-on-error: true
+        run: cargo deny --all-features check advisories
+
       - name: Verify checked-in native dependency license bundles
         run: python3 bindings/scripts/generate_third_party_licenses.py --check
+
+      - name: Verify packaged license text
+        run: |
+          status=0
+          check() {
+            if cmp -s "$1" "$2"; then
+              return 0
+            fi
+            printf '::error file=%s::does not match %s\n' "$2" "$1"
+            diff -u "$1" "$2" || true
+            status=1
+          }
+          for directory in \
+            crates/cellrune \
+            bindings/python \
+            bindings/node \
+            bindings/node/npm/darwin-arm64 \
+            bindings/node/npm/darwin-x64 \
+            bindings/node/npm/linux-arm64-gnu \
+            bindings/node/npm/linux-arm64-musl \
+            bindings/node/npm/linux-x64-gnu \
+            bindings/node/npm/linux-x64-musl \
+            bindings/node/npm/win32-arm64-msvc \
+            bindings/node/npm/win32-x64-msvc
+          do
+            for name in LICENSE-MIT LICENSE-APACHE; do
+              if [ ! -f "$directory/$name" ]; then
+                printf '::error file=%s::missing license copy\n' "$directory/$name"
+                status=1
+                continue
+              fi
+              check "$name" "$directory/$name"
+            done
+          done
+          check THIRD_PARTY_LICENSES.md crates/cellrune/THIRD_PARTY_LICENSES.md
+          exit "$status"
 
       - name: Verify published version and README link contracts
         run: python3 bindings/scripts/check_version_consistency.py
@@ -69,6 +117,17 @@ jobs:
 
       - name: Run workspace tests
         run: cargo test --workspace --all-features --locked
+
+      # Feature unification through cellrune-mcp means a workspace-wide --all-features run
+      # always enables every optional feature, so only this step compiles the published crate's
+      # own default feature set.
+      - name: Test the published crate's default features
+        run: cargo test --package cellrune --lib --tests --locked
+
+      - name: Build the documentation with warnings denied
+        env:
+          RUSTDOCFLAGS: -D warnings
+        run: cargo doc --workspace --no-deps --locked
 
   msrv:
     name: Minimum supported Rust version, warnings denied
@@ -128,7 +187,6 @@ jobs:
   # Not on pull requests. This is a `cap-std` XLSX library, so path handling and file semantics
   # really do differ across these three platforms and the tier cannot be dropped outright — but
   # a PR changing formula evaluation does not need to learn it on Windows before it merges.
-  # `release.yml` calls this workflow on the tag, so the tier still gates every publication.
   platform-tests:
     name: Core and MCP (${{ matrix.os }})
     if: github.event_name != 'pull_request'
@@ -166,9 +224,9 @@ jobs:
           --all-features
           --locked
 
-  # Not on pull requests, same reasoning as platform-tests. Kept on main and on the tag because the
-  # packaged-consumer resolve is one of the failures that otherwise surfaces only during a release
-  # run, after the irreversible publish approvals.
+  # Not on pull requests, same reasoning as platform-tests. Kept on main because the
+  # packaged-consumer resolve is one of the failures that otherwise surfaces only after the
+  # irreversible crates.io upload.
   package:
     name: Packaged crate and standalone consumer
     if: github.event_name != 'pull_request'

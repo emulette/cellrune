@@ -10,9 +10,8 @@ cargo-fuzz = true
 
 [dependencies]
 cellrune = { version = "=0.2.2", path = "../crates/cellrune" }
-# The fuzz graph is excluded from the workspace and always built --locked, so neither the
-# floor nor the newest-compatible suite can exercise a range here. Pin the one version the
-# nightly campaign actually runs; this is a tool input, not a compatibility floor.
+# The fuzz graph is excluded from the workspace and always built --locked. This pins the one
+# version the fuzz targets run with; it is a tool input, not a compatibility floor.
 libfuzzer-sys = "=0.4.13"
 
 [[bin]]

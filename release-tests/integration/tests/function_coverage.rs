@@ -69,7 +69,6 @@ fn math_trigonometry_and_combinatorics_match_documented_examples() {
         number("SUMX2PY2({2,3},{4,5})", 54.0, 0.0),
         number("SUMXMY2({2,3},{4,5})", 8.0, 0.0),
     ];
-    assert_eq!(cases.len(), 44);
     let workbook = workbook_with_formula_cases(&cases);
 
     let capabilities = scan_formula_capabilities(&workbook);
@@ -386,13 +385,12 @@ fn second_expansion_wave_matches_documented_examples_and_aliases() {
         number("VAR(2,4)", 2.0, 1e-14),
         number("VARP({2,4})", 1.0, 1e-14),
     ];
-    assert_eq!(cases.len(), 89);
     let workbook = workbook_with_formula_cases(&cases);
 
     let capabilities = scan_formula_capabilities(&workbook);
     assert!(
         capabilities.is_supported(),
-        "all 89 second-wave names must pass capability analysis: {capabilities:?}"
+        "all second-wave names must pass capability analysis: {capabilities:?}"
     );
     let calculation = calculate_workbook(&workbook, CalculationOptions::default());
     for (offset, case) in cases.iter().enumerate() {

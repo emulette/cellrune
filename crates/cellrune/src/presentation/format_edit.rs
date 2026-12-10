@@ -470,8 +470,8 @@ impl From<Alignment> for AlignmentEdit {
 }
 
 /// The font, fill, border, and alignment properties one edit sets, merged into the cell's
-/// current format as the [module documentation](self) describes; components the edit leaves unset
-/// keep their current value.
+/// current format: a font, border, or alignment edit sets only the properties it names, and a
+/// fill edit replaces the whole fill. Components the edit leaves unset keep their current value.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct CellFormatEdit {
     font: Option<FontEdit>,
