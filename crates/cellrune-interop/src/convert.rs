@@ -533,6 +533,7 @@ fn number_format_dto(format: &NumberFormat) -> NumberFormatDto {
             NumberFormatKind::Time => "time",
             NumberFormatKind::DateTime => "date_time",
             NumberFormatKind::Duration => "duration",
+            NumberFormatKind::Text => "text",
         }
         .to_owned(),
     }

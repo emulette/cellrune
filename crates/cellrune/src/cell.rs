@@ -19,6 +19,8 @@ pub enum NumberFormatKind {
     DateTime,
     /// An elapsed-time display format such as `[h]:mm:ss`.
     Duration,
+    /// A format that shows a number as text, such as `@`.
+    Text,
 }
 
 /// Number-format metadata attached to a cell while preserving its raw numeric value.

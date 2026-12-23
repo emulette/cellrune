@@ -191,7 +191,7 @@ RangeValue = CellValue | UnavailableValue
 class NumberFormat(TypedDict):
     id: int
     code: str | None
-    kind: Literal["general", "number", "date", "time", "date_time", "duration"]
+    kind: Literal["general", "number", "date", "time", "date_time", "duration", "text"]
 
 
 class DisplayTextOptions(TypedDict, total=False):
@@ -692,7 +692,7 @@ class SetNumberFormatChange(SetNumberFormatChangeOptions):
     address: str
     id: int
     format_kind: Literal[
-        "general", "number", "date", "time", "date_time", "duration"
+        "general", "number", "date", "time", "date_time", "duration", "text"
     ]
 
 

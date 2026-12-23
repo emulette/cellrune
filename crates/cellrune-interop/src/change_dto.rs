@@ -380,6 +380,7 @@ fn number_format_parts(number_format: &NumberFormat) -> (u32, Option<String>, St
         NumberFormatKind::Time => "time",
         NumberFormatKind::DateTime => "date_time",
         NumberFormatKind::Duration => "duration",
+        NumberFormatKind::Text => "text",
     };
     let code = (number_format.id() >= 164)
         .then(|| number_format.code().map(str::to_owned))

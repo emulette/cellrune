@@ -264,9 +264,15 @@ fn built_in_format(id: u32) -> (Option<&'static str>, NumberFormatKind) {
         20 => (Some("h:mm"), NumberFormatKind::Time),
         21 => (Some("h:mm:ss"), NumberFormatKind::Time),
         22 => (Some("m/d/yy h:mm"), NumberFormatKind::DateTime),
+        // ECMA-376 gives these IDs a code for each East Asian language, which the file does not
+        // name. 32 and 33 are a time in all of them; the others are a date, though 34, 35, 52, 53,
+        // 55, and 56 are a time in some or all Chinese ones.
+        32 | 33 => (None, NumberFormatKind::Time),
+        27..=36 | 50..=58 => (None, NumberFormatKind::Date),
         45 => (Some("mm:ss"), NumberFormatKind::Time),
         46 => (Some("[h]:mm:ss"), NumberFormatKind::Duration),
         47 => (Some("mm:ss.0"), NumberFormatKind::Time),
+        49 => (Some("@"), NumberFormatKind::Text),
         _ => (None, NumberFormatKind::Number),
     }
 }
@@ -280,6 +286,8 @@ fn classify_custom_format(code: &str) -> NumberFormatKind {
     let mut has_date = false;
     let mut has_time = false;
     let mut has_month = false;
+    let mut sections = 1;
+    let mut starts_as_text = false;
     let mut characters = code.char_indices();
     while let Some((index, character)) = characters.next() {
         // `General` is a keyword, not the letters of date and time codes.
@@ -327,6 +335,10 @@ fn classify_custom_format(code: &str) -> NumberFormatKind {
             continue;
         }
         match character.to_ascii_lowercase() {
+            // `E+` and `E-` write an exponent; `e` alone is a year.
+            'e' if code[index + 1..].starts_with(['+', '-']) => {}
+            ';' => sections += 1,
+            '@' => starts_as_text |= sections == 1,
             'y' | 'd' | 'e' => has_date = true,
             'h' | 's' => has_time = true,
             'm' => has_month = true,
@@ -343,6 +355,8 @@ fn classify_custom_format(code: &str) -> NumberFormatKind {
         NumberFormatKind::Time
     } else if has_month {
         NumberFormatKind::Date
+    } else if starts_as_text {
+        NumberFormatKind::Text
     } else {
         NumberFormatKind::Number
     }
@@ -369,25 +383,46 @@ fn required_u32(value: Option<&str>, name: &str, budget: &XmlBudget) -> Result<u
 
 #[cfg(test)]
 mod tests {
-    use super::classify_custom_format;
+    use super::{built_in_format, classify_custom_format};
     use crate::NumberFormatKind;
 
     #[test]
     fn custom_number_formats_are_classified_without_reading_literals() {
-        assert_eq!(classify_custom_format("yyyy-mm-dd"), NumberFormatKind::Date);
-        assert_eq!(classify_custom_format("h:mm:ss"), NumberFormatKind::Time);
-        assert_eq!(
-            classify_custom_format("yyyy-mm-dd h:mm"),
-            NumberFormatKind::DateTime
-        );
-        assert_eq!(
-            classify_custom_format("[h]:mm:ss"),
-            NumberFormatKind::Duration
-        );
-        assert_eq!(classify_custom_format("0.00\\m"), NumberFormatKind::Number);
-        assert_eq!(
-            classify_custom_format("0.00\" days\""),
-            NumberFormatKind::Number
-        );
+        for (code, kind) in [
+            ("yyyy-mm-dd", NumberFormatKind::Date),
+            ("e/m/d", NumberFormatKind::Date),
+            ("h:mm:ss", NumberFormatKind::Time),
+            ("yyyy-mm-dd h:mm", NumberFormatKind::DateTime),
+            ("yyyy-mm-dd;@", NumberFormatKind::Date),
+            ("[h]:mm:ss", NumberFormatKind::Duration),
+            ("0.00\\m", NumberFormatKind::Number),
+            ("0.00\" days\"", NumberFormatKind::Number),
+            ("0.00E+00", NumberFormatKind::Number),
+            ("##0.0e-0", NumberFormatKind::Number),
+            ("0;-0;0;@", NumberFormatKind::Number),
+            ("0.00\"@\"", NumberFormatKind::Number),
+            ("@", NumberFormatKind::Text),
+            ("\"No. \"@", NumberFormatKind::Text),
+        ] {
+            assert_eq!(classify_custom_format(code), kind, "{code}");
+        }
+    }
+
+    #[test]
+    fn built_in_number_formats_have_the_kind_of_their_code() {
+        for (id, kind) in [
+            (11, NumberFormatKind::Number),
+            (27, NumberFormatKind::Date),
+            (32, NumberFormatKind::Time),
+            (36, NumberFormatKind::Date),
+            (37, NumberFormatKind::Number),
+            (48, NumberFormatKind::Number),
+            (49, NumberFormatKind::Text),
+            (50, NumberFormatKind::Date),
+            (58, NumberFormatKind::Date),
+            (59, NumberFormatKind::Number),
+        ] {
+            assert_eq!(built_in_format(id).1, kind, "{id}");
+        }
     }
 }

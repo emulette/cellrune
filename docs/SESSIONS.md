@@ -139,7 +139,7 @@ A `read_range` cell has:
 | `address`, `formula` | The formula starts with `=`; null for a cell without one |
 | `source_value`, `source_value_state` | The value in the workbook, and whether it is a `literal`, a formula's `saved` result, `missing` or `invalid` |
 | `calculated` | The current calculated result, or null when there is none |
-| `number_format` | `id`, `code` and `kind`: `general`, `number`, `date`, `time`, `date_time` or `duration` |
+| `number_format` | `id`, `code` and `kind`: `general`, `number`, `date`, `time`, `date_time`, `duration` or `text` |
 
 Options change the form of the page. `offset`, `limit` and `next_offset` count positions of the
 range in every form.

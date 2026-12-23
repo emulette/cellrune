@@ -810,6 +810,7 @@ fn parse_number_format_kind(value: &str) -> Result<NumberFormatKind, InteropErro
         "time" => Ok(NumberFormatKind::Time),
         "date_time" => Ok(NumberFormatKind::DateTime),
         "duration" => Ok(NumberFormatKind::Duration),
+        "text" => Ok(NumberFormatKind::Text),
         _ => Err(InteropError::invalid_change(
             "format_kind is not recognized".to_owned(),
         )),

@@ -582,6 +582,7 @@ impl SemanticHash {
             NumberFormatKind::Time => 3,
             NumberFormatKind::DateTime => 4,
             NumberFormatKind::Duration => 5,
+            NumberFormatKind::Text => 6,
         });
     }
 

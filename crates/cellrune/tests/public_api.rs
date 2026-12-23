@@ -176,7 +176,8 @@ fn frozen_number_format_kind(kind: NumberFormatKind) {
         | NumberFormatKind::Date
         | NumberFormatKind::Time
         | NumberFormatKind::DateTime
-        | NumberFormatKind::Duration => {}
+        | NumberFormatKind::Duration
+        | NumberFormatKind::Text => {}
     }
 }
 

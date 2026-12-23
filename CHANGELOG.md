@@ -34,6 +34,8 @@ inventories, and measurements belong in the linked documentation rather than in 
   `validation.formula_syntax_invalid` (`ValidationError::FormulaSyntaxInvalid`), as Excel refuses
   it, instead of storing it; formulas read from a file are kept, and `check_formula` tells
   beforehand whether a formula parses.
+- `NumberFormatKind` has a `Text` kind (`text` in the bindings) for formats such as `@` and built-in
+  format 49, which were `Number`; add it where you match every kind.
 
 ### Fixed
 
@@ -128,6 +130,8 @@ inventories, and measurements belong in the linked documentation rather than in 
 - `MEDIAN`, `LARGE`, `SMALL`, `SUMSQ`, the rank, percentile, and mean functions, `AND`, `OR`, `XOR`,
   `CONCAT`, `TEXTJOIN`, and `NPV` take a 3-D reference such as `Sheet1:Sheet3!A1`, which was
   unavailable.
+- Scientific number formats such as `0.00E+00` are read as numbers instead of dates, and the East
+  Asian built-in formats 27 to 36 and 50 to 58 as dates or times.
 
 ## [0.2.2] - 2026-12-01
 

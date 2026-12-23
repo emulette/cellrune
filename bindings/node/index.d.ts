@@ -111,7 +111,8 @@ export interface NumberFormat {
     | "date"
     | "time"
     | "date_time"
-    | "duration";
+    | "duration"
+    | "text";
 }
 
 export interface Cell {
@@ -921,7 +922,8 @@ export type NumberFormatKind =
   | "date"
   | "time"
   | "date_time"
-  | "duration";
+  | "duration"
+  | "text";
 
 export type SheetVisibility = "visible" | "hidden" | "very_hidden";
 
