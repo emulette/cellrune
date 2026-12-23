@@ -62,6 +62,10 @@ pub(super) fn call(
         once: &once,
         only_several: false,
     };
+    let reads_sheet_span = args
+        .iter()
+        .enumerate()
+        .any(|(index, arg)| !lifted.contains(&index) && super::spans_sheets(engine, context, arg));
     Some(
         lift(
             engine,
@@ -74,12 +78,26 @@ pub(super) fn call(
             },
         )
         .map(|array| {
-            ArrayEvaluation::new(array.expect("lifting without `only_several` always answers"))
+            let array = array.expect("lifting without `only_several` always answers");
+            ArrayEvaluation::new(if reads_sheet_span {
+                without_sheet_span(array)
+            } else {
+                array
+            })
         }),
     )
 }
 
 /// The positions among `positions` whose argument may hold an array.
+/// The results of several calls that each read a 3-D reference, which Excel 16.0 gives as
+/// `#VALUE!`: `LARGE(Sheet1:Sheet3!A1,{1,2})`. One call reads it (`LARGE(Sheet1:Sheet3!A1,1)`).
+pub(super) fn without_sheet_span(mut array: Array) -> Array {
+    if !array.is_scalar() {
+        array.data.fill(Value::Error(ErrorKind::Value));
+    }
+    array
+}
+
 pub(super) fn lifted_positions(
     engine: &Engine<'_>,
     context: EvalContext<'_>,

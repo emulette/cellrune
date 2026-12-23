@@ -568,7 +568,7 @@ const GEOMETRY_DEPENDENCY: DependencyKind =
 const DESCRIPTORS: &[FunctionDescriptor] = &[
     function!(If, "IF", Legacy)
         .with_array_evaluator(ArrayEvaluator::Legacy(LegacyArrayFunction::If)),
-    function!(And, "AND", Legacy),
+    function!(And, "AND", Legacy).with_sheet_span_policy(COLLECT_ACROSS_SHEETS),
     function!(IfError, "IFERROR", Legacy)
         .with_array_evaluator(ArrayEvaluator::Legacy(LegacyArrayFunction::IfError)),
     function!(Lower, "LOWER", Legacy),
@@ -584,8 +584,8 @@ const DESCRIPTORS: &[FunctionDescriptor] = &[
     function!(True, "TRUE", Logical),
     function!(False, "FALSE", Logical),
     function!(Not, "NOT", Logical),
-    function!(Or, "OR", Logical),
-    function!(Xor, "XOR", Logical),
+    function!(Or, "OR", Logical).with_sheet_span_policy(COLLECT_ACROSS_SHEETS),
+    function!(Xor, "XOR", Logical).with_sheet_span_policy(COLLECT_ACROSS_SHEETS),
     function!(IfNa, "IFNA", Logical)
         .with_array_evaluator(ArrayEvaluator::Legacy(LegacyArrayFunction::IfNa)),
     function!(Ifs, "IFS", Logical)
@@ -706,7 +706,7 @@ const DESCRIPTORS: &[FunctionDescriptor] = &[
     function!(Multinomial, "MULTINOMIAL", Combinatorics).in_analysis_toolpak(),
     function!(Permut, "PERMUT", Combinatorics),
     function!(PermutationA, "PERMUTATIONA", Combinatorics),
-    function!(SumSq, "SUMSQ", SumOfSquares),
+    function!(SumSq, "SUMSQ", SumOfSquares).with_sheet_span_policy(COLLECT_ACROSS_SHEETS),
     function!(SumX2My2, "SUMX2MY2", SumOfSquares),
     function!(SumX2Py2, "SUMX2PY2", SumOfSquares),
     function!(SumXMy2, "SUMXMY2", SumOfSquares),
@@ -917,7 +917,7 @@ const DESCRIPTORS: &[FunctionDescriptor] = &[
     function!(Na, "NA", Information),
     function!(T, "T", Information),
     function!(Type, "TYPE", Information).with_scalar_array_evaluator(ArrayEvaluator::Type),
-    function!(Concat, "CONCAT", Text),
+    function!(Concat, "CONCAT", Text).with_sheet_span_policy(COLLECT_ACROSS_SHEETS),
     function!(Exact, "EXACT", Text),
     function!(Find, "FIND", Text),
     function!(Left, "LEFT", Text),
@@ -929,7 +929,7 @@ const DESCRIPTORS: &[FunctionDescriptor] = &[
     function!(Right, "RIGHT", Text),
     function!(Search, "SEARCH", Text),
     function!(Substitute, "SUBSTITUTE", Text),
-    function!(TextJoin, "TEXTJOIN", Text),
+    function!(TextJoin, "TEXTJOIN", Text).with_sheet_span_policy(COLLECT_ACROSS_SHEETS),
     function!(Trim, "TRIM", Text),
     function!(Upper, "UPPER", Text),
     function!(BahtText, "BAHTTEXT", TextAdditional)
@@ -1112,11 +1112,13 @@ const DESCRIPTORS: &[FunctionDescriptor] = &[
         .with_aliases(&[FunctionAlias::official("ZTEST")])
         .with_minimum_version(CompatibilityVersion::V0_1_13),
     function!(Intercept, "INTERCEPT", Statistical),
-    function!(Large, "LARGE", Statistical).with_scalar_array_evaluator(
-        ArrayEvaluator::OrderStatistic(OrderStatisticFunction::Large),
-    ),
+    function!(Large, "LARGE", Statistical)
+        .with_sheet_span_policy(COLLECT_ACROSS_SHEETS)
+        .with_scalar_array_evaluator(ArrayEvaluator::OrderStatistic(
+            OrderStatisticFunction::Large,
+        )),
     function!(MaxIfs, "MAXIFS", Statistical),
-    function!(Median, "MEDIAN", Statistical),
+    function!(Median, "MEDIAN", Statistical).with_sheet_span_policy(COLLECT_ACROSS_SHEETS),
     function!(MinIfs, "MINIFS", Statistical),
     function!(ModeSingle, "MODE.SNGL", Statistical)
         .with_aliases(&[FunctionAlias::official("MODE")]),
@@ -1124,53 +1126,67 @@ const DESCRIPTORS: &[FunctionDescriptor] = &[
     function!(NormSDist, "NORM.S.DIST", Statistical),
     function!(Pearson, "PEARSON", Statistical),
     function!(PercentileInc, "PERCENTILE.INC", Statistical)
+        .with_sheet_span_policy(COLLECT_ACROSS_SHEETS)
         .with_scalar_array_evaluator(ArrayEvaluator::OrderStatistic(
             OrderStatisticFunction::PercentileInc,
         ))
         .with_aliases(&[FunctionAlias::official("PERCENTILE")]),
     function!(PercentileExc, "PERCENTILE.EXC", Statistical)
+        .with_sheet_span_policy(COLLECT_ACROSS_SHEETS)
         .with_scalar_array_evaluator(ArrayEvaluator::OrderStatistic(
             OrderStatisticFunction::PercentileExc,
         ))
         .with_minimum_version(CompatibilityVersion::V0_1_22),
     function!(PercentRankInc, "PERCENTRANK.INC", Statistical)
+        .with_sheet_span_policy(COLLECT_ACROSS_SHEETS)
         .with_aliases(&[FunctionAlias::official("PERCENTRANK")]),
     function!(PercentRankExc, "PERCENTRANK.EXC", Statistical)
+        .with_sheet_span_policy(COLLECT_ACROSS_SHEETS)
         .with_minimum_version(CompatibilityVersion::V0_1_22),
     function!(Prob, "PROB", Statistical).with_minimum_version(CompatibilityVersion::V0_1_22),
     function!(QuartileInc, "QUARTILE.INC", Statistical)
+        .with_sheet_span_policy(COLLECT_ACROSS_SHEETS)
         .with_scalar_array_evaluator(ArrayEvaluator::OrderStatistic(
             OrderStatisticFunction::QuartileInc,
         ))
         .with_aliases(&[FunctionAlias::official("QUARTILE")]),
     function!(QuartileExc, "QUARTILE.EXC", Statistical)
+        .with_sheet_span_policy(COLLECT_ACROSS_SHEETS)
         .with_scalar_array_evaluator(ArrayEvaluator::OrderStatistic(
             OrderStatisticFunction::QuartileExc,
         ))
         .with_minimum_version(CompatibilityVersion::V0_1_22),
-    function!(RankEq, "RANK.EQ", Statistical).with_aliases(&[FunctionAlias::official("RANK")]),
-    function!(RankAvg, "RANK.AVG", Statistical).with_minimum_version(CompatibilityVersion::V0_1_20),
+    function!(RankEq, "RANK.EQ", Statistical)
+        .with_sheet_span_policy(COLLECT_ACROSS_SHEETS)
+        .with_aliases(&[FunctionAlias::official("RANK")]),
+    function!(RankAvg, "RANK.AVG", Statistical)
+        .with_sheet_span_policy(COLLECT_ACROSS_SHEETS)
+        .with_minimum_version(CompatibilityVersion::V0_1_20),
     function!(ForecastLinear, "FORECAST.LINEAR", Statistical)
         .with_aliases(&[FunctionAlias::official("FORECAST")])
         .with_minimum_version(CompatibilityVersion::V0_1_20),
     function!(Rsq, "RSQ", Statistical),
     function!(Slope, "SLOPE", Statistical),
-    function!(Small, "SMALL", Statistical).with_scalar_array_evaluator(
-        ArrayEvaluator::OrderStatistic(OrderStatisticFunction::Small),
-    ),
+    function!(Small, "SMALL", Statistical)
+        .with_sheet_span_policy(COLLECT_ACROSS_SHEETS)
+        .with_scalar_array_evaluator(ArrayEvaluator::OrderStatistic(
+            OrderStatisticFunction::Small,
+        )),
     function!(StDevS, "STDEV.S", Statistical)
         .with_aliases(&[FunctionAlias::official("STDEV")])
         .with_sheet_span_policy(COLLECT_ACROSS_SHEETS),
     function!(Steyx, "STEYX", Statistical).with_minimum_version(CompatibilityVersion::V0_1_22),
     function!(TrimMean, "TRIMMEAN", Statistical)
+        .with_sheet_span_policy(COLLECT_ACROSS_SHEETS)
         .with_minimum_version(CompatibilityVersion::V0_1_22),
     function!(VarS, "VAR.S", Statistical)
         .with_aliases(&[FunctionAlias::official("VAR")])
         .with_sheet_span_policy(COLLECT_ACROSS_SHEETS),
-    function!(AveDev, "AVEDEV", StatisticalAdditional),
+    function!(AveDev, "AVEDEV", StatisticalAdditional)
+        .with_sheet_span_policy(COLLECT_ACROSS_SHEETS),
     function!(AverageA, "AVERAGEA", StatisticalAdditional)
         .with_sheet_span_policy(COLLECT_ACROSS_SHEETS),
-    function!(DevSq, "DEVSQ", StatisticalAdditional),
+    function!(DevSq, "DEVSQ", StatisticalAdditional).with_sheet_span_policy(COLLECT_ACROSS_SHEETS),
     function!(ExponDist, "EXPON.DIST", StatisticalAdditional)
         .with_aliases(&[FunctionAlias::official("EXPONDIST")]),
     function!(Fisher, "FISHER", StatisticalAdditional)
@@ -1178,9 +1194,12 @@ const DESCRIPTORS: &[FunctionDescriptor] = &[
     function!(FisherInv, "FISHERINV", StatisticalAdditional)
         .with_minimum_version(CompatibilityVersion::V0_1_22),
     function!(Gauss, "GAUSS", StatisticalAdditional),
-    function!(GeoMean, "GEOMEAN", StatisticalAdditional),
-    function!(HarMean, "HARMEAN", StatisticalAdditional),
+    function!(GeoMean, "GEOMEAN", StatisticalAdditional)
+        .with_sheet_span_policy(COLLECT_ACROSS_SHEETS),
+    function!(HarMean, "HARMEAN", StatisticalAdditional)
+        .with_sheet_span_policy(COLLECT_ACROSS_SHEETS),
     function!(Kurt, "KURT", StatisticalAdditional)
+        .with_sheet_span_policy(COLLECT_ACROSS_SHEETS)
         .with_minimum_version(CompatibilityVersion::V0_1_27),
     function!(MaxA, "MAXA", StatisticalAdditional).with_sheet_span_policy(COLLECT_ACROSS_SHEETS),
     function!(MinA, "MINA", StatisticalAdditional).with_sheet_span_policy(COLLECT_ACROSS_SHEETS),
@@ -1190,8 +1209,10 @@ const DESCRIPTORS: &[FunctionDescriptor] = &[
     function!(PoissonDist, "POISSON.DIST", StatisticalAdditional)
         .with_aliases(&[FunctionAlias::official("POISSON")]),
     function!(Skew, "SKEW", StatisticalAdditional)
+        .with_sheet_span_policy(COLLECT_ACROSS_SHEETS)
         .with_minimum_version(CompatibilityVersion::V0_1_27),
     function!(SkewP, "SKEW.P", StatisticalAdditional)
+        .with_sheet_span_policy(COLLECT_ACROSS_SHEETS)
         .with_minimum_version(CompatibilityVersion::V0_1_27),
     function!(Standardize, "STANDARDIZE", StatisticalAdditional),
     function!(StDevP, "STDEV.P", StatisticalAdditional)
@@ -1313,7 +1334,7 @@ const DESCRIPTORS: &[FunctionDescriptor] = &[
     function!(Ipmt, "IPMT", Financial),
     function!(Irr, "IRR", Financial),
     function!(Nper, "NPER", Financial),
-    function!(Npv, "NPV", Financial),
+    function!(Npv, "NPV", Financial).with_sheet_span_policy(COLLECT_ACROSS_SHEETS),
     function!(Pmt, "PMT", Financial),
     function!(Ppmt, "PPMT", Financial),
     function!(Pv, "PV", Financial),
@@ -1656,7 +1677,7 @@ mod tests {
             .map(|byte| format!("{byte:02x}"))
             .collect::<String>();
         assert_eq!(
-            actual, "9d8bcd2c56cc356fb64d8eb99fc61fee99c537ee3d6f4c0cdcdc959b61709203",
+            actual, "82d89225109bae0e717a81dae1fe363b52e4784667b6ca221faeae676214c1ad",
             "stable v0.1.10 semantic snapshot changed:\n{snapshot}",
         );
     }
@@ -1672,7 +1693,7 @@ mod tests {
             .map(|byte| format!("{byte:02x}"))
             .collect::<String>();
         assert_eq!(
-            actual, "6d4916cbc4cf83c01694829889f55e9324632477a18fb8cab21e76a950519821",
+            actual, "5fbc8ef620d05c5ef3adc700be63db05435bedffdf17f8cf1dcfed4cd20e78f4",
             "stable v0.1.11 semantic snapshot changed:\n{snapshot}",
         );
     }
@@ -1752,7 +1773,7 @@ mod tests {
             .map(|byte| format!("{byte:02x}"))
             .collect::<String>();
         assert_eq!(
-            actual, "67bc9badcd9f406f1b1690d411b96ae3f2759c8faab35dde56a4a58ee32643b2",
+            actual, "35e728f672d2868cddd5f632130a0a536788360e9dcc73d5ccab3f766a11f66a",
             "stable v0.1.12 semantic snapshot changed:\n{snapshot}",
         );
     }
@@ -1867,7 +1888,7 @@ mod tests {
             .map(|byte| format!("{byte:02x}"))
             .collect::<String>();
         assert_eq!(
-            actual, "b6aac8bff1a8feefac8980347909e088aa6109c8fc8fc4130d170c360843ea62",
+            actual, "a13cdf6e6147111809c21e47df425289d310a9c6408f9453ffd1d1493ec67a23",
             "stable v0.1.13 semantic snapshot changed:\n{snapshot}",
         );
     }
@@ -1883,7 +1904,7 @@ mod tests {
             .map(|byte| format!("{byte:02x}"))
             .collect::<String>();
         assert_eq!(
-            actual, "91277d2e733fa4b6f986486184defc549349f978710ba70a09813b1d26eb5fe6",
+            actual, "614f67103bfe4ebd94c6ef419d9b149bb377508f546379eba4d4872792dd2f02",
             "stable v0.1.14 semantic snapshot changed:\n{snapshot}",
         );
     }
@@ -1899,7 +1920,7 @@ mod tests {
             .map(|byte| format!("{byte:02x}"))
             .collect::<String>();
         assert_eq!(
-            actual, "5a92fe558e12b72d41383946f2e26b2941014c5342919e2195ac6cdd4342d632",
+            actual, "6cfdd582826390bb521d5b89a58cda9a29d0d3e4c027b4bfed561b0a20e9a540",
             "stable v0.1.16 semantic snapshot changed:\n{snapshot}",
         );
     }

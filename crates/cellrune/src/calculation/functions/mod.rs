@@ -435,12 +435,7 @@ fn direct_sheet_span_error(
                     )
                 )
         })
-        .any(|(_, arg)| {
-            may_span_sheets(arg)
-                && engine
-                    .resolve_reference_value_expr(context.without_reference_work_charge(), arg)
-                    .is_ok_and(|reference| reference.has_sheet_span())
-        });
+        .any(|(_, arg)| spans_sheets(engine, context, arg));
     if !has_multi_sheet_argument {
         return None;
     }
@@ -451,6 +446,14 @@ fn direct_sheet_span_error(
             unreachable!("collecting policies returned before argument inspection")
         }
     })
+}
+
+/// Whether `expr` resolves to a reference across sheets.
+fn spans_sheets(engine: &Engine<'_>, context: EvalContext<'_>, expr: &Expr) -> bool {
+    may_span_sheets(expr)
+        && engine
+            .resolve_reference_value_expr(context.without_reference_work_charge(), expr)
+            .is_ok_and(|reference| reference.has_sheet_span())
 }
 
 /// Whether `expr` may resolve to a reference across sheets: it writes a sheet range such as

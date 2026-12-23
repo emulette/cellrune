@@ -8,7 +8,6 @@ use super::super::criteria::CompiledCriteria;
 use super::super::eval::{Engine, EvalContext};
 use super::super::excel_digits::{Rounding, round_quotient};
 use super::super::runtime::{Array, Rect};
-use super::super::sheet_span::SheetSpanPolicy;
 use super::super::value::{ErrorKind, Value};
 use super::array_common::poll_cancellation;
 use super::criteria_index::indexed_matches;
@@ -18,8 +17,8 @@ use super::special_functions::{
     standard_normal_density, standard_normal_lower, standard_normal_upper,
 };
 use super::util::{
-    ArgumentValue, ExcelSum, collect_argument_values, excel_numeric_arguments,
-    excel_numeric_arguments_with_policy, fifteen_digit_rules, required_number,
+    ArgumentValue, ExcelSum, collect_argument_values, excel_numeric_arguments, fifteen_digit_rules,
+    required_number,
 };
 
 /// PROB accepts probabilities whose total differs from one by at most this much, the tolerance
@@ -466,15 +465,6 @@ pub(super) fn numeric_arguments(
     excel_numeric_arguments(engine, context, args)
 }
 
-pub(super) fn numeric_arguments_with_policy(
-    engine: &Engine<'_>,
-    context: EvalContext<'_>,
-    args: &[Expr],
-    sheet_span_policy: SheetSpanPolicy,
-) -> Result<Vec<f64>, ErrorKind> {
-    excel_numeric_arguments_with_policy(engine, context, args, sheet_span_policy)
-}
-
 pub(super) fn numeric_pairs(
     engine: &Engine<'_>,
     context: EvalContext<'_>,
@@ -558,7 +548,12 @@ pub(super) fn order_statistic_array(
     if !super::elementwise::may_hold_array(engine, context, k) {
         return None;
     }
-    Some(sorted_order_statistics(engine, context, function, data, k))
+    let statistics = sorted_order_statistics(engine, context, function, data, k);
+    Some(if super::spans_sheets(engine, context, data) {
+        statistics.map(super::elementwise::without_sheet_span)
+    } else {
+        statistics
+    })
 }
 
 fn sorted_order_statistics(
@@ -924,8 +919,7 @@ fn sample_variance(
     args: &[Expr],
     square_root: bool,
 ) -> Value {
-    match numeric_arguments_with_policy(engine, context, args, SheetSpanPolicy::CollectAcrossSheets)
-    {
+    match numeric_arguments(engine, context, args) {
         Ok(numbers) => variance_value(engine, context, numbers, VarianceKind::Sample, square_root),
         Err(kind) => Value::Error(kind),
     }

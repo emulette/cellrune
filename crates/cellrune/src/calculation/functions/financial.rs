@@ -622,8 +622,12 @@ fn numeric_cashflows(
     args: &[Expr],
 ) -> Result<Vec<f64>, ErrorKind> {
     let mut values = Vec::new();
-    let items =
-        collect_argument_values_with_policy(engine, context, args, SheetSpanPolicy::Unsupported)?;
+    let items = collect_argument_values_with_policy(
+        engine,
+        context,
+        args,
+        SheetSpanPolicy::CollectAcrossSheets,
+    )?;
     for item in items {
         match item.value {
             Value::Number(number) => values.push(number),

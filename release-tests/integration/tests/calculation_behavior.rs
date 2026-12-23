@@ -2184,11 +2184,11 @@ fn three_d_consumers_share_scanner_and_excel_error_policy() {
         (1, ExcelError::Value),
         (2, ExcelError::Value),
         (3, ExcelError::Reference),
-        (4, ExcelError::Value),
+        (4, ExcelError::Reference),
         (7, ExcelError::Reference),
         (9, ExcelError::Value),
         (10, ExcelError::Reference),
-        (12, ExcelError::Value),
+        (12, ExcelError::Reference),
     ] {
         assert_eq!(
             calculation.cell(cell_id(column)),
@@ -2300,7 +2300,7 @@ fn let_reference_bindings_inherit_the_consuming_three_d_policy() {
     assert_eq!(
         calculation.cell(cell_id(3)),
         Some(&CalculationCellResult::Value(CellValue::Error(
-            ExcelError::Value
+            ExcelError::Reference
         )))
     );
 }
@@ -2432,6 +2432,32 @@ fn function_catalog_and_scanner_share_the_explicit_three_d_policy() {
                 | "AREAS"
                 | "ISREF"
                 | "SHEETS"
+                | "AND"
+                | "OR"
+                | "XOR"
+                | "SUMSQ"
+                | "CONCAT"
+                | "TEXTJOIN"
+                | "LARGE"
+                | "SMALL"
+                | "MEDIAN"
+                | "PERCENTILE.INC"
+                | "PERCENTILE.EXC"
+                | "PERCENTRANK.INC"
+                | "PERCENTRANK.EXC"
+                | "QUARTILE.INC"
+                | "QUARTILE.EXC"
+                | "RANK.EQ"
+                | "RANK.AVG"
+                | "TRIMMEAN"
+                | "AVEDEV"
+                | "DEVSQ"
+                | "GEOMEAN"
+                | "HARMEAN"
+                | "KURT"
+                | "SKEW"
+                | "SKEW.P"
+                | "NPV"
         );
         let result = calculation.cell(capability.cell());
         match capability.capability() {

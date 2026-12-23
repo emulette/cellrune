@@ -7,5 +7,9 @@ pub(super) enum SheetSpanPolicy {
     Unsupported,
 }
 
+/// What a 3-D reference is where a value is read, as Excel 16.0 gives it for an operand, for an
+/// argument that takes one value, and for a formula that is the reference alone.
+pub(super) const SHEET_SPAN_AS_VALUE: ErrorKind = ErrorKind::Ref;
+
 pub(super) const ARRAY_EXPRESSION_POLICY: SheetSpanPolicy =
-    SheetSpanPolicy::ReturnExcelError(ErrorKind::Value);
+    SheetSpanPolicy::ReturnExcelError(SHEET_SPAN_AS_VALUE);

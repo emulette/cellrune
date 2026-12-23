@@ -2,11 +2,14 @@ use super::super::ast::Expr;
 use super::super::coerce::{to_logical, to_text};
 use super::super::eval::{BoundedText, Engine, EvalContext};
 use super::super::limits::CalculationLimitKind;
+use super::super::sheet_span::SheetSpanPolicy;
 use super::super::value::{ErrorKind, Value, text_length};
 use super::criteria_runtime::CriteriaRuntime;
 use super::kernel::TextFunction;
 use super::letter_case::{proper, uppercase};
-use super::util::{ArgumentCells, collect_argument_values, required_number, required_text};
+use super::util::{
+    ArgumentCells, collect_argument_values_with_policy, required_number, required_text,
+};
 
 pub(super) fn call(
     engine: &Engine<'_>,
@@ -478,7 +481,12 @@ fn concat(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr]) -> Value
     if args.is_empty() {
         return Value::Error(ErrorKind::Value);
     }
-    let values = match collect_argument_values(engine, context, args) {
+    let values = match collect_argument_values_with_policy(
+        engine,
+        context,
+        args,
+        SheetSpanPolicy::CollectAcrossSheets,
+    ) {
         Ok(values) => values,
         Err(kind) => return Value::Error(kind),
     };
@@ -509,7 +517,12 @@ fn textjoin(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr]) -> Val
         Ok(logical) => logical,
         Err(kind) => return Value::Error(kind),
     };
-    let values = match collect_argument_values(engine, context, &args[2..]) {
+    let values = match collect_argument_values_with_policy(
+        engine,
+        context,
+        &args[2..],
+        SheetSpanPolicy::CollectAcrossSheets,
+    ) {
         Ok(values) => values,
         Err(kind) => return Value::Error(kind),
     };

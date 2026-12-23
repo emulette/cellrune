@@ -541,7 +541,6 @@ impl ArgumentCells {
         };
         match reference {
             Ok(super::super::runtime::ReferenceValue::Empty) => Err(ErrorKind::Ref),
-            Ok(reference) if reference.has_sheet_span() => Err(ErrorKind::Unsupported),
             Ok(reference) => Ok(Self::Reference(reference.rects().collect())),
             Err(kind) if kind.is_engine_issue() => Err(kind),
             Err(_) => Ok(Self::Values(engine.eval_array(context, expr)?.data)),
@@ -654,31 +653,18 @@ impl ExcelSum {
     }
 }
 
+/// The numbers of `args`, over each sheet of a 3-D reference.
 pub(super) fn excel_numeric_arguments(
     engine: &Engine<'_>,
     context: EvalContext<'_>,
     args: &[Expr],
 ) -> Result<Vec<f64>, ErrorKind> {
-    excel_numeric_arguments_with_policy(engine, context, args, SheetSpanPolicy::Unsupported)
-}
-
-pub(super) fn excel_numeric_arguments_with_policy(
-    engine: &Engine<'_>,
-    context: EvalContext<'_>,
-    args: &[Expr],
-    sheet_span_policy: SheetSpanPolicy,
-) -> Result<Vec<f64>, ErrorKind> {
-    let mut visited_cells = 0_u64;
     excel_numbers(
-        collect_filtered_argument_values(
+        collect_argument_values_with_policy(
             engine,
             context,
             args,
-            &mut visited_cells,
-            sheet_span_policy,
-            &CellSelection {
-                include: &include_every_cell,
-            },
+            SheetSpanPolicy::CollectAcrossSheets,
         )?,
         engine.numeric_text(),
     )

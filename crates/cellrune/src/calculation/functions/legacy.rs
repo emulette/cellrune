@@ -239,43 +239,55 @@ fn kernel_and(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr]) -> V
     let mut visited_cells = 0_u64;
     for arg in args {
         let reference = reference_rect(engine, context, arg).ok();
-        if let Some(rect) = reference.filter(|rect| !rect.is_single_cell()) {
-            let rows = engine.operation_row_count([&rect]);
-            if rows > 0 {
-                let cells = rows.checked_mul(rect.width());
-                visited_cells = match cells.and_then(|cells| visited_cells.checked_add(cells)) {
-                    Some(total) => total,
-                    None => {
-                        return Value::Error(ErrorKind::ResourceLimit(
-                            CalculationLimitKind::ArrayCells,
-                        ));
-                    }
-                };
-                if let Err(kind) = engine.ensure_array_cells(visited_cells) {
-                    return Value::Error(kind);
+        let ranges: Vec<_> = match reference {
+            Some(rect) if !rect.is_single_cell() => vec![rect],
+            None if super::spans_sheets(engine, context, arg) => {
+                match engine.resolve_reference_value_expr(context, arg) {
+                    Ok(reference) => reference.rects().collect(),
+                    Err(kind) => return Value::Error(kind),
                 }
             }
-            let mut stored =
-                engine.rect_cells(&rect, (rect.row_start + rows as u32).saturating_sub(1));
-            for row_offset in 0..rows as u32 {
-                let row = rect.row_start + row_offset;
-                for column in rect.col_start..=rect.col_end {
-                    match engine.read_stored_reference_cell(
-                        context,
-                        (rect.sheet, row, column),
-                        stored.at(row, column),
-                    ) {
-                        Err(kind) => return Value::Error(kind),
-                        Ok(Value::Error(kind)) => return Value::Error(kind),
-                        Ok(Value::Number(number)) => {
-                            participants += 1;
-                            all_true &= number != 0.0;
+            _ => Vec::new(),
+        };
+        if !ranges.is_empty() {
+            for rect in ranges {
+                let rows = engine.operation_row_count([&rect]);
+                if rows > 0 {
+                    let cells = rows.checked_mul(rect.width());
+                    visited_cells = match cells.and_then(|cells| visited_cells.checked_add(cells)) {
+                        Some(total) => total,
+                        None => {
+                            return Value::Error(ErrorKind::ResourceLimit(
+                                CalculationLimitKind::ArrayCells,
+                            ));
                         }
-                        Ok(Value::Logical(logical)) => {
-                            participants += 1;
-                            all_true &= logical;
+                    };
+                    if let Err(kind) = engine.ensure_array_cells(visited_cells) {
+                        return Value::Error(kind);
+                    }
+                }
+                let mut stored =
+                    engine.rect_cells(&rect, (rect.row_start + rows as u32).saturating_sub(1));
+                for row_offset in 0..rows as u32 {
+                    let row = rect.row_start + row_offset;
+                    for column in rect.col_start..=rect.col_end {
+                        match engine.read_stored_reference_cell(
+                            context,
+                            (rect.sheet, row, column),
+                            stored.at(row, column),
+                        ) {
+                            Err(kind) => return Value::Error(kind),
+                            Ok(Value::Error(kind)) => return Value::Error(kind),
+                            Ok(Value::Number(number)) => {
+                                participants += 1;
+                                all_true &= number != 0.0;
+                            }
+                            Ok(Value::Logical(logical)) => {
+                                participants += 1;
+                                all_true &= logical;
+                            }
+                            Ok(Value::Text(_) | Value::Blank) => {}
                         }
-                        Ok(Value::Text(_) | Value::Blank) => {}
                     }
                 }
             }

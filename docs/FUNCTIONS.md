@@ -75,9 +75,14 @@ the array-cell limit.
   formula cell and wrap around the sheet's edge. Other text reads only as a name or a table
   reference, else it is `#REF!`.
 - A 3-D reference covers the sheets between its ends in tab order, hidden ones included,
-  whichever end is written first. `SUM`, `AVERAGE`, `COUNT`, `MAX`, `MIN`, `PRODUCT`, `STDEV.S`,
-  `STDEV.P`, `VAR.S`, `VAR.P`, their variants ending in `A`, and `SHEETS` take one. It is
-  `#VALUE!` in `INDEX`, `VLOOKUP`, an operator, or alone, `#REF!` in `OFFSET`, and
+  whichever end is written first. An end that names a chartsheet makes it `#REF!`. These functions
+  read a list of values from one: `SUM`, `AVERAGE`, `COUNT`, `MAX`, `MIN`, `STDEV.S`, `STDEV.P`,
+  `VAR.S`, `VAR.P`, and their variants ending in `A`; `PRODUCT`, `SUMSQ`, `MEDIAN`, `LARGE`,
+  `SMALL`, `RANK.EQ`, `RANK.AVG`, `TRIMMEAN`, `GEOMEAN`, `HARMEAN`, `AVEDEV`, `DEVSQ`, `SKEW`,
+  `SKEW.P`, `KURT`, and the `PERCENTILE`, `QUARTILE`, and `PERCENTRANK` functions; `AND`, `OR`,
+  `XOR`, `CONCAT`, `TEXTJOIN`, and `NPV`. `SHEETS` counts its sheets. It is `#VALUE!` in `INDEX` and
+  `VLOOKUP`, and in a call whose other argument is an array (`LARGE(Sheet1:Sheet3!A1,{1,2})`);
+  `#REF!` in `OFFSET`, for an operator, as an argument that takes one value, or alone; and
   unavailable with `calculation.unsupported_sheet_range` in other functions.
 - A structured reference to an empty data or totals band is an empty reference, and one to the
   formula's own row outside the table's data rows is `#VALUE!`.

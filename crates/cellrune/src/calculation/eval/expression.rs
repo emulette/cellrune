@@ -20,6 +20,7 @@ use crate::calculation::runtime::{Array, ArrayExtent, Rect, ReferenceValue};
 use crate::calculation::scope::{
     ArrayEvaluation, CallableValue, DefinedLambdaId, ScalarEvaluation, ScopeValue,
 };
+use crate::calculation::sheet_span::SHEET_SPAN_AS_VALUE;
 use crate::calculation::value::{ErrorKind, Value};
 
 struct ArrayEvaluationContext {
@@ -284,7 +285,7 @@ impl Engine<'_> {
         reference: ReferenceValue,
     ) -> ScalarEvaluation {
         if reference.has_sheet_span() {
-            return ScalarEvaluation::new(Value::Error(ErrorKind::Value));
+            return ScalarEvaluation::new(Value::Error(SHEET_SPAN_AS_VALUE));
         }
         let rect = match reference.single_rect() {
             Ok(rect) => rect,
@@ -626,7 +627,7 @@ impl Engine<'_> {
             }
         };
         if reference.has_sheet_span() {
-            return ScalarEvaluation::new(Value::Error(ErrorKind::Value));
+            return ScalarEvaluation::new(Value::Error(SHEET_SPAN_AS_VALUE));
         }
         let rect = match reference.into_single_rect() {
             Ok(rect) => rect,
@@ -722,7 +723,7 @@ impl Engine<'_> {
             | Expr::Range { .. } => {
                 let reference = self.resolve_reference_value_expr(context, expr)?;
                 if reference.has_sheet_span() {
-                    return Err(ErrorKind::Value);
+                    return Err(SHEET_SPAN_AS_VALUE);
                 }
                 let rect = reference.into_single_rect()?;
                 self.array_evaluation_from_rect(context, rect, evaluation)
@@ -801,7 +802,7 @@ impl Engine<'_> {
                     // written reference does.
                     let reference = self.resolve_reference_value_expr(context, expr)?;
                     if reference.has_sheet_span() {
-                        return Err(ErrorKind::Value);
+                        return Err(SHEET_SPAN_AS_VALUE);
                     }
                     let rect = reference.into_single_rect()?;
                     self.array_evaluation_from_rect(context, rect, evaluation)
@@ -863,7 +864,7 @@ impl Engine<'_> {
             ScopeValue::Array(evaluated) => Ok(evaluated.as_ref().clone()),
             ScopeValue::Reference(reference) => {
                 if reference.has_sheet_span() {
-                    return Err(ErrorKind::Value);
+                    return Err(SHEET_SPAN_AS_VALUE);
                 }
                 let rect = reference.clone().into_single_rect()?;
                 self.array_evaluation_from_rect(context, rect, evaluation)

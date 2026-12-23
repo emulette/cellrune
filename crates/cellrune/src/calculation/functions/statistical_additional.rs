@@ -10,7 +10,7 @@ use super::special_functions::{
     LARGE_SHAPE, gamma_density_large_shape, ln_gamma, regularized_gamma_q, standard_normal_density,
     standard_normal_lower,
 };
-use super::statistical::{numeric_arguments, numeric_arguments_with_policy, variance_value};
+use super::statistical::{numeric_arguments, variance_value};
 use super::util::{ExcelSum, collect_argument_values_with_policy, required_number};
 
 pub(super) fn call(
@@ -308,8 +308,7 @@ fn population_variance(
     args: &[Expr],
     square_root: bool,
 ) -> Value {
-    match numeric_arguments_with_policy(engine, context, args, SheetSpanPolicy::CollectAcrossSheets)
-    {
+    match numeric_arguments(engine, context, args) {
         Ok(numbers) => variance_value(
             engine,
             context,

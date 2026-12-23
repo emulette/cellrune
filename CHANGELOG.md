@@ -28,6 +28,8 @@ inventories, and measurements belong in the linked documentation rather than in 
 - `TEXT` shows more codes as Excel does where it gave no result: `@` and long numbers in `General`,
   `aaa`, Korean names under `[$-412]` or the Korean locale, any case of `AM/PM`, letters of
   non-Latin scripts, and commas and literals anywhere between digit placeholders.
+- A 3-D reference is `#REF!`, as in Excel, instead of `#VALUE!` where one value is needed: for an
+  operator, as such an argument, or alone.
 
 ### Fixed
 
@@ -119,6 +121,9 @@ inventories, and measurements belong in the linked documentation rather than in 
   parameter shaped like a column is that name in a range such as `a:b`, not the column.
 - `LAMBDA` takes optional parameters, written `[y]` and stored as `_xlop.y`, instead of returning
   `#VALUE!`.
+- `MEDIAN`, `LARGE`, `SMALL`, `SUMSQ`, the rank, percentile, and mean functions, `AND`, `OR`, `XOR`,
+  `CONCAT`, `TEXTJOIN`, and `NPV` take a 3-D reference such as `Sheet1:Sheet3!A1`, which was
+  unavailable.
 
 ## [0.2.2] - 2026-12-01
 

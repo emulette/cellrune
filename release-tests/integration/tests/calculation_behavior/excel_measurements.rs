@@ -3,11 +3,12 @@
 //!
 //! Cells and results are written as Excel shows them: `5`, `TRUE`, `#N/A`, a formula as `=A1+1`, and
 //! text after an apostrophe, `'abc`. The values of an array follow each other separated by ` | `.
+//! A cell of another sheet than the first is written with its name, `Sheet2!A1`.
 
 use cellrune::{
     CalculationCellId, CalculationCellResult, CalculationOptions, CancellationToken, CellAddress,
-    CellValue, ExcelError, FormulaText, TargetCalculationLimits, WorkbookDraft, calculate_workbook,
-    evaluate_formula,
+    CellValue, ExcelError, FormulaText, SheetName, TargetCalculationLimits, WorkbookDraft,
+    calculate_workbook, evaluate_formula,
 };
 
 fn literal(text: &str) -> CellValue {
@@ -32,6 +33,18 @@ fn assert_results_within(tolerance: f64, cells: &[(&str, &str)], cases: &[(&str,
         let mut draft = WorkbookDraft::new();
         let sheet = draft.workbook().sheets()[0].id();
         for (address, content) in cells {
+            let (sheet, address) = match address.split_once('!') {
+                None => (sheet, *address),
+                Some((name, address)) => {
+                    let name = SheetName::new(name).expect("input sheet name");
+                    let known = draft.workbook().sheet_by_name(name.as_str());
+                    let id = match known.map(cellrune::Sheet::id) {
+                        Some(id) => id,
+                        None => draft.add_sheet(name).expect("input sheet is added"),
+                    };
+                    (id, address)
+                }
+            };
             let address = CellAddress::from_a1(address).expect("input address");
             if content.starts_with('=') {
                 let formula = FormulaText::from_user_input(*content).expect("input formula");
@@ -1087,6 +1100,70 @@ fn let_names_may_be_shaped_like_cells() {
             ("LET(A1,A1+1,A1*2)", "22"),
             ("LET(A1,B1,SUM(A1:B2))", "70"),
             ("LET(A1,1,A1+Sheet1!A1)", "11"),
+        ],
+    );
+}
+
+#[test]
+fn functions_over_a_list_of_values_take_3d_references() {
+    assert_results(
+        &[
+            ("A1", "3"),
+            ("A2", "4"),
+            ("Sheet2!A1", "1"),
+            ("Sheet2!A2", "'x"),
+            ("Sheet3!A1", "5"),
+            ("Sheet3!A2", "4"),
+            ("Sheet3!A3", "TRUE"),
+        ],
+        &[
+            ("MEDIAN(Sheet1:Sheet3!A1:A3)", "4"),
+            ("MEDIAN(Sheet1:Sheet3!A1:A3,100)", "4"),
+            ("LARGE(Sheet1:Sheet3!A1:A3,2)", "4"),
+            ("SMALL(Sheet1:Sheet3!A1:A3,2)", "3"),
+            ("SMALL(Sheet1:Sheet3!A1:A3,9)", "#NUM!"),
+            ("SUMSQ(Sheet1:Sheet3!A1:A3,2)", "71"),
+            ("GEOMEAN(Sheet1:Sheet3!A1:A3)", "2.9925557394776896"),
+            ("HARMEAN(Sheet1:Sheet3!A1:A3)", "2.459016393442623"),
+            ("AVEDEV(Sheet1:Sheet3!A1:A3)", "1.1199999999999999"),
+            ("DEVSQ(Sheet1:Sheet3!A1:A3)", "9.2"),
+            ("SKEW(Sheet1:Sheet3!A1:A3)", "-1.1180799331493783"),
+            ("SKEW.P(Sheet1:Sheet3!A1:A3)", "-0.7500308204401289"),
+            ("KURT(Sheet1:Sheet3!A1:A3)", "1.4555765595463193"),
+            ("PERCENTILE.INC(Sheet1:Sheet3!A1:A3,0.3)", "3.2"),
+            (
+                "PERCENTILE.EXC(Sheet1:Sheet3!A1:A3,0.3)",
+                "2.5999999999999996",
+            ),
+            ("QUARTILE.INC(Sheet1:Sheet3!A1:A3,1)", "3"),
+            ("QUARTILE.EXC(Sheet1:Sheet3!A1:A3,1)", "2"),
+            ("PERCENTRANK.INC(Sheet1:Sheet3!A1:A3,3)", "0.25"),
+            ("PERCENTRANK.EXC(Sheet1:Sheet3!A1:A3,3)", "0.333"),
+            ("TRIMMEAN(Sheet1:Sheet3!A1:A3,0.4)", "3.6666666666666665"),
+            ("RANK.EQ(3,Sheet1:Sheet3!A1:A3)", "4"),
+            ("RANK.AVG(4,Sheet1:Sheet3!A1:A3)", "2.5"),
+            ("AND(Sheet1:Sheet3!A1:A3)", "TRUE"),
+            ("OR(Sheet1:Sheet3!A1:A3)", "TRUE"),
+            ("XOR(Sheet1:Sheet3!A1:A3)", "FALSE"),
+            ("CONCAT(Sheet1:Sheet3!A1:A3)", "'341x54TRUE"),
+            (
+                "TEXTJOIN(\",\",TRUE,Sheet1:Sheet3!A1:A3)",
+                "'3,4,1,x,5,4,TRUE",
+            ),
+            ("TEXTJOIN(Sheet1:Sheet3!A1,TRUE,A1:A3)", "'334"),
+            ("NPV(0.1,Sheet1:Sheet3!A1:A3)", "12.683125221203218"),
+            ("AND(Sheet1:Sheet3!C1)", "#VALUE!"),
+            ("MEDIAN(Sheet3:Sheet1!A1:A3)", "4"),
+            (
+                "SMALL(Sheet1:Sheet3!A1:A3,{1,2,3})",
+                "#VALUE! | #VALUE! | #VALUE!",
+            ),
+            ("PERCENTILE(Sheet1:Sheet3!A1:A3,{0,1})", "#VALUE! | #VALUE!"),
+            ("RANK({3,4},Sheet1:Sheet3!A1:A3)", "#VALUE! | #VALUE!"),
+            ("LARGE(A1:A3,Sheet1:Sheet3!A1)", "#REF!"),
+            ("RANK(Sheet1:Sheet3!A1,A1:A3)", "#REF!"),
+            ("SUM(Sheet1:Sheet3!A1+1)", "#REF!"),
+            ("Sheet1:Sheet3!A1", "#REF!"),
         ],
     );
 }

@@ -2,10 +2,11 @@ use super::super::ast::Expr;
 use super::super::coerce::{logical_text, to_logical, values_equal};
 use super::super::eval::{Engine, EvalContext};
 use super::super::runtime::Array;
+use super::super::sheet_span::SheetSpanPolicy;
 use super::super::value::{ErrorKind, Value};
 use super::elementwise::Pick;
 use super::kernel::LogicalFunction;
-use super::util::{collect_argument_values, fifteen_digit_rules};
+use super::util::{collect_argument_values_with_policy, fifteen_digit_rules};
 
 pub(super) fn call(
     engine: &Engine<'_>,
@@ -55,7 +56,12 @@ fn logical_aggregate(
     }
     let mut participants = 0_u64;
     let mut true_count = 0_u64;
-    let values = match collect_argument_values(engine, context, args) {
+    let values = match collect_argument_values_with_policy(
+        engine,
+        context,
+        args,
+        SheetSpanPolicy::CollectAcrossSheets,
+    ) {
         Ok(values) => values,
         Err(kind) => return Value::Error(kind),
     };
