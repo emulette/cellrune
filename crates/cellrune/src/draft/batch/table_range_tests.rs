@@ -198,6 +198,15 @@ fn a_table_grows_by_rows_and_columns_at_once() {
 }
 
 #[test]
+fn added_rows_hold_the_calculated_formula_as_filled_down_from_the_first_data_row() {
+    // Excel 16.0.20326 stores the formula of a calculated column as its first data row reads it.
+    let mut draft = draft_with("A1:C4", Some("A2*2+A$2+A1+SUM(T[a])"));
+    set(&mut draft, "A1:C6").expect("grow");
+    assert_eq!(formula_at(&draft, "C5"), "A5*2+A$2+A4+SUM(T[a])");
+    assert_eq!(formula_at(&draft, "C6"), "A6*2+A$2+A5+SUM(T[a])");
+}
+
+#[test]
 fn a_reference_to_the_header_of_a_table_without_data_rows_stays() {
     let mut draft = draft_with("A1:C1", None);
     let sheet = draft.workbook().sheets()[0].id();

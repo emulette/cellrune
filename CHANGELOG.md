@@ -147,6 +147,8 @@ inventories, and measurements belong in the linked documentation rather than in 
 - Deleting rows or columns leaves the end of a reference, data validation, conditional format, or
   hyperlink that reaches the last row or column of the sheet there, as Excel does, instead of moving
   it up.
+- Rows added to a table read the row they are on in a calculated column whose formula uses cell
+  references such as `B6*2`, instead of repeating the references of the first data row.
 
 ## [0.2.2] - 2026-12-01
 

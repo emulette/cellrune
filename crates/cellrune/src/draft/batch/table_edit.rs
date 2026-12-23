@@ -8,8 +8,10 @@ use super::formula_edit::{
 use super::staged::{mark_removed, mark_upsert};
 use super::{BatchExecutionError, TableMaterializationBudget};
 use crate::calculation::formula_rewrite::{
-    FormulaRewriteBudget, render_unqualified_structured_column,
+    FormulaRewriteBudget, FormulaRewriteRequest, render_unqualified_structured_column,
+    rewrite_formula,
 };
+use crate::calculation::grid_rewrite::CopyOffset;
 use crate::{
     CalculationCellId, CellAddress, CellContent, CellRange, CellValue, FormulaCell, FormulaDialect,
     FormulaMetadata, FormulaText, Row, SavedResult, Sheet, SheetId, Table, TableColumn,
@@ -289,6 +291,7 @@ pub(super) fn resize_table_rows(
     visit_resize_materialization_targets(
         &old_table,
         &resized,
+        rewrite_budget,
         materialization_budget,
         true,
         |address, target| {
@@ -302,6 +305,7 @@ pub(super) fn resize_table_rows(
     visit_resize_materialization_targets(
         &old_table,
         &resized,
+        rewrite_budget,
         materialization_budget,
         false,
         |address, target| {
@@ -448,6 +452,7 @@ fn header_needs_write(sheet: &Sheet, address: CellAddress, value: &str) -> bool 
 fn visit_resize_materialization_targets(
     old_table: &Table,
     resized: &Table,
+    rewrite_budget: &mut FormulaRewriteBudget<'_>,
     budget: &mut TableMaterializationBudget<'_>,
     charge_targets: bool,
     mut visit: impl FnMut(CellAddress, ResizeTarget) -> Result<(), BatchExecutionError>,
@@ -527,6 +532,7 @@ fn visit_resize_materialization_targets(
     if calculated_columns.is_empty() {
         return Ok(());
     }
+    let first_data_row = data_range.start().row().get();
     for row in data_range.start().row().get()..=data_range.end().row().get() {
         budget.check_cancelled()?;
         if row >= old_table.range().start().row().get()
@@ -547,7 +553,8 @@ fn visit_resize_materialization_targets(
             if charge_targets {
                 budget.charge_cell()?;
             }
-            let content = formula_content(formula.text().clone());
+            let text = filled_down(formula.text(), row.get() - first_data_row, rewrite_budget)?;
+            let content = formula_content(text);
             visit(
                 address_for_column(resized, row, *index),
                 if old_totals_row_becomes_data == Some(row) {
@@ -559,6 +566,23 @@ fn visit_resize_materialization_targets(
         }
     }
     Ok(())
+}
+
+/// Returns the formula of a calculated column `rows` below the first data row, the row its stored
+/// text reads from, as Excel fills it down.
+fn filled_down(
+    text: &FormulaText,
+    rows: u32,
+    budget: &mut FormulaRewriteBudget<'_>,
+) -> Result<FormulaText, BatchExecutionError> {
+    let request = FormulaRewriteRequest::Copy(CopyOffset {
+        rows: i64::from(rows),
+        columns: 0,
+    });
+    Ok(match rewrite_formula(text.as_str(), &request, budget)? {
+        Some(shifted) => FormulaText::from_xlsx(shifted)?,
+        None => text.clone(),
+    })
 }
 
 fn address_for_column(table: &Table, row: Row, column_index: usize) -> CellAddress {
