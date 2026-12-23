@@ -47,6 +47,12 @@ inventories, and measurements belong in the linked documentation rather than in 
   them, and references to its totals row, as Excel does.
 - `WorkbookChange::SetTableRange` also changes the data rows of a table without a header row and of
   a query or XML table; changing the columns of either still fails.
+- In Node.js, `applyChanges`, `applyChangesV2`, `writeValues`, `commitPreview`, `importSheet`,
+  `functionUsage`, and `toCsv` return a Promise and no longer hold up the event loop: add `await`,
+  or `.then`, and expect their errors as rejections.
+- In Node.js, `applyChanges`, `writeValues`, and the `deleteSheet` change reject unknown fields with
+  `interop.input.invalid`, as `applyChangesV2` does for other changes: remove fields that are not
+  part of the change.
 
 ### Removed
 

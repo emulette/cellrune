@@ -217,7 +217,7 @@ async function assertDisplayText() {
   const workbook = Workbook.create();
   workbook.setNumber("Sheet1", "A1", 1234.5);
   workbook.setFormula("Sheet1", "A2", "=A1*2");
-  workbook.applyChanges(
+  await workbook.applyChanges(
     workbook.summary().semanticRevision,
     ["A1", "A2"].map((address) => ({
       kind: "setNumberFormat",
@@ -485,10 +485,10 @@ async function assertExactNumbers() {
     { mode: "full", nowSerial: serial, todaySerial: serial },
   );
   assert.equal(preview.report.calculationOptions.nowSerial, serial);
-  workbook.commitPreview(preview.previewId);
+  await workbook.commitPreview(preview.previewId);
   assert.deepEqual(read(), [serial, serial]);
-  workbook.applyChanges(workbook.summary().semanticRevision, setNumber("B2"));
-  workbook.applyChangesV2(workbook.summary().semanticRevision, setNumber("B3"));
+  await workbook.applyChanges(workbook.summary().semanticRevision, setNumber("B2"));
+  await workbook.applyChangesV2(workbook.summary().semanticRevision, setNumber("B3"));
   assert.deepEqual(
     workbook.readRange("Sheet1", "B1", "B3").cells.map((cell) => cell.sourceValue.value),
     [number, number, number],
@@ -720,7 +720,7 @@ async function assertDeleteSheet() {
     { sheetId: 2, sheetName: "Data", address: "B1" },
   ]);
 
-  const receipt = workbook.applyChanges(workbook.summary().semanticRevision, [
+  const receipt = await workbook.applyChanges(workbook.summary().semanticRevision, [
     { kind: "addSheet", name: "Data" },
     { kind: "deleteSheet", sheet: "Data" },
   ]);
@@ -744,7 +744,7 @@ async function assertImportSheet() {
   const target = Workbook.create();
   source.setNumber("Sheet1", "A1", 3);
   source.setFormula("Sheet1", "B1", "=Sheet1!A1*2");
-  const receipt = target.importSheet(
+  const receipt = await target.importSheet(
     target.summary().semanticRevision,
     source,
     "sheet1",
@@ -761,7 +761,7 @@ async function assertImportSheet() {
     "='Sheet1 (2)'!A1*2",
   );
   // A workbook can import from itself.
-  const own = target.importSheet(
+  const own = await target.importSheet(
     target.summary().semanticRevision,
     target,
     "Sheet1",
@@ -769,12 +769,12 @@ async function assertImportSheet() {
   );
   assert.deepEqual(own.createdSheetIds, [3]);
   source.setFormula("Sheet1", "C1", "=Sheet9!A1");
-  assert.throws(
+  await assert.rejects(
     () =>
       target.importSheet(target.summary().semanticRevision, source, "Sheet1", 0),
     validationError("validation.sheet_import_unsupported"),
   );
-  assert.throws(
+  await assert.rejects(
     () => target.importSheet(target.summary().semanticRevision, {}, "Sheet1", 0),
     (error) => error.code === "interop.input.invalid",
   );
@@ -792,12 +792,12 @@ async function assertSheetStructureChanges() {
   workbook.addSheet("Data");
   workbook.setNumber("Data", "A1", 2);
   workbook.setFormula("Data", "B1", "=Data!A1*10");
-  workbook.applyChanges(workbook.summary().semanticRevision, [
+  await workbook.applyChanges(workbook.summary().semanticRevision, [
     { kind: "setDefinedName", name: "Rate", formula: "=Data!$A$1", hidden: false },
     { kind: "setFormula", sheet: "Sheet1", address: "A1", formula: "=Rate*2" },
   ]);
 
-  const receipt = workbook.applyChanges(workbook.summary().semanticRevision, [
+  const receipt = await workbook.applyChanges(workbook.summary().semanticRevision, [
     { kind: "copySheet", sheet: "data", position: 1 },
     {
       kind: "setValue",
@@ -829,26 +829,26 @@ async function assertSheetStructureChanges() {
     "=Price*2",
   );
 
-  workbook.applyChanges(workbook.summary().semanticRevision, [
+  await workbook.applyChanges(workbook.summary().semanticRevision, [
     { kind: "setSheetAutoFilter", sheet: "Sheet1" },
   ]);
   assert.equal(workbook.summary().sheets[1].autoFilter, null);
   const revision = workbook.summary().semanticRevision;
-  assert.throws(
+  await assert.rejects(
     () =>
       workbook.applyChanges(revision, [
         { kind: "moveSheet", sheet: "Data", position: 3 },
       ]),
     validationError("validation.sheet_position_out_of_range"),
   );
-  assert.throws(
+  await assert.rejects(
     () =>
       workbook.applyChanges(revision, [
         { kind: "renameDefinedName", name: "Rate", newName: "Other" },
       ]),
     validationError("validation.unknown_defined_name"),
   );
-  assert.throws(
+  await assert.rejects(
     () =>
       workbook.applyChanges(revision, [
         { kind: "copySheet", sheet: "Data", position: -1 },
@@ -866,14 +866,14 @@ async function assertSheetStructureChanges() {
   }
   workbook.setNumber("Sheet1", "G2", 2);
   workbook.setNumber("Sheet1", "G3", 3);
-  assert.throws(
+  await assert.rejects(
     () =>
       workbook.applyChangesV2(workbook.summary().semanticRevision, [
         { kind: "createTable", sheet: "Sheet1", range: "F1:G1" },
       ]),
     validationError("validation.table_range_invalid"),
   );
-  const created = workbook.applyChangesV2(workbook.summary().semanticRevision, [
+  const created = await workbook.applyChangesV2(workbook.summary().semanticRevision, [
     { kind: "createTable", sheet: "sheet1", range: "F1:G2" },
     { kind: "setTableRange", tableId: 1, range: "F1:G3" },
   ]);
@@ -884,7 +884,7 @@ async function assertSheetStructureChanges() {
     [table.id, table.displayName, table.range],
     [1, "Table1", "F1:G3"],
   );
-  workbook.applyChangesV2(workbook.summary().semanticRevision, [
+  await workbook.applyChangesV2(workbook.summary().semanticRevision, [
     { kind: "convertTableToRange", tableId: 1 },
   ]);
   assert.deepEqual(workbook.summary().sheets[1].tables, []);
@@ -919,7 +919,7 @@ async function assertGridEdits() {
   const formula = (address) =>
     workbook.readRange("Sheet1", address, address).cells[0].formula;
 
-  const receipt = workbook.applyChanges(workbook.summary().semanticRevision, [
+  const receipt = await workbook.applyChanges(workbook.summary().semanticRevision, [
     { kind: "insertRows", sheet: "sheet1", row: 2, count: 2 },
   ]);
   assert.equal(receipt.topologyChanged, true);
@@ -928,7 +928,7 @@ async function assertGridEdits() {
     changes: [{ kind: "deleteRows", sheet: "Sheet1", first: 2, last: 3 }],
     unrestored: [],
   });
-  workbook.applyChangesV2(
+  await workbook.applyChangesV2(
     workbook.summary().semanticRevision,
     receipt.inverse.changes,
   );
@@ -943,15 +943,15 @@ async function assertGridEdits() {
     unrestored: [],
   };
   assert.deepEqual(preview.report.editReceipt.inverse, previewInverse);
-  const committed = workbook.commitPreview(preview.previewId);
+  const committed = await workbook.commitPreview(preview.previewId);
   assert.deepEqual(committed.edit.inverse, previewInverse);
-  workbook.applyChangesV2(
+  await workbook.applyChangesV2(
     workbook.summary().semanticRevision,
     committed.edit.inverse.changes,
   );
   assert.deepEqual([formula("B1"), formula("B2")], ["=SUM(A1:A5)", "=A3*10"]);
 
-  const copied = workbook.applyChanges(workbook.summary().semanticRevision, [
+  const copied = await workbook.applyChanges(workbook.summary().semanticRevision, [
     { kind: "copyRange", sheet: "Sheet1", source: "B2", destination: "C2:C3" },
     {
       kind: "moveColumns",
@@ -964,29 +964,39 @@ async function assertGridEdits() {
     { kind: "moveRange", sheet: "Sheet1", source: "A2", destination: "G9" },
   ]);
   assert.ok(copied.inverse);
-  workbook.applyChangesV2(
+  await workbook.applyChangesV2(
     workbook.summary().semanticRevision,
     copied.inverse.changes,
   );
   assert.deepEqual([formula("B1"), formula("B2")], ["=SUM(A1:A5)", "=A3*10"]);
   assert.equal(
-    workbook.applyChanges(workbook.summary().semanticRevision, [
+    (await workbook.applyChanges(workbook.summary().semanticRevision, [
       { kind: "setValue", sheet: "Sheet1", address: "Z1", value: { kind: "number", value: 1 } },
-    ]).inverse,
+    ])).inverse,
     undefined,
   );
   // Pasting over A3 leaves the formula that read it a #REF!, as Excel does.
-  workbook.applyChanges(workbook.summary().semanticRevision, [
+  await workbook.applyChanges(workbook.summary().semanticRevision, [
     { kind: "moveRange", sheet: "Sheet1", source: "D1", destination: "A3" },
   ]);
   assert.deepEqual([formula("B1"), formula("B2")], ["=SUM(A1:A5)", "=#REF!*10"]);
-  assert.throws(
+  await assert.rejects(
     () =>
       workbook.applyChangesV2(workbook.summary().semanticRevision, [
         { kind: "insertRows", sheet: "Sheet1", row: 1, count: 1, extra: 1 },
       ]),
     (error) => error instanceof CellRuneError && error.code === "interop.input.invalid",
   );
+  for (const apply of ["applyChanges", "applyChangesV2"]) {
+    await assert.rejects(
+      () =>
+        workbook[apply](workbook.summary().semanticRevision, [
+          { kind: "addSheet", name: "Other" },
+          { kind: "deleteSheet", sheet: "Other", extra: 1 },
+        ]),
+      (error) => error.details.detail === "changes[1].extra is not supported",
+    );
+  }
 }
 
 async function assertSurfaceAuthoring() {
@@ -1011,12 +1021,12 @@ async function assertSurfaceAuthoring() {
     (error) => error.code === "interop.sheet.not_found" && !("limit" in error.details),
   );
 
-  const widened = workbook.applyChangesV2(workbook.summary().semanticRevision, [
+  const widened = await workbook.applyChangesV2(workbook.summary().semanticRevision, [
     { kind: "setTableRange", tableId: 1, range: "A1:C3" },
     { kind: "setSheetAutoFilter", sheet: "Filter", range: "A1:C3" },
   ]);
   assert.deepEqual(widened.changedTableIds, [1]);
-  const presentation = workbook.applyChangesV2(widened.resultRevision, [
+  const presentation = await workbook.applyChangesV2(widened.resultRevision, [
     { kind: "setFrozenPane", sheet: "Filter", rows: 2, columns: 1 },
     {
       kind: "setPhonetics",
@@ -1039,7 +1049,7 @@ async function assertSurfaceAuthoring() {
     phoneticType: null,
     alignment: "center",
   });
-  assert.throws(
+  await assert.rejects(
     () =>
       workbook.applyChangesV2(presentation.resultRevision, [
         { kind: "setPhonetics", sheet: "Data", address: "A3", runs: [{ start: 0 }] },
@@ -1078,7 +1088,7 @@ async function assertSurfaceAuthoring() {
 
 async function assertRangeValues() {
   const workbook = Workbook.create();
-  const receipt = workbook.writeValues("Sheet1", "B2", [
+  const receipt = await workbook.writeValues("Sheet1", "B2", [
     [{ kind: "number", value: 1.5 }, { kind: "text", value: "a" }],
     [{ kind: "logical", value: true }, { kind: "error", value: "#N/A" }],
   ]);
@@ -1097,12 +1107,16 @@ async function assertRangeValues() {
   assert.equal(unavailable.kind, "unavailable");
   assert.equal(unavailable.code, "calculation.unsupported_function");
   for (const rows of [[], [[]], [[{ kind: "blank" }], []]]) {
-    assert.throws(
+    await assert.rejects(
       () => workbook.writeValues("Sheet1", "A1", rows),
       (error) => error.code === "interop.change.invalid",
     );
   }
-  assert.throws(
+  await assert.rejects(
+    () => workbook.writeValues("Sheet1", "A1", [[{ kind: "blank", value: 1 }]]),
+    (error) => error.details.detail === "rows[0][0].value is not supported",
+  );
+  await assert.rejects(
     () => workbook.writeValues("Sheet1", "A1", [[{ kind: "unsupported" }]]),
     (error) => error.code === "interop.input.invalid" && error.details.detail.includes("rows[0][0]"),
   );
@@ -1164,7 +1178,7 @@ async function assertAbortSignal() {
       formula: `=A${row - 1}+1`,
     });
   }
-  workbook.applyChanges(0n, changes);
+  await workbook.applyChanges(0n, changes);
   const cancelled = (code) => (error) => {
     assert.ok(error instanceof CellRuneError);
     assert.equal(error.code, code);
@@ -1289,7 +1303,7 @@ async function assertDataValidations() {
   const original = workbook.dataValidations("Data").entries;
   const revision = workbook.summary().semanticRevision;
   const roles = { ...page.entries[0], ranges: ["F2:F10"], formula1: "Lists!$A$1:$A$2" };
-  const receipt = workbook.applyChangesV2(revision, [
+  const receipt = await workbook.applyChangesV2(revision, [
     { kind: "setDataValidation", sheet: "Data", rule: roles },
     { kind: "clearDataValidations", sheet: "Data", ranges: ["A3:A5"] },
   ]);
@@ -1302,16 +1316,16 @@ async function assertDataValidations() {
   assert.deepEqual(sorted(reopened.dataValidations("Data").entries), sorted(edited));
   reopened.close();
   assert.equal(receipt.inverse.changes[0].kind, "setDataValidations");
-  workbook.applyChangesV2(revision, receipt.inverse.changes);
+  await workbook.applyChangesV2(revision, receipt.inverse.changes);
   assert.deepEqual(workbook.dataValidations("Data").entries, original);
-  assert.throws(
+  await assert.rejects(
     () =>
       workbook.applyChangesV2(revision, [
         { kind: "setDataValidation", sheet: "Data", rule: { ...roles, formula1: null } },
       ]),
     validationError("validation.data_validation_formula_missing"),
   );
-  assert.throws(
+  await assert.rejects(
     () =>
       workbook.applyChangesV2(revision, [
         { kind: "setDataValidation", sheet: "Data", rule: { ...roles, allowBlank: "yes" } },
@@ -1346,7 +1360,7 @@ async function assertFormats() {
 
   const created = Workbook.create();
   const revision = created.summary().semanticRevision;
-  const receipt = created.applyChangesV2(revision, [
+  const receipt = await created.applyChangesV2(revision, [
     {
       kind: "setCellFormat",
       sheet: "Sheet1",
@@ -1371,7 +1385,7 @@ async function assertFormats() {
   assert.equal(format.alignment.textRotation, 90);
   assert.deepEqual(edited.columnWidths, [{ first: 2, last: 2, width: 25 }]);
   assert.deepEqual(edited.rowHeights, [{ row: 2, height: 30 }]);
-  assert.throws(
+  await assert.rejects(
     () =>
       reopened.applyChangesV2(reopened.summary().semanticRevision, [
         { kind: "setCellFormat", sheet: "Sheet1", address: "A1", font: { weight: 700 } },
@@ -1413,17 +1427,17 @@ async function assertAnnotations() {
   workbook.close();
 }
 
-function assertCsvLimits() {
+async function assertCsvLimits() {
   const input = Buffer.from("1,2\r\n3,4\r\n");
   const workbook = Workbook.fromCsv(input, { maxCells: 4 });
-  assert.deepEqual(workbook.toCsv("Sheet1", { maxCells: 4 }), input);
+  assert.deepEqual(await workbook.toCsv("Sheet1", { maxCells: 4 }), input);
   for (const [operation, code] of [
-    [() => Workbook.fromCsv(input, { maxCells: 3 }), "csv.read.too_many_cells"],
+    [async () => Workbook.fromCsv(input, { maxCells: 3 }), "csv.read.too_many_cells"],
     [() => workbook.toCsv("Sheet1", { maxCells: 3 }), "csv.write.too_many_cells"],
     [() => workbook.toCsv("Sheet1", { maxCells: -1 }), "interop.input.invalid"],
     [() => workbook.toCsv("Sheet1", { maxCells: 1.5 }), "interop.input.invalid"],
   ]) {
-    assert.throws(operation, (error) => {
+    await assert.rejects(operation, (error) => {
       assert.ok(error instanceof CellRuneError);
       assert.equal(error.code, code);
       return true;
@@ -1439,15 +1453,15 @@ async function assertCsv() {
   const page = workbook.readRange("Import", "A2", "B2");
   assert.deepEqual(page.cells[0].sourceValue, { kind: "text", value: "Widget; large" });
   assert.deepEqual(page.cells[1].sourceValue, { kind: "number", value: 2.5 });
-  assert.equal(workbook.toCsv("Import").toString("utf8"), "item,amount\r\nWidget; large,2.5\r\n");
+  assert.equal((await workbook.toCsv("Import")).toString("utf8"), "item,amount\r\nWidget; large,2.5\r\n");
   workbook.setFormula("Import", "C2", "=B2*2");
-  assert.throws(() => workbook.toCsv("Import"), (error) => {
+  await assert.rejects(() => workbook.toCsv("Import"), (error) => {
     assert.equal(error.code, "interop.calculation.required");
     return true;
   });
   await workbook.calculate();
   assert.equal(
-    workbook.toCsv("Import").toString("utf8"),
+    (await workbook.toCsv("Import")).toString("utf8"),
     "item,amount,\r\nWidget; large,2.5,5\r\n",
   );
   assert.throws(() => Workbook.fromCsv(Buffer.from('"open')), (error) => {
@@ -1460,7 +1474,7 @@ async function assertCsv() {
 
 async function assertSheetAuthoring() {
   const workbook = Workbook.create();
-  const receipt = workbook.applyChangesV2(workbook.summary().semanticRevision, [
+  const receipt = await workbook.applyChangesV2(workbook.summary().semanticRevision, [
     { kind: "setValue", sheet: "Sheet1", address: "A1", value: { kind: "number", value: 1 } },
     { kind: "setValue", sheet: "Sheet1", address: "B2", value: { kind: "number", value: 2 } },
     { kind: "mergeCells", sheet: "Sheet1", range: "A1:B2" },
@@ -1488,12 +1502,12 @@ async function assertSheetAuthoring() {
   assert.deepEqual(reopened.comments("Sheet1").entries, [
     { address: "C5", author: "Ana", text: "Check" },
   ]);
-  workbook.applyChangesV2(workbook.summary().semanticRevision, receipt.inverse.changes);
+  await workbook.applyChangesV2(workbook.summary().semanticRevision, receipt.inverse.changes);
   const [undone] = workbook.summary().sheets;
   assert.deepEqual(undone.mergedRanges, []);
   assert.equal("tabColor" in undone || "hiddenColumns" in undone, false);
   assert.equal(workbook.comments("Sheet1").total, 0);
-  assert.throws(
+  await assert.rejects(
     () =>
       workbook.applyChangesV2(workbook.summary().semanticRevision, [
         { kind: "clearRange", sheet: "Sheet1", range: "A1", content: "everything" },
@@ -1514,7 +1528,7 @@ async function main() {
   await assertAbortSignal();
   await assertDependencies();
   await assertCsv();
-  assertCsvLimits();
+  await assertCsvLimits();
   await assertAnnotations();
   await assertFormats();
   await assertDataValidations();
@@ -1530,7 +1544,7 @@ async function main() {
   await assertLimits();
   await assertWriteLimits();
   await assertEditsSave();
-  require("./function-usage.cjs")();
+  await require("./function-usage.cjs")();
   await require("./compatibility.cjs")();
   assertCatalogContract();
   await assertPreviewContract();
@@ -1604,9 +1618,9 @@ async function main() {
     "I1",
     "=ACCRINT(DATE(2024,1,1),DATE(2024,7,1),DATE(2025,1,1),H1,1000,2)",
   );
-  const fixedIncomeUsage = workbook
-    .functionUsage()
-    .entries.find((entry) => entry.name === "ACCRINT");
+  const fixedIncomeUsage = (await workbook.functionUsage()).entries.find(
+    (entry) => entry.name === "ACCRINT",
+  );
   assert.notEqual(fixedIncomeUsage, undefined);
   assert.equal(fixedIncomeUsage.supported, true);
   assert.equal(fixedIncomeUsage.callCount, 1n);
@@ -1661,7 +1675,7 @@ async function main() {
   for (const sheetName of definedNameCorpus.sheets) {
     workbook.addSheet(sheetName);
   }
-  workbook.applyChanges(
+  await workbook.applyChanges(
     workbook.summary().semanticRevision,
     definedNameCorpus.defined_names.map((item) => ({
       kind: "setDefinedName",
@@ -1833,7 +1847,7 @@ async function main() {
   const tableWorkbook = await Workbook.openPath(
     path.join(path.dirname(tableContractPath), tableContract.fixture),
   );
-  assert.throws(
+  await assert.rejects(
     () =>
       tableWorkbook.applyChanges(tableWorkbook.summary().semanticRevision, [
         {
@@ -1846,7 +1860,7 @@ async function main() {
       error instanceof CellRuneError &&
       error.code === "interop.input.invalid",
   );
-  assert.throws(
+  await assert.rejects(
     () =>
       tableWorkbook.applyChangesV2(
         tableWorkbook.summary().semanticRevision,
@@ -1864,7 +1878,7 @@ async function main() {
       error.code === "interop.input.invalid" &&
       error.details.detail === "changes[0].unexpected is not supported",
   );
-  assert.throws(
+  await assert.rejects(
     () =>
       tableWorkbook.applyChangesV2(
         tableWorkbook.summary().semanticRevision,
@@ -1883,7 +1897,7 @@ async function main() {
       error.details.detail ===
         "changes[0].value.unexpected is not supported",
   );
-  const tableReceipt = tableWorkbook.applyChangesV2(
+  const tableReceipt = await tableWorkbook.applyChangesV2(
     tableWorkbook.summary().semanticRevision,
     [
       {
@@ -1916,7 +1930,7 @@ async function main() {
 
 async function assertPreviewContract() {
   const workbook = Workbook.create();
-  const initial = workbook.applyChanges(0n, [
+  const initial = await workbook.applyChanges(0n, [
     {
       kind: "setValue",
       sheet: "Sheet1",
@@ -1960,7 +1974,7 @@ async function assertPreviewContract() {
   });
   assert.equal(rest.nextCursor, null);
   assert.equal(page.items.length + rest.items.length, rest.totalCount);
-  const receipt = workbook.commitPreview(preview.previewId);
+  const receipt = await workbook.commitPreview(preview.previewId);
   assert.equal(receipt.edit.resultRevision, preview.report.resultRevision);
   assert.throws(
     () => workbook.previewChangesPage(preview.previewId, { section: "affected" }),

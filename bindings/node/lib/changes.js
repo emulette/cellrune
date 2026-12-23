@@ -16,6 +16,7 @@ const {
 function serializeWorkbookChange(change, index) {
   requireOptions(change);
   requireString(change.kind, `changes[${index}].kind`);
+  validateChangeKeys(change, index);
   switch (change.kind) {
     case "setValue":
       return {
@@ -279,7 +280,7 @@ function serializeWorkbookChangeV2(change, index) {
   if (authoring !== undefined) {
     return authoring;
   }
-  validateV2ChangeKeys(change, index);
+  validateChangeKeys(change, index);
   switch (change.kind) {
     case "renameTable":
       requireNonNegativeInteger(change.tableId, `changes[${index}].tableId`);
@@ -326,7 +327,7 @@ function serializeWorkbookChangeV2(change, index) {
   }
 }
 
-const V2_CHANGE_KEYS = new Map([
+const CHANGE_KEYS = new Map([
   ["setValue", ["kind", "sheet", "address", "value"]],
   ["setFormula", ["kind", "sheet", "address", "formula", "dynamicRange", "dynamicArray"]],
   ["clearCell", ["kind", "sheet", "address"]],
@@ -336,6 +337,7 @@ const V2_CHANGE_KEYS = new Map([
   ],
   ["addSheet", ["kind", "name"]],
   ["renameSheet", ["kind", "sheet", "newName"]],
+  ["deleteSheet", ["kind", "sheet"]],
   ["moveSheet", ["kind", "sheet", "position"]],
   ["copySheet", ["kind", "sheet", "position"]],
   ["setSheetVisibility", ["kind", "sheet", "visibility"]],
@@ -376,8 +378,8 @@ const V2_CHANGE_KEYS = new Map([
   ["convertTableToRange", ["kind", "tableId"]],
 ]);
 
-function validateV2ChangeKeys(change, index) {
-  const allowed = V2_CHANGE_KEYS.get(change.kind);
+function validateChangeKeys(change, index) {
+  const allowed = CHANGE_KEYS.get(change.kind);
   if (allowed === undefined) {
     return;
   }
@@ -386,27 +388,18 @@ function validateV2ChangeKeys(change, index) {
       throw inputError(`changes[${index}].${key} is not supported`);
     }
   }
-  if (change.kind === "setValue") {
-    validateV2CellValueKeys(change.value, index);
-  }
-}
-
-function validateV2CellValueKeys(value, index) {
-  requireOptions(value);
-  requireString(value.kind, `changes[${index}].value.kind`);
-  const allowed =
-    value.kind === "blank" ? ["kind"] : ["kind", "value"];
-  for (const key of Object.keys(value)) {
-    if (!allowed.includes(key)) {
-      throw inputError(`changes[${index}].value.${key} is not supported`);
-    }
-  }
 }
 
 /** Validates one writable cell value, naming it `path` in errors. */
 function serializeCellValue(value, path) {
   requireOptions(value);
   requireString(value.kind, `${path}.kind`);
+  const allowed = value.kind === "blank" ? ["kind"] : ["kind", "value"];
+  for (const key of Object.keys(value)) {
+    if (!allowed.includes(key)) {
+      throw inputError(`${path}.${key} is not supported`);
+    }
+  }
   switch (value.kind) {
     case "blank":
       return { kind: "blank" };

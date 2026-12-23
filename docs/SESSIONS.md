@@ -26,7 +26,7 @@ otherwise.
 
 | | Python | Node.js | MCP |
 | --- | --- | --- | --- |
-| Calls | Synchronous; the interpreter lock is released while they work | `openPath`, `fromBytes`, `scanCapabilities`, the calculating calls, `previewChanges` and the four saves return a Promise; the rest are synchronous | Tools; every call takes the `session_id` that create or open returned |
+| Calls | Synchronous; the interpreter lock is released while they work | `openPath`, `fromBytes`, `scanCapabilities`, `functionUsage`, `toCsv`, the calculating calls, `applyChanges`, `applyChangesV2`, `writeValues`, `importSheet`, `previewChanges`, `commitPreview` and the four saves return a Promise; the rest are synchronous | Tools; every call takes the `session_id` that create or open returned |
 | Revisions, preview IDs, delta cursors | `int` | `bigint` | JSON integer |
 | Session in use by another call | Waits; only `cancel_calculation` and `calculation_active` fail with `interop.session.unavailable` | Synchronous calls fail with `interop.session.unavailable`; Promise calls wait | Waits; `workbook_close` fails with `mcp.session.busy` |
 | Closing | `close()` or a `with` block | `close()` | `workbook_close`, idle expiry or eviction |
@@ -217,8 +217,7 @@ workbook.apply_changes_v2(receipt["result_revision"], receipt["inverse"]["change
 
 Sheet names ignore case, and rows and columns are one-based numbers. Later changes see what earlier
 ones did, so a batch can add a sheet and write to it, and can no longer reach a sheet it deleted. An
-unknown field fails the batch, except in Node.js `applyChanges`, which ignores it. A batch holds at
-most 100,000 changes.
+unknown field fails the batch. A batch holds at most 100,000 changes.
 
 | Shortcut | Does |
 | --- | --- |
@@ -490,8 +489,9 @@ Saves to a file return a report; saves to bytes return only the bytes.
 | Complete | `complete`, `policy`, `materialized_count`, `invalidated_cells`, `changed_parts`, `removed_parts`, `diagnostic_count`, `diagnostics` (the first 100), `diagnostics_truncated`, `output_sha256` |
 | Edits-only | `affected_formulas`, `requests_host_recalculation`, `changed_parts`, `removed_parts`, `input_sha256`, `output_sha256` |
 
-In Node.js a save reads the workbook when its worker runs, not when you call it. Do not edit the
-workbook until the Promise settles.
+In Node.js a save reads the workbook when its worker runs, not when you call it. Edits that return a
+Promise also run on a worker, and calls made at the same time can run in any order. Wait for each
+Promise before the next edit or save.
 
 ## Errors
 

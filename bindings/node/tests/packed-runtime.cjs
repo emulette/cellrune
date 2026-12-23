@@ -42,7 +42,7 @@ async function main() {
   const workbook = Workbook.create();
   workbook.setNumber("Sheet1", "A1", 41);
   workbook.setFormula("Sheet1", "B1", "=SUM(A1,1)");
-  const usage = workbook.functionUsage();
+  const usage = await workbook.functionUsage();
   assert.equal(usage.schemaVersion, 2);
   assert.equal(usage.entries[0].callCount, 1n);
   const report = await workbook.calculate();

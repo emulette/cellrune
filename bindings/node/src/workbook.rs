@@ -4,13 +4,14 @@ use cellrune_binding_support::{SharedWorkbookSession, WorkbookSessionGuard};
 use cellrune_interop::{
     ArithmeticSemanticsDto, CalculationLimitOptionsDto, CalculationOptionsDto,
     CellDependencyRequestDto, DefinedNameInspectionRequestDto, EditBatchDto, EditBatchV2Dto,
-    EditWriteOptionsDto, FinancialSolverSemanticsDto, FormulaCheckRequestDto, InteropError,
-    LocaleDto, LocaleProfileDto, PreviewCursorDto, RangeReadOptionsDto, RangeRequestDto,
-    RangeValuesRequestDto, RangeWriteRequestDto, RecalculationModeDto, SheetPageRequestDto,
-    TransactionDetailSectionDto, WorkbookPageRequestDto, WorkbookSession, WritableCellValueDto,
+    EditReceiptDto, EditReceiptV2Dto, EditWriteOptionsDto, FinancialSolverSemanticsDto,
+    FormulaCheckRequestDto, FunctionUsageReportDto, InteropError, LocaleDto, LocaleProfileDto,
+    PreviewCursorDto, RangeReadOptionsDto, RangeRequestDto, RangeValuesRequestDto,
+    RangeWriteRequestDto, RecalculationModeDto, SheetPageRequestDto, TransactionDetailSectionDto,
+    WorkbookPageRequestDto, WorkbookSession, WorkbookTransactionReceiptDto, WritableCellValueDto,
     WriteOptionsDto,
 };
-use napi::bindgen_prelude::{AsyncTask, Buffer};
+use napi::bindgen_prelude::{AsyncTask, Buffer, ToNapiValue, TypeName};
 use napi_derive::napi;
 
 use crate::cancellation::NativeCancellation;
@@ -25,7 +26,7 @@ use crate::error::napi_error;
 use crate::sheet_metadata::{NativeCommentPage, NativeDataValidationPage, NativeHyperlinkPage};
 use crate::task::{
     BytesTask, CalculateTask, CapabilityTask, EditsBytesTask, PreviewTask, RecalculateTask,
-    SaveEditsPathTask, SavePathTask,
+    SaveEditsPathTask, SavePathTask, SessionTask,
 };
 
 #[napi]
@@ -123,22 +124,22 @@ impl NativeWorkbook {
             .map_err(napi_error)
     }
 
-    #[napi(catch_unwind)]
+    #[napi(ts_return_type = "Promise<Buffer>", catch_unwind)]
     pub fn to_csv(
         &self,
         sheet: String,
         delimiter: Option<String>,
         max_cells: Option<f64>,
-    ) -> napi::Result<Buffer> {
-        let bytes = self
-            .lock()?
-            .save_csv_bytes(&cellrune_interop::CsvWriteRequestDto {
-                sheet,
-                delimiter,
-                max_cells: max_cells.map(cell_limit).transpose()?,
-            })
-            .map_err(napi_error)?;
-        Ok(bytes.into())
+    ) -> napi::Result<AsyncTask<SessionTask<Vec<u8>, Buffer>>> {
+        let request = cellrune_interop::CsvWriteRequestDto {
+            sheet,
+            delimiter,
+            max_cells: max_cells.map(cell_limit).transpose()?,
+        };
+        Ok(self.run(
+            move |session| session.lock()?.save_csv_bytes(&request),
+            |bytes| Ok(bytes.into()),
+        ))
     }
 
     #[napi(catch_unwind)]
@@ -170,14 +171,17 @@ impl NativeWorkbook {
         serde_json::to_string(&values.rows).map_err(|_| napi_error(InteropError::serialization()))
     }
 
-    #[napi(catch_unwind)]
-    pub fn write_values(&self, request_json: String) -> napi::Result<NativeEditReceipt> {
+    #[napi(ts_return_type = "Promise<NativeEditReceipt>", catch_unwind)]
+    pub fn write_values(
+        &self,
+        request_json: String,
+    ) -> napi::Result<AsyncTask<SessionTask<EditReceiptDto, NativeEditReceipt>>> {
         let request = serde_json::from_str::<RangeWriteRequestDto>(&request_json)
             .map_err(|error| napi_error(InteropError::invalid_change_payload(error.to_string())))?;
-        self.lock()?
-            .write_values(request)
-            .map(crate::conversion::edit_receipt)
-            .map_err(napi_error)
+        Ok(self.run(
+            move |session| session.lock()?.write_values(request),
+            |receipt| Ok(crate::conversion::edit_receipt(receipt)),
+        ))
     }
 
     #[napi(catch_unwind)]
@@ -363,11 +367,14 @@ impl NativeWorkbook {
         serde_json::to_string(&check).map_err(|_| napi_error(InteropError::serialization()))
     }
 
-    #[napi(catch_unwind)]
-    pub fn function_usage(&self) -> napi::Result<NativeFunctionUsageReport> {
-        Ok(crate::conversion::function_usage(
-            self.lock()?.function_usage(),
-        ))
+    #[napi(ts_return_type = "Promise<NativeFunctionUsageReport>", catch_unwind)]
+    pub fn function_usage(
+        &self,
+    ) -> AsyncTask<SessionTask<FunctionUsageReportDto, NativeFunctionUsageReport>> {
+        self.run(
+            |session| Ok(session.lock()?.function_usage()),
+            |usage| Ok(crate::conversion::function_usage(usage)),
+        )
     }
 
     #[napi(ts_return_type = "Promise<NativeCalculationReport>", catch_unwind)]
@@ -450,14 +457,16 @@ impl NativeWorkbook {
         crate::preview_json::serialize(&page)
     }
 
-    #[napi(ts_return_type = "string", catch_unwind)]
-    pub fn commit_preview(&self, preview_id: String) -> napi::Result<String> {
+    #[napi(ts_return_type = "Promise<string>", catch_unwind)]
+    pub fn commit_preview(
+        &self,
+        preview_id: String,
+    ) -> napi::Result<AsyncTask<SessionTask<WorkbookTransactionReceiptDto, String>>> {
         let preview_id = parse_u64(&preview_id)?;
-        let receipt = self
-            .lock()?
-            .commit_preview(preview_id)
-            .map_err(napi_error)?;
-        crate::preview_json::serialize(&receipt)
+        Ok(self.run(
+            move |session| session.lock()?.commit_preview(preview_id),
+            |receipt| crate::preview_json::serialize(&receipt),
+        ))
     }
 
     #[napi(catch_unwind)]
@@ -467,34 +476,34 @@ impl NativeWorkbook {
             .map_err(napi_error)
     }
 
-    #[napi(catch_unwind)]
+    #[napi(ts_return_type = "Promise<NativeEditReceipt>", catch_unwind)]
     pub fn apply_changes(
         &self,
         expected_revision: String,
         batch_json: String,
-    ) -> napi::Result<NativeEditReceipt> {
+    ) -> napi::Result<AsyncTask<SessionTask<EditReceiptDto, NativeEditReceipt>>> {
         let expected_revision = parse_u64(&expected_revision)?;
         let batch = serde_json::from_str::<EditBatchDto>(&batch_json)
             .map_err(|error| napi_error(InteropError::invalid_change_payload(error.to_string())))?;
-        self.lock()?
-            .apply_changes(expected_revision, batch)
-            .map(crate::conversion::edit_receipt)
-            .map_err(napi_error)
+        Ok(self.run(
+            move |session| session.lock()?.apply_changes(expected_revision, batch),
+            |receipt| Ok(crate::conversion::edit_receipt(receipt)),
+        ))
     }
 
-    #[napi(catch_unwind)]
+    #[napi(ts_return_type = "Promise<NativeEditReceiptV2>", catch_unwind)]
     pub fn apply_changes_v2(
         &self,
         expected_revision: String,
         batch_json: String,
-    ) -> napi::Result<NativeEditReceiptV2> {
+    ) -> napi::Result<AsyncTask<SessionTask<EditReceiptV2Dto, NativeEditReceiptV2>>> {
         let expected_revision = parse_u64(&expected_revision)?;
         let batch = serde_json::from_str::<EditBatchV2Dto>(&batch_json)
             .map_err(|error| napi_error(InteropError::invalid_change_payload(error.to_string())))?;
-        self.lock()?
-            .apply_changes_v2(expected_revision, batch)
-            .map(crate::conversion::edit_receipt_v2)
-            .map_err(napi_error)
+        Ok(self.run(
+            move |session| session.lock()?.apply_changes_v2(expected_revision, batch),
+            |receipt| Ok(crate::conversion::edit_receipt_v2(receipt)),
+        ))
     }
 
     #[napi(catch_unwind)]
@@ -578,25 +587,27 @@ impl NativeWorkbook {
             .map_err(napi_error)
     }
 
-    #[napi(catch_unwind)]
+    #[napi(ts_return_type = "Promise<NativeEditReceipt>", catch_unwind)]
     pub fn import_sheet(
         &self,
         expected_revision: String,
         source: &NativeWorkbook,
         sheet: String,
         position: u32,
-    ) -> napi::Result<NativeEditReceipt> {
+    ) -> napi::Result<AsyncTask<SessionTask<EditReceiptDto, NativeEditReceipt>>> {
         let expected_revision = parse_u64(&expected_revision)?;
-        // The source is released before the target is taken, so a workbook can import from
-        // itself.
-        let imported = source
-            .lock()?
-            .read_sheet_for_import(&sheet)
-            .map_err(napi_error)?;
-        self.lock()?
-            .import_sheet(expected_revision, imported, position as usize)
-            .map(crate::conversion::edit_receipt)
-            .map_err(napi_error)
+        let source = Arc::clone(&source.session);
+        Ok(self.run(
+            move |session| {
+                // The source is released before the target is taken, so a workbook can import from
+                // itself.
+                let imported = source.lock()?.read_sheet_for_import(&sheet)?;
+                session
+                    .lock()?
+                    .import_sheet(expected_revision, imported, position as usize)
+            },
+            |receipt| Ok(crate::conversion::edit_receipt(receipt)),
+        ))
     }
 
     #[napi(catch_unwind)]
@@ -746,6 +757,20 @@ impl NativeWorkbook {
         self.lock()?
             .set_value(sheet, address, value)
             .map_err(napi_error)
+    }
+
+    /// Runs `operation` on a worker thread, where it may wait for the session, and converts its
+    /// result on the JavaScript thread.
+    fn run<O: Send + 'static, J: ToNapiValue + TypeName>(
+        &self,
+        operation: impl FnOnce(&SharedWorkbookSession) -> Result<O, InteropError> + Send + 'static,
+        convert: fn(O) -> napi::Result<J>,
+    ) -> AsyncTask<SessionTask<O, J>> {
+        AsyncTask::new(SessionTask::new(
+            Arc::clone(&self.session),
+            operation,
+            convert,
+        ))
     }
 
     fn lock(&self) -> napi::Result<WorkbookSessionGuard<'_>> {

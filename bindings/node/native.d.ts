@@ -27,10 +27,10 @@ export declare class NativeWorkbook {
   close(): void
   summary(): NativeWorkbookSummary
   readRange(sheet: string, start: string, end: string, offset: number, limit: number, options?: NativeRangeReadOptions | undefined | null): NativeRangePage
-  toCsv(sheet: string, delimiter?: string | undefined | null, maxCells?: number | undefined | null): Buffer
+  toCsv(sheet: string, delimiter?: string | undefined | null, maxCells?: number | undefined | null): Promise<Buffer>
   readFormats(sheet: string, start: string, end: string, offset: number, limit: number): string
   readValues(sheet: string, start: string, end: string): string
-  writeValues(requestJson: string): NativeEditReceipt
+  writeValues(requestJson: string): Promise<NativeEditReceipt>
   precedents(sheet: string, address: string, offset: number, limit: number): string
   dependents(sheet: string, address: string, offset: number, limit: number): string
   affectedFormulas(sheet: string, address: string, offset: number, limit: number): string
@@ -43,15 +43,15 @@ export declare class NativeWorkbook {
   scanCapabilities(offset: number, limit: number, todaySerial?: number | undefined | null, nowSerial?: number | undefined | null): Promise<NativeCapabilityPage>
   inspectDefinedName(name: string, currentSheet?: string | undefined | null): NativeDefinedNameInspection
   checkFormula(sheet: string, formula: string): string
-  functionUsage(): NativeFunctionUsageReport
+  functionUsage(): Promise<NativeFunctionUsageReport>
   calculate(options?: NativeCalculationOptions | undefined | null, limitsJson?: string | undefined | null, cancellation?: NativeCancellation | undefined | null): Promise<NativeCalculationReport>
   recalculate(mode: string, options?: NativeCalculationOptions | undefined | null, limitsJson?: string | undefined | null, cancellation?: NativeCancellation | undefined | null): Promise<NativeCalculationDelta>
   previewChanges(expectedRevision: string, batchJson: string, optionsJson: string, limitsJson?: string | undefined | null, cancellation?: NativeCancellation | undefined | null): Promise<string>
   previewChangesPage(previewId: string, section: string, cursorJson: string | undefined | null, limit: number): string
-  commitPreview(previewId: string): string
+  commitPreview(previewId: string): Promise<string>
   discardPreview(previewId: string): void
-  applyChanges(expectedRevision: string, batchJson: string): NativeEditReceipt
-  applyChangesV2(expectedRevision: string, batchJson: string): NativeEditReceiptV2
+  applyChanges(expectedRevision: string, batchJson: string): Promise<NativeEditReceipt>
+  applyChangesV2(expectedRevision: string, batchJson: string): Promise<NativeEditReceiptV2>
   changesSince(cursor: string, limit: number): NativeCalculationDeltaPage
   cancelCalculation(): boolean
   calculationActive(): boolean
@@ -64,7 +64,7 @@ export declare class NativeWorkbook {
   clearCell(sheet: string, address: string): boolean
   addSheet(name: string): number
   renameSheet(currentName: string, newName: string): void
-  importSheet(expectedRevision: string, source: NativeWorkbook, sheet: string, position: number): NativeEditReceipt
+  importSheet(expectedRevision: string, source: NativeWorkbook, sheet: string, position: number): Promise<NativeEditReceipt>
   deleteSheet(name: string): void
   toBytes(invalidateUnavailable: boolean, limitsJson?: string | undefined | null): Promise<Buffer>
   savePath(path: string, invalidateUnavailable: boolean, replaceExisting: boolean, limitsJson?: string | undefined | null): Promise<NativeWriteReport>

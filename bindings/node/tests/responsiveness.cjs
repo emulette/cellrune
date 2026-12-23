@@ -27,13 +27,17 @@ async function main() {
       formula: `=A${row - 1}+1`,
     });
   }
-  workbook.applyChanges(0n, changes);
 
   let ticks = 0;
   const timer = setInterval(() => {
     ticks += 1;
   }, 1);
   try {
+    // A second Promise call waits for the first instead of failing.
+    await Promise.all([workbook.applyChanges(0n, changes), workbook.functionUsage()]);
+    assert.ok(ticks > 0, "a native edit blocked the JavaScript event loop");
+
+    ticks = 0;
     const calculation = workbook.calculate();
 
     try {

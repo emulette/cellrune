@@ -112,7 +112,7 @@ class Workbook {
     );
   }
 
-  toCsv(sheet, options = {}) {
+  async toCsv(sheet, options = {}) {
     requireString(sheet, "sheet");
     requireOptions(options);
     requireOptionKeys(options, ["delimiter", "maxCells"]);
@@ -120,12 +120,8 @@ class Workbook {
     if (options.maxCells !== undefined) {
       requireNonNegativeInteger(options.maxCells, "maxCells");
     }
-    return withSyncErrors(() =>
-      this.#session().toCsv(
-        sheet,
-        options.delimiter ?? null,
-        options.maxCells ?? null,
-      ),
+    return this.#run((session) =>
+      session.toCsv(sheet, options.delimiter ?? null, options.maxCells ?? null),
     );
   }
 
@@ -208,12 +204,12 @@ class Workbook {
     );
   }
 
-  writeValues(sheet, start, rows) {
+  async writeValues(sheet, start, rows) {
     requireString(sheet, "sheet");
     requireString(start, "start");
     const request = { sheet, start, rows: serializeRangeRows(rows) };
     return normalizeEditReceipt(
-      withSyncErrors(() => this.#session().writeValues(JSON.stringify(request))),
+      await this.#run((session) => session.writeValues(JSON.stringify(request))),
     );
   }
 
@@ -360,9 +356,9 @@ class Workbook {
     };
   }
 
-  functionUsage() {
+  async functionUsage() {
     return normalizeFunctionUsage(
-      withSyncErrors(() => this.#session().functionUsage()),
+      await this.#run((session) => session.functionUsage()),
     );
   }
 
@@ -549,11 +545,11 @@ class Workbook {
     );
   }
 
-  commitPreview(previewId) {
+  async commitPreview(previewId) {
     requireU64BigInt(previewId, "previewId");
     return normalizeTransactionReceipt(
       parsePreviewJson(
-        withSyncErrors(() => this.#session().commitPreview(previewId.toString())),
+        await this.#run((session) => session.commitPreview(previewId.toString())),
       ),
     );
   }
@@ -563,7 +559,7 @@ class Workbook {
     return withSyncErrors(() => this.#session().discardPreview(previewId.toString()));
   }
 
-  applyChanges(expectedRevision, changes) {
+  async applyChanges(expectedRevision, changes) {
     requireU64BigInt(expectedRevision, "expectedRevision");
     if (!Array.isArray(changes) || changes.length === 0) {
       throw inputError("changes must be a non-empty array");
@@ -574,16 +570,13 @@ class Workbook {
       ),
     };
     return normalizeEditReceipt(
-      withSyncErrors(() =>
-        this.#session().applyChanges(
-          expectedRevision.toString(),
-          JSON.stringify(payload),
-        ),
+      await this.#run((session) =>
+        session.applyChanges(expectedRevision.toString(), JSON.stringify(payload)),
       ),
     );
   }
 
-  applyChangesV2(expectedRevision, changes) {
+  async applyChangesV2(expectedRevision, changes) {
     requireU64BigInt(expectedRevision, "expectedRevision");
     if (!Array.isArray(changes) || changes.length === 0) {
       throw inputError("changes must be a non-empty array");
@@ -594,11 +587,8 @@ class Workbook {
       ),
     };
     return normalizeEditReceiptV2(
-      withSyncErrors(() =>
-        this.#session().applyChangesV2(
-          expectedRevision.toString(),
-          JSON.stringify(payload),
-        ),
+      await this.#run((session) =>
+        session.applyChangesV2(expectedRevision.toString(), JSON.stringify(payload)),
       ),
     );
   }
@@ -690,7 +680,7 @@ class Workbook {
     withSyncErrors(() => this.#session().renameSheet(currentName, newName));
   }
 
-  importSheet(expectedRevision, source, sheet, position) {
+  async importSheet(expectedRevision, source, sheet, position) {
     requireU64BigInt(expectedRevision, "expectedRevision");
     if (!(source instanceof Workbook)) {
       throw inputError("source must be a Workbook");
@@ -698,8 +688,8 @@ class Workbook {
     requireString(sheet, "sheet");
     requireNonNegativeInteger(position, "position");
     return normalizeEditReceipt(
-      withSyncErrors(() =>
-        this.#session().importSheet(
+      await this.#run((session) =>
+        session.importSheet(
           expectedRevision.toString(),
           source.#session(),
           sheet,
@@ -780,6 +770,11 @@ class Workbook {
       throw closedError();
     }
     return this.#native;
+  }
+
+  /** Runs one native Promise operation of the open session. */
+  async #run(start) {
+    return withErrors(withSyncErrors(() => start(this.#session())));
   }
 
   #edit(sheet, address, operation) {

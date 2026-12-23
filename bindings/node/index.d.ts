@@ -1658,7 +1658,7 @@ export class Workbook {
       /** Most cells the output may hold, from A1 through the last used cell; omitted is unlimited. */
       readonly maxCells?: number;
     },
-  ): Buffer;
+  ): Promise<Buffer>;
   get closed(): boolean;
   close(): void;
   summary(): WorkbookSummary;
@@ -1674,7 +1674,7 @@ export class Workbook {
    * and why it does not parse or what it calls and refers to.
    */
   checkFormula(sheet: string, formula: string): FormulaCheck;
-  functionUsage(): FunctionUsageReport;
+  functionUsage(): Promise<FunctionUsageReport>;
   /** Reads one bounded page of cell formats with column widths and row heights. */
   readFormats(
     sheet: string,
@@ -1710,7 +1710,11 @@ export class Workbook {
   /** Reads every value of an inclusive rectangle, at most 1,048,576 cells, as rows. */
   readValues(sheet: string, start: string, end: string): RangeValue[][];
   /** Writes equal-length rows of values from `start` as one atomic edit; blank clears a cell. */
-  writeValues(sheet: string, start: string, rows: readonly (readonly WritableCellValue[])[]): EditReceipt;
+  writeValues(
+    sheet: string,
+    start: string,
+    rows: readonly (readonly WritableCellValue[])[],
+  ): Promise<EditReceipt>;
   /** Statically reports whether each formula can be calculated, one bounded page at a time. */
   scanCapabilities(options?: CapabilityScanOptions): Promise<CapabilityPage>;
   calculate(options?: CalculationOptions): Promise<CalculationReport>;
@@ -1740,16 +1744,21 @@ export class Workbook {
       readonly limit?: number;
     },
   ): TransactionImpactPage;
-  commitPreview(previewId: bigint): WorkbookTransactionReceipt;
+  commitPreview(previewId: bigint): Promise<WorkbookTransactionReceipt>;
   discardPreview(previewId: bigint): void;
+  /**
+   * Applies the changes as one atomic edit on a worker, where it waits for work already using the
+   * workbook. Wait for the Promise before the next edit or save.
+   */
   applyChanges(
     expectedRevision: bigint,
     changes: readonly WorkbookChange[],
-  ): EditReceipt;
+  ): Promise<EditReceipt>;
+  /** As {@link Workbook.applyChanges}, with the table and presentation changes too. */
   applyChangesV2(
     expectedRevision: bigint,
     changes: readonly WorkbookChangeV2[],
-  ): EditReceiptV2;
+  ): Promise<EditReceiptV2>;
   changesSince(
     cursor?: bigint,
     options?: { readonly limit?: number },
@@ -1779,7 +1788,7 @@ export class Workbook {
     source: Workbook,
     sheet: string,
     position: number,
-  ): EditReceipt;
+  ): Promise<EditReceipt>;
   /**
    * Deletes a sheet with its scoped names and tables; references to them in the remaining
    * formulas and names become `#REF!`.

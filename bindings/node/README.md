@@ -13,7 +13,7 @@ dependency. You do not need to select a platform package yourself.
 
 ## Function usage
 
-`workbook.functionUsage()` returns static function demand with `schemaVersion: 2`.
+`await workbook.functionUsage()` returns static function demand with `schemaVersion: 2`.
 Each entry's `callCount` is a `bigint`. Values below `18446744073709551615n` are
 exact; that maximum means at least that many calls. Use bigint arithmetic and
 `entry.callCount.toString()` when writing a count to JSON.
@@ -64,8 +64,8 @@ try {
 ## Verified change preview
 
 `previewChanges` captures a revision-checked v2 edit candidate and calculates
-it without changing the live workbook. It is the only preview call that returns
-a `Promise`; page, commit, and discard are synchronous.
+it without changing the live workbook. It and `commitPreview` return a `Promise`;
+page and discard are synchronous.
 
 ```ts
 const revision = workbook.summary().semanticRevision;
@@ -78,7 +78,7 @@ const page = workbook.previewChangesPage(preview.previewId, {
   limit: 100,
 });
 
-const receipt = workbook.commitPreview(preview.previewId);
+const receipt = await workbook.commitPreview(preview.previewId);
 // Or, without changing the workbook: workbook.discardPreview(preview.previewId);
 ```
 
@@ -137,8 +137,8 @@ archive bytes. It is an output identity, not the input document hash.
 `saveEdits()` and `editsToBytes()` write only the edits of a workbook opened from a file, without
 calculating: formulas the edits can affect lose their saved results and the file asks the
 spreadsheet app to recalculate them, and formulas CellRune cannot calculate do not block the save.
-`save()`, `toBytes()`, `saveEdits()`, and `editsToBytes()` read the workbook when their worker
-runs, so do not edit it until the returned Promise settles.
+Calls that return a `Promise`, `applyChanges` and `save()` among them, reach the workbook when their
+worker runs, so wait for each one before the next edit or save.
 `openPath`/`fromBytes` accept `readLimits`, `calculate`/`recalculate`/`previewChanges` accept
 `calculationLimits`, and `save`/`toBytes`/`saveEdits`/`editsToBytes` accept `writeLimits` to change
 individual default limits, and `scanCapabilities()` pages through the

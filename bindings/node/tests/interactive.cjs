@@ -16,7 +16,7 @@ async function main() {
   );
   const corpus = JSON.parse(fs.readFileSync(corpusPath, "utf8"));
   const workbook = Workbook.create();
-  const initial = workbook.applyChanges(
+  const initial = await workbook.applyChanges(
     0n,
     corpus.initial_changes.map(fromCorpusChange),
   );
@@ -32,7 +32,7 @@ async function main() {
   assert.equal(first.mode, "full");
   assert.equal(first.resultRevision, initial.resultRevision);
 
-  const receipt = workbook.applyChanges(
+  const receipt = await workbook.applyChanges(
     initial.resultRevision,
     corpus.incremental_changes.map(fromCorpusChange),
   );
@@ -57,7 +57,7 @@ async function main() {
   assert.equal(next.deltas.length, 1);
   assert.equal(next.nextCursor, null);
 
-  assert.throws(
+  await assert.rejects(
     () =>
       workbook.applyChanges(0n, [
         {
@@ -93,11 +93,11 @@ async function assertConcurrentEditAndCancellation() {
       formula: `=A1+${row}`,
     });
   }
-  const receipt = workbook.applyChanges(0n, formulaChanges);
+  const receipt = await workbook.applyChanges(0n, formulaChanges);
 
   const staleTask = workbook.recalculate({ mode: "full" });
   await waitUntilActive(workbook, staleTask);
-  workbook.applyChanges(receipt.resultRevision, [
+  await workbook.applyChanges(receipt.resultRevision, [
     {
       kind: "setValue",
       sheet: "Sheet1",

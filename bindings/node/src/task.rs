@@ -2,10 +2,10 @@ use std::sync::Arc;
 
 use cellrune_binding_support::SharedWorkbookSession;
 use cellrune_interop::{
-    CalculationOptionsDto, CancellationToken, EditBatchV2Dto, EditWriteOptionsDto,
+    CalculationOptionsDto, CancellationToken, EditBatchV2Dto, EditWriteOptionsDto, InteropError,
     ReadLimitOptionsDto, RecalculationModeDto, WorkbookSession, WriteOptionsDto,
 };
-use napi::bindgen_prelude::Buffer;
+use napi::bindgen_prelude::{Buffer, ToNapiValue, TypeName};
 use napi::{Env, Task};
 
 use crate::conversion::{
@@ -64,6 +64,47 @@ impl Task for OpenBytesTask {
 
     fn resolve(&mut self, _env: Env, output: Self::Output) -> napi::Result<Self::JsValue> {
         Ok(NativeWorkbook::new(output))
+    }
+}
+
+type SessionOperation<O> =
+    Box<dyn FnOnce(&SharedWorkbookSession) -> Result<O, InteropError> + Send>;
+
+/// One operation on a session that needs no steps of its own between taking and leaving it.
+pub struct SessionTask<O, J> {
+    session: Arc<SharedWorkbookSession>,
+    /// Taken by `compute`, which napi calls once.
+    operation: Option<SessionOperation<O>>,
+    convert: fn(O) -> napi::Result<J>,
+}
+
+impl<O, J> SessionTask<O, J> {
+    pub(crate) fn new(
+        session: Arc<SharedWorkbookSession>,
+        operation: impl FnOnce(&SharedWorkbookSession) -> Result<O, InteropError> + Send + 'static,
+        convert: fn(O) -> napi::Result<J>,
+    ) -> Self {
+        Self {
+            session,
+            operation: Some(Box::new(operation)),
+            convert,
+        }
+    }
+}
+
+impl<O: Send + 'static, J: ToNapiValue + TypeName> Task for SessionTask<O, J> {
+    type Output = O;
+    type JsValue = J;
+
+    fn compute(&mut self) -> napi::Result<Self::Output> {
+        catch_panic(|| {
+            let operation = self.operation.take().expect("napi computes a task once");
+            operation(&self.session).map_err(napi_error)
+        })
+    }
+
+    fn resolve(&mut self, _env: Env, output: Self::Output) -> napi::Result<Self::JsValue> {
+        (self.convert)(output)
     }
 }
 

@@ -72,7 +72,7 @@ async function check(): Promise<void> {
   const catalog: FunctionCatalogReport = functionCatalog();
   catalog.entries[0].canonicalName.toUpperCase();
   const workbook: Workbook = Workbook.create();
-  const callCount: bigint = workbook.functionUsage().entries[0].callCount;
+  const callCount: bigint = (await workbook.functionUsage()).entries[0].callCount;
   callCount.toString();
   workbook.summary().fingerprint.digestHex.toUpperCase();
   workbook.setNumber("Sheet1", "A1", 1);
@@ -99,7 +99,7 @@ async function check(): Promise<void> {
       value: { kind: "number", value: 2 },
     },
   ];
-  const receipt: EditReceipt = workbook.applyChanges(
+  const receipt: EditReceipt = await workbook.applyChanges(
     workbook.summary().semanticRevision,
     changes,
   );
@@ -111,7 +111,7 @@ async function check(): Promise<void> {
       newName: "Gross Amount",
     },
   ];
-  const receiptV2: EditReceiptV2 = workbook.applyChangesV2(
+  const receiptV2: EditReceiptV2 = await workbook.applyChangesV2(
     receipt.resultRevision,
     changesV2,
   );
@@ -131,7 +131,7 @@ async function check(): Promise<void> {
   );
   const cursor: PreviewCursor | null = previewPage.nextCursor;
   cursor?.token.toUpperCase();
-  const transactionReceipt: WorkbookTransactionReceipt = workbook.commitPreview(
+  const transactionReceipt: WorkbookTransactionReceipt = await workbook.commitPreview(
     preview.previewId,
   );
   transactionReceipt.calculationDelta.resultRevision === preview.report.resultRevision;
@@ -173,11 +173,11 @@ async function check(): Promise<void> {
   if (fill?.kind === "pattern") {
     fill.pattern.toUpperCase();
   }
-  reopened.applyChangesV2(reopened.summary().semanticRevision, [
+  await reopened.applyChangesV2(reopened.summary().semanticRevision, [
     { kind: "setCellFormat", sheet: "Sheet1", address: "A1", font: { bold: true } },
     { kind: "setRowHeight", sheet: "Sheet1", row: 1, height: null },
   ]);
-  const csv: Buffer = Workbook.fromCsv(new Uint8Array([49, 44, 50]), { delimiter: "," }).toCsv("Sheet1");
+  const csv: Buffer = await Workbook.fromCsv(new Uint8Array([49, 44, 50]), { delimiter: "," }).toCsv("Sheet1");
   csv.byteLength.toFixed(0);
   const checked: FormulaCheck = reopened.checkFormula("Sheet1", "=SUM(A1:A2)");
   checked.parseError?.code.toUpperCase();
@@ -209,7 +209,7 @@ async function check(): Promise<void> {
     { kind: "removeDataValidation", sheet: "Sheet1", index: 0 },
     { kind: "setDataValidations", sheet: "Sheet1", rules: validations.entries },
   ];
-  reopened.applyChangesV2(reopened.summary().semanticRevision, ruleEdits);
+  await reopened.applyChangesV2(reopened.summary().semanticRevision, ruleEdits);
   // @ts-expect-error A rule needs every field `dataValidations` returns.
   const partialRule: WorkbookChangeV2 = { kind: "setDataValidation", sheet: "Sheet1", rule: { ranges: ["A1"] } };
   const compactPage = reopened.readRange("Sheet1", "A1", "B2", { compact: true, maxBytes: 4096 });
@@ -231,9 +231,9 @@ async function check(): Promise<void> {
       value.code.toUpperCase();
     }
   }
-  reopened.writeValues("Sheet1", "C1", [[{ kind: "number", value: 1 }, { kind: "blank" }]]);
+  await reopened.writeValues("Sheet1", "C1", [[{ kind: "number", value: 1 }, { kind: "blank" }]]);
   // @ts-expect-error A rectangle write takes writable values only.
-  reopened.writeValues("Sheet1", "C1", [[{ kind: "unsupported" }]]);
+  await reopened.writeValues("Sheet1", "C1", [[{ kind: "unsupported" }]]);
   const phonetics: PhoneticPage = reopened.phonetics("Sheet1", { limit: 10 });
   for (const annotated of phonetics.entries) {
     annotated.runs[0]?.text.toUpperCase();
@@ -257,7 +257,7 @@ async function check(): Promise<void> {
     { kind: "clearComment", sheet: "Sheet1", address: "W2" },
     { kind: "setTabColor", sheet: "Sheet1", color: { kind: "theme", index: 4 } },
   ];
-  reopened.applyChangesV2(reopened.summary().semanticRevision, authoring);
+  await reopened.applyChangesV2(reopened.summary().semanticRevision, authoring);
   const authored = reopened.summary().sheets[0];
   authored?.rowOutlines?.[0]?.level.toFixed(0);
   authored?.hiddenColumns?.[0]?.toUpperCase();
@@ -288,7 +288,7 @@ async function check(): Promise<void> {
   const removal: readonly WorkbookChange[] = [
     { kind: "deleteSheet", sheet: "Scratch" },
   ];
-  reopened.applyChanges(reopened.summary().semanticRevision, removal);
+  await reopened.applyChanges(reopened.summary().semanticRevision, removal);
   reopened.addSheet("Other");
   reopened.deleteSheet("Other");
   const structure: readonly WorkbookChange[] = [
@@ -298,21 +298,20 @@ async function check(): Promise<void> {
     { kind: "setSheetAutoFilter", sheet: "Sheet1", range: null },
     { kind: "renameDefinedName", name: "Typed", scopeSheet: "Sheet1", newName: "Renamed" },
   ];
-  reopened
-    .applyChanges(reopened.summary().semanticRevision, structure)
-    .createdSheetIds.map((sheetId) => sheetId.toFixed(0));
+  const structured = await reopened.applyChanges(reopened.summary().semanticRevision, structure);
+  structured.createdSheetIds.map((sheetId) => sheetId.toFixed(0));
   const gridEdits: readonly WorkbookChange[] = [
     { kind: "insertRows", sheet: "Sheet1", row: 1, count: 1 },
     { kind: "deleteColumns", sheet: "Sheet1", first: 9, last: 9 },
     { kind: "moveRows", sheet: "Sheet1", first: 20, last: 20, destination: 30 },
     { kind: "copyRange", sheet: "Sheet1", source: "A1", destination: "Z1:Z2" },
   ];
-  const inverse = reopened.applyChanges(reopened.summary().semanticRevision, gridEdits).inverse;
+  const inverse = (await reopened.applyChanges(reopened.summary().semanticRevision, gridEdits)).inverse;
   if (inverse !== undefined) {
     for (const content of inverse.unrestored) {
       content.kind.toUpperCase();
     }
-    reopened.applyChangesV2(reopened.summary().semanticRevision, inverse.changes);
+    await reopened.applyChangesV2(reopened.summary().semanticRevision, inverse.changes);
   }
   const tables: readonly WorkbookChangeV2[] = [
     { kind: "createTable", sheet: "Sheet1", range: "D1:E3", name: "Scores" },
@@ -320,7 +319,7 @@ async function check(): Promise<void> {
     { kind: "setTableRange", tableId: 1, range: "D1:E4" },
     { kind: "convertTableToRange", tableId: 1 },
   ];
-  reopened.applyChangesV2(reopened.summary().semanticRevision, tables);
+  await reopened.applyChangesV2(reopened.summary().semanticRevision, tables);
   // @ts-expect-error A table range change names the table by its ID.
   const unnamed: WorkbookChangeV2 = { kind: "setTableRange", table: "Scores", range: "D1:E4" };
   void unnamed;
