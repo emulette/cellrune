@@ -6,7 +6,7 @@ use quick_xml::name::ResolveResult;
 use quick_xml::reader::NsReader;
 use quick_xml::{Writer, XmlVersion};
 
-use super::serialization::escape_text;
+use super::serialization::escape_xstring;
 use super::sheet_deletion::{TabPlacement, patch_workbook_view};
 use super::workbook_patch::{
     HostRecalculation, follows_calculation_properties, patch_calculation_properties_with_hints,
@@ -19,6 +19,7 @@ use crate::xlsx::xml::{
     DOCUMENT_RELATIONSHIPS_STRICT, DOCUMENT_RELATIONSHIPS_TRANSITIONAL, namespace_reader,
     read_event,
 };
+use crate::xlsx::xstring::encode_xstring;
 use crate::{
     DateSystem, DefinedName, DefinedNameScope, Sheet, SheetId, SheetVisibility, WorkbookSnapshot,
 };
@@ -793,7 +794,7 @@ fn patch_sheet(
         }
     }
     let sheet_id = sheet.id().get().to_string();
-    patched.push_attribute(("name", sheet.name().as_str()));
+    patched.push_attribute(("name", encode_xstring(sheet.name().as_str()).as_ref()));
     patched.push_attribute(("sheetId", sheet_id.as_str()));
     match sheet.visibility() {
         SheetVisibility::Visible => {}
@@ -817,7 +818,7 @@ fn write_added_sheet(
     let name = qualified_sibling_name(sheets_name, "sheet");
     let mut element = BytesStart::new(name);
     let sheet_id = sheet.id().get().to_string();
-    element.push_attribute(("name", sheet.name().as_str()));
+    element.push_attribute(("name", encode_xstring(sheet.name().as_str()).as_ref()));
     element.push_attribute(("sheetId", sheet_id.as_str()));
     match sheet.visibility() {
         SheetVisibility::Visible => {}
@@ -939,7 +940,7 @@ fn new_defined_name<'a>(
     source: &PartPath,
 ) -> Result<BytesStart<'a>, XlsxWriteError> {
     let mut element = BytesStart::new(element_name);
-    element.push_attribute(("name", defined_name.name()));
+    element.push_attribute(("name", encode_xstring(defined_name.name()).as_ref()));
     if let DefinedNameScope::Sheet(sheet_id) = defined_name.scope() {
         let index = workbook
             .sheet_tab_position(sheet_id)
@@ -964,7 +965,7 @@ fn patch_defined_name(
         let attribute = attribute.map_err(|error| invalid_xml(source, error))?;
         match attribute.key.as_ref() {
             "name" if source_name.name() != defined_name.name() => {
-                patched.push_attribute(("name", defined_name.name()));
+                patched.push_attribute(("name", encode_xstring(defined_name.name()).as_ref()));
             }
             "hidden" if source_name.hidden() != defined_name.hidden() => {}
             _ => patched.push_attribute(attribute),
@@ -986,7 +987,7 @@ fn write_defined_name(
     write_event(writer, Event::Start(element), source)?;
     write_event(
         writer,
-        Event::Text(BytesText::from_escaped(escape_text(
+        Event::Text(BytesText::from_escaped(escape_xstring(
             defined_name.formula().as_str(),
         )?)),
         source,

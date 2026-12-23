@@ -1,5 +1,4 @@
 use std::collections::BTreeSet;
-use std::sync::Arc;
 
 use quick_xml::events::Event;
 
@@ -10,6 +9,7 @@ use super::super::xml::{
     is_element_in_namespace, is_spreadsheet_element, read_attributes, read_event, reader,
     validate_processing_instruction, validate_xml_declaration,
 };
+use super::super::xstring::{decode_xstring, decode_xstring_owned};
 use super::super::{ReadLimits, XlsxErrorCode, XlsxReadError};
 use crate::table::{OutOfRangeTableMetadata, separate_out_of_range_metadata};
 use crate::{
@@ -836,7 +836,9 @@ fn process_filter_column_element(
                 state.invalidate(reason::INVALID_FILTER_CRITERIA);
             } else {
                 filters.push_item(TableFilterItem::Value(
-                    attributes.unqualified("val").map(Arc::from),
+                    attributes
+                        .unqualified("val")
+                        .map(|value| decode_xstring(value).into()),
                 ));
             }
         }
@@ -853,7 +855,9 @@ fn process_filter_column_element(
                     TableCustomFilterOperator::from_xlsx,
                     state,
                 ),
-                attributes.unqualified("val").map(str::to_owned),
+                attributes
+                    .unqualified("val")
+                    .map(|value| decode_xstring(value).into_owned()),
             ));
         }
         _ => state.invalidate(reason::INVALID_FILTER_CRITERIA),
@@ -1179,7 +1183,7 @@ fn finish_formula(
     let Some(column_index) = capture.column_index else {
         return Ok(());
     };
-    let formula = match crate::FormulaText::from_xlsx(capture.text) {
+    let formula = match crate::FormulaText::from_xlsx(decode_xstring_owned(capture.text)) {
         Ok(text) => TableFormula::new(text, capture.array),
         Err(error) => {
             state.invalidate(error.to_string());
@@ -1416,11 +1420,11 @@ fn process_root_attributes(
     }
     if let Some(name) = attributes.unqualified("name") {
         check_name_bytes(name, limits, budget)?;
-        state.name = Some(Box::from(name));
+        state.name = Some(decode_xstring(name).into());
     }
     if let Some(display_name) = attributes.unqualified("displayName") {
         check_name_bytes(display_name, limits, budget)?;
-        state.display_name = Some(Box::from(display_name));
+        state.display_name = Some(decode_xstring(display_name).into());
     }
     match attributes.unqualified("ref") {
         Some(reference) => match parse_reference(reference) {
@@ -1508,7 +1512,9 @@ fn process_column(
         }
         return Ok(());
     };
-    let totals_row_label = attributes.unqualified("totalsRowLabel").map(str::to_owned);
+    let totals_row_label = attributes
+        .unqualified("totalsRowLabel")
+        .map(|label| decode_xstring(label).into_owned());
     let totals_row_function = match attributes.unqualified("totalsRowFunction") {
         None | Some("none") => None,
         Some(token) => match parse_totals_row_function(token) {
@@ -1527,7 +1533,7 @@ fn process_column(
         &["id", "name", "totalsRowFunction", "totalsRowLabel"],
         state,
     );
-    match TableColumn::from_xlsx(id, name, totals_row_function) {
+    match TableColumn::from_xlsx(id, decode_xstring(name), totals_row_function) {
         Ok(column) => {
             let column_index = state.columns.len();
             state.columns.push(ParsedColumn {

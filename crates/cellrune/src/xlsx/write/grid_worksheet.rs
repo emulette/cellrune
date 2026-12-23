@@ -20,6 +20,7 @@ use std::cell::Cell;
 use crate::calculation::grid_rewrite::{AnchoredFormulas, GridChange, move_anchored_formulas};
 use crate::grid::{GridAxis, GridEdit, RangeRule};
 use crate::xlsx::package::PartPath;
+use crate::xlsx::xstring::{decode_xstring_owned, encode_xstring};
 use crate::{CellAddress, CellRange, Column, EXCEL_MAX_COLUMNS, Row};
 
 const DETAIL_UNREWRITABLE_ELEMENT: &str =
@@ -537,7 +538,7 @@ impl Pass<'_> {
             }
             for threshold in format.descendants_mut("cfvo") {
                 if let Some(value) = threshold.attribute("val", self.source)? {
-                    values.push(value);
+                    values.push(decode_xstring_owned(value));
                 }
             }
         }
@@ -560,7 +561,7 @@ impl Pass<'_> {
             let name = if extension { "f" } else { "formula" };
             for formula in piece.descendants_mut(name) {
                 if let Some(Some(text)) = rewritten.next() {
-                    formula.set_text(&text)?;
+                    formula.set_text(&encode_xstring(&text))?;
                 }
             }
             if !extension {
@@ -568,7 +569,11 @@ impl Pass<'_> {
                     if threshold.attribute("val", self.source)?.is_some()
                         && let Some(Some(text)) = rewritten.next()
                     {
-                        threshold.set_attribute("val", Some(&text), self.source)?;
+                        threshold.set_attribute(
+                            "val",
+                            Some(&encode_xstring(&text)),
+                            self.source,
+                        )?;
                     }
                 }
             }
@@ -630,7 +635,7 @@ impl Pass<'_> {
                             holder
                         };
                         if let Some(Some(text)) = rewritten.next() {
-                            formula.set_text(&text)?;
+                            formula.set_text(&encode_xstring(&text))?;
                         }
                     }
                 }
@@ -961,7 +966,7 @@ impl Pass<'_> {
         if let Some(rewritten) =
             rewrite_formula(&text, request, &mut budget).map_err(|_| self.unrewritable_formula())?
         {
-            element.set_text(&rewritten)?;
+            element.set_text(&encode_xstring(&rewritten))?;
         }
         Ok(())
     }
@@ -1023,6 +1028,7 @@ impl Pass<'_> {
     fn formula_text(&self, element: &XmlElement) -> Result<String, XlsxWriteError> {
         element
             .text(self.source)?
+            .map(decode_xstring_owned)
             .ok_or_else(|| self.unrewritable_formula())
     }
 

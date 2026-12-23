@@ -12,7 +12,7 @@ use quick_xml::{Writer, XmlVersion};
 
 use super::grid_worksheet::parse_range;
 use super::package_additions::{NewRelationship, RelationshipIdAllocator};
-use super::serialization::escape_attribute;
+use super::serialization::escape_xstring_attribute;
 use super::table_patch::range_text;
 use super::{WriteLimits, XlsxWriteError, XlsxWriteErrorCode};
 use crate::xlsx::package::relationship_type::is_hyperlink;
@@ -21,6 +21,7 @@ use crate::xlsx::xml::{
     DOCUMENT_RELATIONSHIPS_STRICT, DOCUMENT_RELATIONSHIPS_TRANSITIONAL, namespace_reader,
     read_event,
 };
+use crate::xlsx::xstring::{decode_xstring, encode_xstring};
 use crate::{Hyperlink, ReadLimits, Sheet};
 
 pub(super) const HYPERLINK_RELATIONSHIP: &str =
@@ -106,7 +107,7 @@ pub(super) fn push_hyperlinks(output: &mut String, sheet: &Sheet) -> Result<(), 
             ("display", hyperlink.display()),
         ] {
             if let Some(text) = text {
-                output.push_str(&format!(" {name}=\"{}\"", escape_attribute(text)?));
+                output.push_str(&format!(" {name}=\"{}\"", escape_xstring_attribute(text)?));
             }
         }
         output.push_str("/>");
@@ -432,7 +433,7 @@ fn write_list(
             ("display", hyperlink.display()),
         ] {
             if let Some(text) = text {
-                element.push_attribute((key, text));
+                element.push_attribute((key, encode_xstring(text).as_ref()));
             }
         }
         write_event(writer, Event::Empty(element), part)?;
@@ -467,13 +468,13 @@ fn modeled_hyperlink(
             ResolveResult::Unbound => match local_name.as_ref() {
                 "ref" => reference = parse_range(&value),
                 "location" => {
-                    texts.insert("location", value.into());
+                    texts.insert("location", decode_xstring(&value).into());
                 }
                 "display" => {
-                    texts.insert("display", value.into());
+                    texts.insert("display", decode_xstring(&value).into());
                 }
                 "tooltip" => {
-                    texts.insert("tooltip", value.into());
+                    texts.insert("tooltip", decode_xstring(&value).into());
                 }
                 _ => {}
             },

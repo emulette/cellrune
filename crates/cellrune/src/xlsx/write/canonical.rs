@@ -7,8 +7,8 @@ use zip::write::{SimpleFileOptions, ZipWriter};
 use super::format_xml;
 use super::materialization::{MaterializationAction, MaterializationPlan};
 use super::serialization::{
-    escape_attribute, escape_text, serialize_cell, serialize_materialized_follower,
-    validate_phonetic_limits,
+    escape_attribute, escape_xstring, escape_xstring_attribute, serialize_cell,
+    serialize_materialized_follower, validate_phonetic_limits,
 };
 use super::workbook_patch::HostRecalculation;
 use super::{
@@ -767,7 +767,7 @@ fn workbook_xml(
     xml.push_str("<sheets>");
     for (index, sheet) in workbook.sheets().iter().enumerate() {
         xml.push_str("<sheet name=\"");
-        xml.push_str(&escape_attribute(sheet.name().as_str())?);
+        xml.push_str(&escape_xstring_attribute(sheet.name().as_str())?);
         xml.push_str("\" sheetId=\"");
         xml.push_str(&sheet.id().get().to_string());
         xml.push('"');
@@ -785,7 +785,7 @@ fn workbook_xml(
         xml.push_str("<definedNames>");
         for name in workbook.defined_names() {
             xml.push_str("<definedName name=\"");
-            xml.push_str(&escape_attribute(name.name())?);
+            xml.push_str(&escape_xstring_attribute(name.name())?);
             xml.push('"');
             if let DefinedNameScope::Sheet(sheet_id) = name.scope() {
                 let local_index = workbook
@@ -804,7 +804,7 @@ fn workbook_xml(
                 xml.push_str(" hidden=\"1\"");
             }
             xml.push('>');
-            xml.push_str(&escape_text(name.formula().as_str())?);
+            xml.push_str(&escape_xstring(name.formula().as_str())?);
             xml.push_str("</definedName>");
         }
         xml.push_str("</definedNames>");

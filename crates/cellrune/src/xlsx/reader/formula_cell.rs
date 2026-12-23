@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::super::error::detail;
 use super::super::xml::{XmlAttributes, XmlBudget};
+use super::super::xstring::decode_xstring_owned;
 use super::super::{XlsxErrorCode, XlsxReadError};
 use super::cell_value::{parse_cell_range, parse_cell_reference, parse_saved_result};
 use super::formula_reference::shift_formula;
@@ -194,7 +195,7 @@ pub(super) struct FormulaResultInput<'a> {
 }
 
 pub(super) fn finish_formula(
-    raw: RawFormula,
+    mut raw: RawFormula,
     input: FormulaResultInput<'_>,
     shared_formulas: &mut SharedFormulaTable,
     budget: &XmlBudget,
@@ -207,6 +208,7 @@ pub(super) fn finish_formula(
         input.date_system,
         budget,
     )?;
+    raw.text = decode_xstring_owned(raw.text);
     let (text, metadata) = if input.dynamic_array {
         if !matches!(raw.kind, FormulaKind::Normal | FormulaKind::Array) {
             return Err(budget.error(XlsxErrorCode::InvalidFormulaMetadata));

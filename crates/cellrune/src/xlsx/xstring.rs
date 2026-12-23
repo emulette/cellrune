@@ -1,4 +1,5 @@
-//! OOXML `ST_Xstring` escapes for cell text.
+//! OOXML `ST_Xstring` escapes for cell text, formulas, names, and other SpreadsheetML strings.
+//! DrawingML parts, such as charts, spell formulas without them.
 //!
 //! XML 1.0 cannot carry most C0 control characters, so SpreadsheetML stores a UTF-16 code unit as
 //! `_xHHHH_`. A literal `_xHHHH_` in the text is written with its leading underscore escaped as
@@ -51,11 +52,19 @@ impl XstringDecoder {
 }
 
 /// Decodes the complete character data of one `ST_Xstring` value.
-pub(super) fn decode_xstring(text: &str) -> Cow<'_, str> {
+pub(crate) fn decode_xstring(text: &str) -> Cow<'_, str> {
     if !text.contains("_x") {
         return Cow::Borrowed(text);
     }
     Cow::Owned(decode_prefix(text, true).0)
+}
+
+/// Decodes one complete `ST_Xstring` value without copying one that holds no escape.
+pub(super) fn decode_xstring_owned(text: String) -> String {
+    match decode_xstring(&text) {
+        Cow::Borrowed(_) => text,
+        Cow::Owned(decoded) => decoded,
+    }
 }
 
 /// Encodes text so that it is valid XML 1.0 character data and decodes back to `text`.

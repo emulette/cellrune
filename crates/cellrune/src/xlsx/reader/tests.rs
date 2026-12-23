@@ -834,6 +834,134 @@ fn control_characters_and_literal_escapes_survive_write_and_reopen() {
     }
 }
 
+/// Excel 16.0.20326 spells formulas, names, validations, and hyperlinks with the same escapes as
+/// cell text: it saves `LEN("a_x000D_b")` as `LEN("a_x005F_x000D_b")`.
+#[test]
+fn formulas_and_names_spell_characters_with_xstring_escapes() {
+    let workbook = WORKBOOK
+        .replace("name=\"Second\"", "name=\"S_x005F_x0041_\"")
+        .replace(
+            "</sheets>",
+            "</sheets><definedNames><definedName name=\"N_x005F_x0042_\">S_x005F_x0041_!$A$2</definedName></definedNames>",
+        );
+    let sheet = SHEET_WITH_TABLE.replace(
+        r#"<c r="A1"><v>1</v></c><c r="B1"><v>2</v></c><c r="C1"><v>3</v></c>"#,
+        r#"<c r="A1" t="inlineStr"><is><t>c_x005F_x0044_</t></is></c><c r="B1" t="inlineStr"><is><t>B</t></is></c><c r="C1" t="inlineStr"><is><t>C</t></is></c>"#,
+    )
+    .replace(
+        "</sheetData>",
+        r#"<row r="5">
+    <c r="A5"><f>LEN("a_x005F_x000D_b")</f></c>
+    <c r="B5"><f>LEN("a_x000D_b")</f></c>
+    <c r="C5"><f>S_x005F_x0041_!A2&amp;N_x005F_x0042_</f></c>
+    <c r="D5"><f>SUM(T_x005F_x0043_[c_x005F_x0044_])</f></c>
+    <c r="E5"><f t="shared" si="0" ref="E5:E6">LEN("_x005F_x0041_")+LEN(S_x005F_x0041_!A2)</f></c>
+  </row><row r="6"><c r="E6"><f t="shared" si="0"/></c></row></sheetData>
+  <dataValidations count="1"><dataValidation type="custom" prompt="p_x005F_x0045_" sqref="A7"><formula1>LEN("_x005F_x0041_")=7</formula1></dataValidation></dataValidations>
+  <hyperlinks><hyperlink ref="A8" location="S_x005F_x0041_!A1" tooltip="t_x005F_x0046_" display="d_x005F_x0047_"/></hyperlinks>"#,
+    );
+    let table = r#"<?xml version="1.0" encoding="UTF-8"?>
+<table xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" id="1" name="T_x005F_x0043_" displayName="T_x005F_x0043_" ref="A1:C4" totalsRowCount="1">
+  <autoFilter ref="A1:C3"><filterColumn colId="0"><filters><filter val="v_x005F_x0048_"/></filters></filterColumn></autoFilter>
+  <tableColumns count="3">
+    <tableColumn id="1" name="c_x005F_x0044_" totalsRowLabel="l_x005F_x0049_"/>
+    <tableColumn id="2" name="B"><calculatedColumnFormula>LEN("_x005F_x0041_")</calculatedColumnFormula></tableColumn>
+    <tableColumn id="3" name="C"/>
+  </tableColumns>
+</table>"#;
+    let source = build_table_archive_with_workbook(
+        &workbook,
+        &sheet,
+        &[
+            ("xl/worksheets/_rels/sheet1.xml.rels", SHEET_ONE_TABLE_RELS),
+            ("xl/tables/table1.xml", table),
+        ],
+    );
+    let document = open_xlsx_document_bytes(&source, OpenOptions::default()).expect("document");
+    let sheet_id = SheetId::new(1).expect("sheet");
+    let formula = |workbook: &crate::WorkbookSnapshot, at: &str| {
+        let first = workbook.sheet_by_id(sheet_id).expect("first");
+        let CellContent::Formula(formula) = cell(first, at).content() else {
+            panic!("{at} holds a formula");
+        };
+        formula.text().expect("formula text").as_str().to_owned()
+    };
+    let assert_decoded = |workbook: &crate::WorkbookSnapshot| {
+        assert!(workbook.sheet_by_name("S_x0041_").is_some());
+        assert_eq!(workbook.defined_names()[0].name(), "N_x0042_");
+        assert_eq!(
+            workbook.defined_names()[0].formula().as_str(),
+            "S_x0041_!$A$2"
+        );
+        for (at, text) in [
+            ("A5", "LEN(\"a_x000D_b\")"),
+            ("B5", "LEN(\"a\rb\")"),
+            ("C5", "S_x0041_!A2&N_x0042_"),
+            ("D5", "SUM(T_x0043_[c_x0044_])"),
+            ("E5", "LEN(\"_x0041_\")+LEN(S_x0041_!A2)"),
+            ("E6", "LEN(\"_x0041_\")+LEN(S_x0041_!A3)"),
+        ] {
+            assert_eq!(formula(workbook, at), text, "{at}");
+        }
+        let first = workbook.sheet_by_id(sheet_id).expect("first");
+        let validation = &first.data_validations()[0];
+        assert_eq!(validation.formula1(), Some("LEN(\"_x0041_\")=7"));
+        assert_eq!(validation.prompt_message(), Some("p_x0045_"));
+        let link = &first.hyperlinks()[0];
+        assert_eq!(link.location(), Some("S_x0041_!A1"));
+        assert_eq!(link.tooltip(), Some("t_x0046_"));
+        assert_eq!(link.display(), Some("d_x0047_"));
+        let table = workbook.table("T_x0043_").expect("table");
+        assert_eq!(table.name().as_str(), "T_x0043_");
+        assert_eq!(table.columns()[0].name(), "c_x0044_");
+        assert_eq!(table.columns()[0].totals_row_label(), Some("l_x0049_"));
+        assert_eq!(
+            table.columns()[1]
+                .calculated_column_formula()
+                .expect("calculated formula")
+                .text()
+                .as_str(),
+            "LEN(\"_x0041_\")"
+        );
+        let Some(crate::TableFilterCriteria::Values(filters)) =
+            table.auto_filter().expect("filter").filter_columns()[0].criteria()
+        else {
+            panic!("value filter");
+        };
+        assert!(
+            matches!(&filters.items()[0], crate::TableFilterItem::Value(Some(value)) if value.as_ref() == "v_x0048_")
+        );
+    };
+    assert_decoded(document.workbook());
+
+    for mut draft in [
+        WorkbookDraft::from_document(&document),
+        WorkbookDraft::from_snapshot_for_test(document.workbook().clone()),
+    ] {
+        draft
+            .set_cell_value(sheet_id, address("A9"), CellValue::Logical(true))
+            .expect("edit");
+        let calculation =
+            calculate_workbook(draft.workbook(), crate::CalculationOptions::default());
+        let output =
+            write_xlsx_draft_bytes(&draft, &calculation, RecalculationWriteOptions::default())
+                .expect("write");
+        let reopened =
+            open_xlsx_document_bytes(output.bytes(), OpenOptions::default()).expect("reopen");
+        assert_decoded(reopened.workbook());
+        let first = reopened.workbook().sheet_by_id(sheet_id).expect("first");
+        let CellContent::Formula(length) = cell(first, "A5").content() else {
+            panic!("LEN formula");
+        };
+        assert_eq!(
+            length.saved_result(),
+            &SavedResult::Present(CellValue::Number(
+                crate::FiniteNumber::new(9.0).expect("finite")
+            ))
+        );
+    }
+}
+
 #[test]
 fn duplicate_sheet_data_is_rejected() {
     let duplicate = SHEET_ONE.replace(

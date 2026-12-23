@@ -3,12 +3,13 @@
 //! another sheet or workbook, which is the form Excel writes for them.
 
 use super::grid_xml::{XmlDocument, XmlElement, XmlNode};
-use super::serialization::{escape_attribute, escape_text};
+use super::serialization::{escape_xstring, escape_xstring_attribute};
 use super::table_patch::range_text;
 use super::{WriteLimits, XlsxWriteError};
 use crate::calculation::formula_references::formula_references;
 use crate::workbook::{DataValidationRule, is_xml_char, parse_sqref};
 use crate::xlsx::package::PartPath;
+use crate::xlsx::xstring::decode_xstring;
 use crate::{
     CellRange, DataValidation, DataValidationErrorStyle, DataValidationOperator,
     DataValidationType, Sheet, SheetName,
@@ -343,7 +344,7 @@ fn element_validation(
         let Some(text) = element_text(holder) else {
             return Ok(None);
         };
-        formulas[slot] = Some(text.into_boxed_str());
+        formulas[slot] = Some(decode_xstring(&text).into());
     }
     let sqref = if extension {
         match single("sqref") {
@@ -564,7 +565,7 @@ fn main_element_xml(validation: &DataValidation, prefix: &str) -> Result<String,
         if let Some(formula) = formula {
             xml.push_str(&format!(
                 "<{prefix}{name}>{}</{prefix}{name}>",
-                escape_text(formula)?
+                escape_xstring(formula)?
             ));
         }
     }
@@ -584,7 +585,7 @@ fn extension_element_xml(validation: &DataValidation, x14: &str) -> Result<Strin
         if let Some(formula) = formula {
             xml.push_str(&format!(
                 "<{x14}{name}><xm:f>{}</xm:f></{x14}{name}>",
-                escape_text(formula)?
+                escape_xstring(formula)?
             ));
         }
     }
@@ -628,7 +629,7 @@ fn push_attributes(xml: &mut String, validation: &DataValidation) -> Result<(), 
         ("prompt", validation.prompt_message()),
     ] {
         if let Some(text) = text {
-            xml.push_str(&format!(" {name}=\"{}\"", escape_attribute(text)?));
+            xml.push_str(&format!(" {name}=\"{}\"", escape_xstring_attribute(text)?));
         }
     }
     Ok(())

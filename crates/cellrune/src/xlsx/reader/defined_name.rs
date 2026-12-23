@@ -1,5 +1,6 @@
 use super::super::error::detail;
 use super::super::xml::{XmlAttributes, XmlBudget};
+use super::super::xstring::{decode_xstring, decode_xstring_owned};
 use super::super::{XlsxErrorCode, XlsxReadError};
 use super::workbook_xml::SheetMetadata;
 use std::collections::{BTreeMap, BTreeSet};
@@ -62,7 +63,7 @@ impl DefinedNamesState {
         let hidden = parse_bool(attributes.unqualified("hidden"), false, budget)?;
         self.current = Some(DefinedNameBuilder {
             depth,
-            name: name.to_owned().into_boxed_str(),
+            name: decode_xstring(name).into(),
             local_sheet_index,
             hidden,
             formula: String::new(),
@@ -129,11 +130,12 @@ impl DefinedNamesState {
                                 .id,
                         ),
                     };
-                    let formula = FormulaText::from_xlsx(value.formula).map_err(|error| {
-                        budget
-                            .error(XlsxErrorCode::InvalidDefinedName)
-                            .with_cause(error)
-                    })?;
+                    let formula = FormulaText::from_xlsx(decode_xstring_owned(value.formula))
+                        .map_err(|error| {
+                            budget
+                                .error(XlsxErrorCode::InvalidDefinedName)
+                                .with_cause(error)
+                        })?;
                     DefinedName::new(value.name.into_string(), scope, formula, value.hidden)
                         .map_err(|error| {
                             budget

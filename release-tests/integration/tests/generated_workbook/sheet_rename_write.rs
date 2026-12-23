@@ -87,6 +87,36 @@ fn sheet_rename_rewrites_references_outside_cell_formulas() {
     assert!(reopened.workbook().sheet_by_name("Data").is_none());
 }
 
+/// A sheet name that looks like an escape, saved by Excel 16.0.20326: every SpreadsheetML part
+/// escapes its underscore and a chart does not.
+#[test]
+fn sheet_rename_escapes_a_name_as_each_part_does() {
+    let source = generated_sheet_reference_fixture();
+    let first = write_renamed(&source, &[("Data", "D_x0041_")]).expect("escaped output");
+    // The second rename finds the references by the name their escapes spell.
+    let output = write_renamed(&first, &[("D_x0041_", "E_x0042_")]).expect("renamed again");
+    let source_parts = support::archive_parts(&source);
+    let output_parts = support::archive_parts(&output);
+
+    let summary = text(&output_parts, SUMMARY_PART);
+    assert!(
+        summary.contains("<f>SUM(E_x005F_x0042_!A1:A3)</f>"),
+        "{summary}"
+    );
+    let link = r#"<hyperlink ref="C2" r:id="rId2" location="Data!A1"/>"#;
+    assert_eq!(
+        after_cells(&summary),
+        after_cells(&text(&source_parts, SUMMARY_PART))
+            .replace("Data!", "E_x005F_x0042_!")
+            .replace(&link.replace("Data!", "E_x005F_x0042_!"), link)
+    );
+    assert_eq!(
+        text(&output_parts, CHART_PART),
+        text(&source_parts, CHART_PART).replace(">Data!", ">E_x0042_!")
+    );
+    assert!(text(&output_parts, PIVOT_CACHE_PART).contains(r#"sheet="E_x005F_x0042_""#));
+}
+
 #[test]
 fn sheet_name_swap_rewrites_each_reference_to_its_own_sheet() {
     let source = generated_sheet_reference_fixture();

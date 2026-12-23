@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use super::super::xml::{
     DOCUMENT_RELATIONSHIPS_STRICT, DOCUMENT_RELATIONSHIPS_TRANSITIONAL, XmlAttributes,
 };
+use super::super::xstring::decode_xstring;
 use super::table::parse_reference;
 use crate::{CellRange, Hyperlink};
 
@@ -63,7 +64,11 @@ impl HyperlinkCollector {
             && local_name == HYPERLINK
             && let Some(range) = attributes.unqualified("ref").and_then(parse_reference)
         {
-            let text = |name| attributes.unqualified(name).map(Box::from);
+            let text = |name| {
+                attributes
+                    .unqualified(name)
+                    .map(|text| decode_xstring(text).into())
+            };
             self.hyperlinks.push(PendingHyperlink {
                 range,
                 relationship_id: attributes

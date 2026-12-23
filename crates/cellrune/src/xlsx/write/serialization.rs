@@ -141,8 +141,14 @@ pub(crate) fn escape_text(value: &str) -> Result<String, XlsxWriteError> {
     escape(value, false)
 }
 
-/// Escapes cell text, encoding characters XML 1.0 cannot carry as `ST_Xstring` escapes.
-fn escape_cell_text(value: &str) -> Result<String, XlsxWriteError> {
+/// Escapes an attribute of a SpreadsheetML part as [`escape_xstring`] escapes element text.
+pub(crate) fn escape_xstring_attribute(value: &str) -> Result<String, XlsxWriteError> {
+    escape_attribute(&encode_xstring(value))
+}
+
+/// Escapes cell text, a formula, or a name of a SpreadsheetML part, encoding characters XML 1.0
+/// cannot carry as `ST_Xstring` escapes.
+pub(crate) fn escape_xstring(value: &str) -> Result<String, XlsxWriteError> {
     escape_text(&encode_xstring(value))
 }
 
@@ -174,7 +180,7 @@ fn push_literal(
                 output.push_str(" xml:space=\"preserve\"");
             }
             output.push('>');
-            output.push_str(&escape_cell_text(text)?);
+            output.push_str(&escape_xstring(text)?);
             output.push_str("</t>");
             if let Some(annotation) = presentation.and_then(|state| state.annotation.as_deref()) {
                 for run in annotation.runs() {
@@ -187,7 +193,7 @@ fn push_literal(
                         output.push_str(" xml:space=\"preserve\"");
                     }
                     output.push('>');
-                    output.push_str(&escape_cell_text(run.text())?);
+                    output.push_str(&escape_xstring(run.text())?);
                     output.push_str("</t></rPh>");
                 }
                 if let Some(properties) = annotation.properties() {
@@ -294,7 +300,7 @@ fn push_formula(output: &mut String, formula: &FormulaCell) -> Result<(), XlsxWr
     };
     if let Some(text) = text {
         output.push('>');
-        output.push_str(&escape_text(text.as_str())?);
+        output.push_str(&escape_xstring(text.as_str())?);
         output.push_str("</f>");
     } else if matches!(
         formula.metadata(),
@@ -345,7 +351,7 @@ fn push_cache(output: &mut String, action: &MaterializationAction) -> Result<(),
             );
         }
         CellValue::Number(number) => output.push_str(&number_to_xlsx_text(number.get())),
-        CellValue::Text(text) => output.push_str(&escape_cell_text(text)?),
+        CellValue::Text(text) => output.push_str(&escape_xstring(text)?),
         CellValue::Logical(value) => output.push_str(if *value { "1" } else { "0" }),
         CellValue::Error(error) => output.push_str(error.as_str()),
     }

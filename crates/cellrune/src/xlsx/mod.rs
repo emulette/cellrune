@@ -8,7 +8,7 @@ mod reader;
 mod write;
 pub(crate) use write::{formulas_edits_reach, saved_results_current};
 mod xml;
-mod xstring;
+pub(crate) mod xstring;
 
 pub use document::{
     OpenOptions, XlsxDocument, XlsxDocumentKind, open_xlsx_document, open_xlsx_document_bytes,

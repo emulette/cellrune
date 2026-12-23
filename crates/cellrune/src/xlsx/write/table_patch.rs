@@ -8,12 +8,13 @@ use quick_xml::events::{BytesStart, BytesText, Event};
 use quick_xml::name::{QName, ResolveResult};
 use quick_xml::reader::NsReader;
 
-use super::serialization::escape_attribute;
+use super::serialization::escape_xstring_attribute;
 use super::{WriteLimits, XlsxWriteError, XlsxWriteErrorCode};
 use crate::xlsx::package::PartPath;
 use crate::xlsx::xml::{
     SPREADSHEETML_STRICT, SPREADSHEETML_TRANSITIONAL, namespace_reader, read_event,
 };
+use crate::xlsx::xstring::encode_xstring;
 use crate::{CellRange, Table, TableColumn, TableSortState};
 
 const DETAIL_TABLE_PATCH_STRUCTURE: &str = "source table XML does not match the stable table model";
@@ -211,7 +212,7 @@ pub(crate) fn patch_table_xml(
                     .ok_or_else(|| invalid_structure(source))?;
                     active_formula = Some(ActiveFormula {
                         depth,
-                        replacement: formula.text().as_str().to_owned(),
+                        replacement: encode_xstring(formula.text().as_str()).into_owned(),
                         wrote: false,
                     });
                     write_event(&mut writer, Event::Start(element.into_owned()), source)?;
@@ -541,7 +542,7 @@ fn insert_new_columns(
     let name = format!("{prefix}tableColumn");
     for column in columns {
         let id = column.id().to_string();
-        let column_name = escape_attribute(column.name())?;
+        let column_name = escape_xstring_attribute(column.name())?;
         let mut element = BytesStart::new(name.as_str());
         element.push_attribute(Attribute {
             key: QName("id"),
@@ -619,7 +620,7 @@ pub(super) fn patch_attributes(
     }
     for (name, value) in replacements {
         if let Some(value) = value {
-            let escaped = escape_attribute(value)?;
+            let escaped = escape_xstring_attribute(value)?;
             patched.push_attribute(Attribute {
                 key: QName(name),
                 value: Cow::Borrowed(&escaped),

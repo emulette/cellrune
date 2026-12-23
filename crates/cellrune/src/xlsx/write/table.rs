@@ -1,5 +1,6 @@
-use super::serialization::{escape_attribute, escape_text};
+use super::serialization::{escape_attribute, escape_xstring, escape_xstring_attribute};
 use super::{XlsxWriteError, XlsxWriteErrorCode};
+use crate::xlsx::xstring::encode_xstring;
 use crate::{
     CellAddress, CellContent, CellValue, Sheet, Table, TableAutoFilter, TableFilterCriteria,
     TableFilterItem, TableFormula, TableSortState, TableType,
@@ -148,9 +149,9 @@ pub(crate) fn table_xml(table: &Table) -> Result<String, XlsxWriteError> {
     );
     xml.push_str(&table.id().get().to_string());
     xml.push_str("\" name=\"");
-    xml.push_str(&escape_attribute(table.name().as_str())?);
+    xml.push_str(&escape_xstring_attribute(table.name().as_str())?);
     xml.push_str("\" displayName=\"");
-    xml.push_str(&escape_attribute(table.display_name().as_str())?);
+    xml.push_str(&escape_xstring_attribute(table.display_name().as_str())?);
     xml.push_str("\" ref=\"");
     push_range(&mut xml, table.range());
     xml.push('"');
@@ -176,7 +177,7 @@ pub(crate) fn table_xml(table: &Table) -> Result<String, XlsxWriteError> {
         xml.push_str("<tableColumn id=\"");
         xml.push_str(&column.id().to_string());
         xml.push_str("\" name=\"");
-        xml.push_str(&escape_attribute(column.name())?);
+        xml.push_str(&escape_xstring_attribute(column.name())?);
         xml.push('"');
         if let Some(function) = column.totals_row_function() {
             xml.push_str(" totalsRowFunction=\"");
@@ -185,7 +186,7 @@ pub(crate) fn table_xml(table: &Table) -> Result<String, XlsxWriteError> {
         }
         if let Some(label) = column.totals_row_label() {
             xml.push_str(" totalsRowLabel=\"");
-            xml.push_str(&escape_attribute(label)?);
+            xml.push_str(&escape_xstring_attribute(label)?);
             xml.push('"');
         }
         if column.calculated_column_formula().is_none() && column.totals_row_formula().is_none() {
@@ -328,7 +329,7 @@ fn push_auto_filter(output: &mut String, filter: &TableAutoFilter) -> Result<(),
                             TableFilterItem::Value(value) => {
                                 output.push_str("<filter");
                                 if let Some(value) = value {
-                                    push_escaped_attribute(output, "val", value)?;
+                                    push_escaped_attribute(output, "val", &encode_xstring(value))?;
                                 }
                                 output.push_str("/>");
                             }
@@ -366,7 +367,7 @@ fn push_auto_filter(output: &mut String, filter: &TableAutoFilter) -> Result<(),
                             push_escaped_attribute(output, "operator", operator.as_str())?;
                         }
                         if let Some(value) = filter.value() {
-                            push_escaped_attribute(output, "val", value)?;
+                            push_escaped_attribute(output, "val", &encode_xstring(value))?;
                         }
                         output.push_str("/>");
                     }
@@ -502,7 +503,7 @@ fn push_formula(
         output.push_str(" array=\"1\"");
     }
     output.push('>');
-    output.push_str(&escape_text(formula.text().as_str())?);
+    output.push_str(&escape_xstring(formula.text().as_str())?);
     output.push_str("</");
     output.push_str(element);
     output.push('>');

@@ -1,3 +1,4 @@
+use crate::xlsx::xstring::decode_xstring;
 use crate::{CellRange, ValidationError};
 
 /// Excel keeps at most this many references in a rule's `sqref`.
@@ -177,7 +178,7 @@ impl DataValidationRule {
             Some("1" | "true") => Some(true),
             Some(_) => None,
         };
-        let text = |name| attribute(name).map(Box::from);
+        let text = |name| attribute(name).map(|text| decode_xstring(text).into());
         Some(Self {
             validation_type: DataValidationType::from_token(token("type", "none"))?,
             operator: DataValidationOperator::from_token(token("operator", "between"))?,

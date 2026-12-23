@@ -132,6 +132,9 @@ inventories, and measurements belong in the linked documentation rather than in 
   unavailable.
 - Scientific number formats such as `0.00E+00` are read as numbers instead of dates, and the East
   Asian built-in formats 27 to 36 and 50 to 58 as dates or times.
+- `_xHHHH_` escapes in formulas and in the names of sheets, defined names, tables, and columns are
+  read and written as Excel does, as are those in data validations and hyperlinks, so
+  `LEN("a_x000D_b")` saved by Excel is 9.
 
 ## [0.2.2] - 2026-12-01
 

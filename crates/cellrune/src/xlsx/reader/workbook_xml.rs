@@ -9,6 +9,7 @@ use super::super::xml::{
     decode_cdata, decode_reference, decode_text, is_spreadsheet_element, read_attributes,
     read_event, reader, require_spreadsheet_element,
 };
+use super::super::xstring::decode_xstring;
 use super::super::{ReadLimits, XlsxErrorCode, XlsxReadError};
 use super::defined_name::DefinedNamesState;
 use crate::{
@@ -265,7 +266,7 @@ fn parse_sheet(
             .error(XlsxErrorCode::InvalidWorkbook)
             .with_cause(error)
     })?;
-    let name = SheetName::new(name.to_owned()).map_err(|error| {
+    let name = SheetName::new(decode_xstring(name)).map_err(|error| {
         budget
             .error(XlsxErrorCode::InvalidWorkbook)
             .with_cause(error)

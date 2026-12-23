@@ -3,6 +3,7 @@ use quick_xml::reader::NsReader;
 
 use super::super::XlsxReadError;
 use super::super::xml::{XmlAttributes, XmlBudget, is_element_in_namespace};
+use super::super::xstring::decode_xstring_owned;
 use crate::workbook::{DataValidationRule, parse_sqref};
 use crate::{CellRange, DataValidation};
 
@@ -246,6 +247,7 @@ impl DataValidationCollector {
                 .is_some_and(|(capture_depth, _, _)| *capture_depth == depth)
             {
                 let (_, slot, text) = pending.capture.take().expect("open capture");
+                let text = decode_xstring_owned(text);
                 pending.store(slot, text);
             } else if pending
                 .formula_parent

@@ -11,7 +11,7 @@ use quick_xml::name::{QName, ResolveResult};
 use quick_xml::reader::NsReader;
 
 use super::package::PackageReader;
-use super::serialization::{escape_attribute, escape_text};
+use super::serialization::{escape_text, escape_xstring, escape_xstring_attribute};
 use super::{WriteLimits, XlsxWriteError, XlsxWriteErrorCode};
 use crate::calculation::formula_rewrite::{
     FormulaRewriteBudget, FormulaRewriteError, FormulaRewriteLimits, FormulaRewriteRequest,
@@ -26,6 +26,7 @@ use crate::xlsx::xml::{
     DOCUMENT_RELATIONSHIPS_STRICT, DOCUMENT_RELATIONSHIPS_TRANSITIONAL, SPREADSHEETML_STRICT,
     SPREADSHEETML_TRANSITIONAL, namespace_reader, read_event,
 };
+use crate::xlsx::xstring::{decode_xstring, decode_xstring_owned};
 use crate::{
     DefinedNameScope, SheetId, WorkbookDraft, WorkbookSnapshot, XlsxDocument, case_insensitive_eq,
 };
@@ -89,6 +90,9 @@ enum HeldTextKind {
 struct HeldText {
     depth: u64,
     kind: HeldTextKind,
+    /// Whether the text spells characters with `ST_Xstring` escapes, as SpreadsheetML parts do and
+    /// charts do not.
+    escaped: bool,
     start: Option<BytesStart<'static>>,
     events: Vec<Event<'static>>,
     text: String,
@@ -967,6 +971,7 @@ fn patch_sheet_references(
                     held = Some(HeldText {
                         depth,
                         kind,
+                        escaped: part != ReferencePart::Chart,
                         start,
                         events: Vec::new(),
                         text: String::new(),
@@ -1093,7 +1098,7 @@ fn consolidates_deleted_sheet(
             _ => {}
         }
     }
-    Ok(sheet.is_some_and(|sheet| requests.deleted(&sheet)))
+    Ok(sheet.is_some_and(|sheet| requests.deleted(&decode_xstring(&sheet))))
 }
 
 /// Rewrites the one attribute that can name a sheet: an internal hyperlink location, a
@@ -1148,6 +1153,7 @@ fn patch_attribute(
                 .normalized_value(XmlVersion::Implicit1_0)
                 .map_err(|error| invalid_xml(source, error))?
                 .into_owned();
+            let decoded = decode_xstring_owned(decoded);
             if attribute.key.as_ref() == target {
                 value = Some(decoded);
             } else if attribute.key.as_ref() == "name" {
@@ -1199,8 +1205,11 @@ fn patch_attribute(
     if replacement.is_none() && renamed_source.is_none() {
         return Ok(None);
     }
-    let escaped = replacement.as_deref().map(escape_attribute).transpose()?;
-    let escaped_source = renamed_source.map(escape_attribute).transpose()?;
+    let escaped = replacement
+        .as_deref()
+        .map(escape_xstring_attribute)
+        .transpose()?;
+    let escaped_source = renamed_source.map(escape_xstring_attribute).transpose()?;
     let mut patched = BytesStart::new(element.name().as_ref().to_owned());
     for attribute in element.attributes().with_checks(true) {
         let attribute = attribute.map_err(|error| invalid_xml(source, error))?;
@@ -1232,9 +1241,14 @@ fn write_held_text(
     budget: &mut FormulaRewriteBudget<'_>,
     source: &PartPath,
 ) -> Result<HeldOutcome, XlsxWriteError> {
+    let text = if held.escaped {
+        decode_xstring(&held.text)
+    } else {
+        Cow::Borrowed(held.text.as_str())
+    };
     let removal = match (held.kind, requests.sparkline_removal()) {
         (HeldTextKind::SparklineFormula, Some(request)) => {
-            rewrite(&held.text, request, budget, source)?.is_some()
+            rewrite(&text, request, budget, source)?.is_some()
         }
         _ => false,
     };
@@ -1243,7 +1257,7 @@ fn write_held_text(
     }
     let replacement = match held.kind {
         HeldTextKind::Formula | HeldTextKind::SparklineFormula => {
-            requests.rewrite_formula(&held.text, owner, budget, source)?
+            requests.rewrite_formula(&text, owner, budget, source)?
         }
         HeldTextKind::PivotSourceName => {
             if pivot_source_names_sheet(&held.text, |sheet| requests.deleted(sheet)) {
@@ -1261,11 +1275,12 @@ fn write_held_text(
     match replacement {
         Some(_) if held.markup => Err(unrewritable(source)),
         Some(text) => {
-            write_event(
-                writer,
-                Event::Text(BytesText::from_escaped(escape_text(&text)?)),
-                source,
-            )?;
+            let text = if held.escaped {
+                escape_xstring(&text)?
+            } else {
+                escape_text(&text)?
+            };
+            write_event(writer, Event::Text(BytesText::from_escaped(text)), source)?;
             Ok(HeldOutcome::Rewritten)
         }
         None => {
