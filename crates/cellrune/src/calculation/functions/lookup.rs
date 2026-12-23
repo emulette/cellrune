@@ -1,11 +1,8 @@
-use super::array_common::poll_cancellation_at;
 use super::kernel::LookupFunction;
 use std::borrow::Cow;
-use std::cmp::Ordering;
 
 use super::super::ast::Expr;
-use super::super::coerce::{compare, to_logical, to_number};
-use super::super::criteria::CompiledWildcardPattern;
+use super::super::coerce::{to_logical, to_number};
 use super::super::eval::{Engine, EvalContext, RectCells};
 use super::super::runtime::{Array, Rect};
 use super::super::value::{ErrorKind, Value, text_length};
@@ -18,8 +15,12 @@ use super::lookup_index::{
     LookupArea, SearchDirection, indexed_approximate_lookup_offset, indexed_lookup_offset,
     indexed_typed_lookup_offset, indexed_xlookup_offset, record_full_read, record_linear_search,
 };
+use super::lookup_search::{
+    MatchMode, SearchMode, exact_lookup_pattern, find_match, lookup_offset,
+    scan_approximate_lookup, scan_equal_lookup, scan_exact_lookup,
+};
 use super::util::{required_number, required_text};
-use super::xmatch::{MatchMode, SearchMode, find_match, parse_match_mode, parse_search_mode};
+use super::xmatch::{parse_match_mode, parse_search_mode};
 
 pub(super) fn call(
     engine: &Engine<'_>,
@@ -424,53 +425,6 @@ fn lookup_table(
         Ok(None) => Value::Error(ErrorKind::NA),
         Err(kind) => Value::Error(kind),
     }
-}
-
-fn lookup_offset<'value>(
-    context: EvalContext<'_>,
-    lookup: &Value,
-    length: u32,
-    mut candidate: impl FnMut(u32) -> &'value Value,
-) -> Result<Option<u32>, ErrorKind> {
-    let mut exact = None;
-    for offset in 0..length {
-        poll_cancellation_at(context, u64::from(offset))?;
-        if matches!(
-            candidate(offset),
-            value if lookup_candidate_matches_type(lookup, value)
-                && compare(value, lookup) == Ok(Ordering::Equal)
-        ) {
-            exact = Some(offset);
-        }
-    }
-    if exact.is_some() {
-        return Ok(exact);
-    }
-    let mut matched = None;
-    for offset in 0..length {
-        poll_cancellation_at(context, u64::from(offset))?;
-        match candidate(offset) {
-            value if !lookup_candidate_matches_type(lookup, value) => continue,
-            value => match compare(value, lookup) {
-                Ok(Ordering::Less) => matched = Some(offset),
-                Ok(Ordering::Equal) => {
-                    unreachable!("exact matches returned in the first pass")
-                }
-                Ok(Ordering::Greater) => break,
-                Err(_) => continue,
-            },
-        }
-    }
-    Ok(matched)
-}
-
-fn lookup_candidate_matches_type(lookup: &Value, candidate: &Value) -> bool {
-    matches!(
-        (lookup, candidate),
-        (Value::Number(_) | Value::Blank, Value::Number(_))
-            | (Value::Text(_), Value::Text(_))
-            | (Value::Logical(_), Value::Logical(_))
-    )
 }
 
 fn column_letters(mut column: u32) -> String {
@@ -1001,52 +955,6 @@ fn find_lookup_offset(
     candidate
 }
 
-/// The first value equal to `lookup` among `length` values, passing over errors.
-fn scan_equal_lookup(
-    context: EvalContext<'_>,
-    lookup: &Value,
-    length: u32,
-    mut value_at: impl FnMut(u32) -> Result<Value, ErrorKind>,
-) -> Result<u32, ErrorKind> {
-    for offset in 0..length {
-        poll_cancellation_at(context, u64::from(offset))?;
-        let value = value_at(offset)?;
-        if !matches!(value, Value::Error(_)) && compare(&value, lookup)? == Ordering::Equal {
-            return Ok(offset);
-        }
-    }
-    Err(ErrorKind::NA)
-}
-
-/// The last value below `lookup` before a value above it, passing over errors, as an approximate
-/// `VLOOKUP` finds once no value equals it; also the offset where the scan stopped.
-fn scan_approximate_lookup(
-    context: EvalContext<'_>,
-    lookup: &Value,
-    length: u32,
-    mut value_at: impl FnMut(u32) -> Result<Value, ErrorKind>,
-) -> (Result<u32, ErrorKind>, Option<u32>) {
-    let mut candidate = None;
-    for offset in 0..length {
-        let value = match poll_cancellation_at(context, u64::from(offset))
-            .and_then(|()| value_at(offset))
-        {
-            Ok(value) => value,
-            Err(kind) => return (Err(kind), None),
-        };
-        if matches!(value, Value::Error(_)) {
-            continue;
-        }
-        match compare(&value, lookup) {
-            Ok(Ordering::Equal) => unreachable!("exact matches returned in the first pass"),
-            Ok(Ordering::Less) => candidate = Some(offset),
-            Ok(Ordering::Greater) => return (candidate.ok_or(ErrorKind::NA), Some(offset)),
-            Err(kind) => return (Err(kind), None),
-        }
-    }
-    (candidate.ok_or(ErrorKind::NA), None)
-}
-
 /// Finds an exact VLOOKUP or HLOOKUP match. Error cells never equal the lookup value, and a text
 /// lookup value containing `?`, `*`, or `~` is a wildcard pattern, as in MATCH.
 fn find_exact_lookup_offset(
@@ -1079,47 +987,6 @@ fn find_exact_lookup_offset(
         record_linear_search(engine, area, SearchDirection::Forward, &found);
     }
     found
-}
-
-/// The wildcard pattern a text lookup value containing `?`, `*`, or `~` stands for in an exact
-/// lookup, as in MATCH.
-fn exact_lookup_pattern(
-    criteria_runtime: &mut CriteriaRuntime<'_, '_, '_>,
-    lookup: &Value,
-) -> Result<Option<CompiledWildcardPattern>, ErrorKind> {
-    match lookup {
-        Value::Text(text) if text.contains(['?', '*', '~']) => {
-            criteria_runtime.compile_wildcard(text).map(Some)
-        }
-        _ => Ok(None),
-    }
-}
-
-/// The first of `length` values an exact lookup matches: never an error, and text matching
-/// `pattern` when the lookup value is a wildcard pattern.
-fn scan_exact_lookup(
-    criteria_runtime: &mut CriteriaRuntime<'_, '_, '_>,
-    pattern: Option<&CompiledWildcardPattern>,
-    lookup: &Value,
-    length: u32,
-    mut value_at: impl FnMut(u32) -> Result<Value, ErrorKind>,
-) -> Result<u32, ErrorKind> {
-    for offset in 0..length {
-        criteria_runtime.poll_cancellation_at(u64::from(offset))?;
-        let value = value_at(offset)?;
-        let matched = match (pattern, &value) {
-            (_, Value::Error(_)) => false,
-            (Some(pattern), Value::Text(text)) => {
-                criteria_runtime.wildcard_matches(pattern, text)?
-            }
-            (Some(_), _) => false,
-            (None, _) => compare(&value, lookup)? == Ordering::Equal,
-        };
-        if matched {
-            return Ok(offset);
-        }
-    }
-    Err(ErrorKind::NA)
 }
 
 /// Reads the cell `offset` along the lookup axis, through `stored`, a walk over `rect`.

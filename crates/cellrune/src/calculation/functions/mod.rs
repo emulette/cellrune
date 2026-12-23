@@ -56,6 +56,7 @@ mod logical;
 mod lookup;
 mod lookup_common;
 mod lookup_index;
+mod lookup_search;
 mod math;
 mod modern_array;
 mod modern_text;

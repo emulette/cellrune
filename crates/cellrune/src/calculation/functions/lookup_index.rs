@@ -21,7 +21,7 @@ use super::super::eval::{Engine, EvalContext};
 use super::super::runtime::{CellId, Rect};
 use super::super::value::{ErrorKind, Value};
 use super::criteria_index::CriteriaIndexCache;
-use super::xmatch::{MatchMode, SearchMode};
+use super::lookup_search::{MatchMode, SearchMode};
 use crate::CalculationLimitKind;
 use crate::calculation::criteria::CompiledWildcardPattern;
 use rank::RankIndex;
@@ -882,7 +882,7 @@ impl IndexedArray {
                 .charge_function_iterations(context, search.work)
                 .and_then(|()| search.found.ok_or(ErrorKind::NA));
         }
-        super::xmatch::find_match(
+        super::lookup_search::find_match(
             engine,
             context,
             lookup,

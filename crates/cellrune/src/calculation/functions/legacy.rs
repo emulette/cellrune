@@ -15,6 +15,7 @@ use super::lookup_index::{
     LookupArea, SearchDirection, indexed_approximate_match_offset, indexed_match_offset,
     record_linear_search,
 };
+use super::lookup_search::scan_match;
 use super::util::ExcelSum;
 
 pub(super) fn call_legacy(
@@ -944,89 +945,4 @@ fn match_in_rect(
         record_linear_search(engine, area, SearchDirection::Forward, &scan.reads);
     }
     scan.found
-}
-
-/// The offset a linear `MATCH` finds, and how far it read, which the lookup statistics record.
-struct MatchScan {
-    found: Result<u32, ErrorKind>,
-    reads: Result<u32, ErrorKind>,
-}
-
-/// Reads `length` values through `value_at` as `MATCH` does: the first equal value for match type
-/// 0, otherwise the last value on the matching side before the order turns, passing over errors.
-fn scan_match(
-    matcher: &mut CriteriaRuntime<'_, '_, '_>,
-    criterion: Option<&CompiledCriteria>,
-    lookup: &Value,
-    match_type: f64,
-    length: u64,
-    mut value_at: impl FnMut(u64) -> Result<Value, ErrorKind>,
-) -> MatchScan {
-    if let Some(criterion) = criterion {
-        let found = (|| {
-            for offset in 0..length {
-                matcher.poll_cancellation_at(offset)?;
-                if matcher.matches(criterion, &value_at(offset)?)? {
-                    return Ok(offset as u32);
-                }
-            }
-            Err(ErrorKind::NA)
-        })();
-        return MatchScan {
-            reads: found,
-            found,
-        };
-    }
-    let mut approximate = None;
-    let mut equal = None;
-    let mut stop = None;
-    for offset in 0..length {
-        let value = match matcher
-            .poll_cancellation_at(offset)
-            .and_then(|()| value_at(offset))
-        {
-            Ok(value) => value,
-            Err(kind) => {
-                return MatchScan {
-                    found: Err(kind),
-                    reads: Err(kind),
-                };
-            }
-        };
-        // Approximate matching passes over error cells, as Excel does.
-        if matches!(value, Value::Error(_)) {
-            continue;
-        }
-        let ordering = match matcher.compare(&value, lookup) {
-            Ok(ordering) => ordering,
-            Err(kind) => {
-                return MatchScan {
-                    found: Err(kind),
-                    reads: Err(kind),
-                };
-            }
-        };
-        if ordering == std::cmp::Ordering::Equal {
-            stop = Some(Ok(offset as u32));
-            equal = Some(offset);
-            break;
-        }
-        if (match_type == 1.0 && ordering == std::cmp::Ordering::Less)
-            || (match_type == -1.0 && ordering == std::cmp::Ordering::Greater)
-        {
-            approximate = Some(offset);
-        } else if (match_type == 1.0 && ordering == std::cmp::Ordering::Greater)
-            || (match_type == -1.0 && ordering == std::cmp::Ordering::Less)
-        {
-            stop = Some(Ok(offset as u32));
-            break;
-        }
-    }
-    MatchScan {
-        found: equal
-            .or(approximate)
-            .map(|offset| offset as u32)
-            .ok_or(ErrorKind::NA),
-        reads: stop.unwrap_or(Err(ErrorKind::NA)),
-    }
 }
