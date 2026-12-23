@@ -323,7 +323,8 @@ pub enum WorkbookChange {
     /// Fails with [`crate::ValidationError::TableRangeInvalid`] when the range moves the header row,
     /// keeps none of the columns, or leaves no data row, and with
     /// [`crate::ValidationError::UnsupportedTableAuthoringMetadata`] when the columns change on a
-    /// query or XML table or on a table with filter criteria or a sort state.
+    /// query or XML table, on a table without a header row, or on one with filter criteria or a
+    /// sort state.
     SetTableRange {
         /// Target table.
         table_id: TableId,

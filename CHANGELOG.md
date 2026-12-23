@@ -45,6 +45,8 @@ inventories, and measurements belong in the linked documentation rather than in 
 - Changing the number of data rows of a table with `WorkbookChange::SetTableRange`
   (`set_table_range`) changes the references, defined names, and data validations that cover all of
   them, and references to its totals row, as Excel does.
+- `WorkbookChange::SetTableRange` also changes the data rows of a table without a header row and of
+  a query or XML table; changing the columns of either still fails.
 
 ### Fixed
 

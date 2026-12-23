@@ -59,9 +59,12 @@ pub(super) fn set_table_range(
     {
         return Err(ValidationError::TableRangeInvalid.into());
     }
-    if table.table_type() != TableType::Worksheet
-        || table.header_row_count() != 1
+    let columns_change = range.start().column() != current.start().column()
+        || range.end().column() != current.end().column();
+    if table.header_row_count() > 1
         || table.totals_row_count() > 1
+        || (columns_change
+            && (table.table_type() != TableType::Worksheet || table.header_row_count() == 0))
     {
         return Err(ValidationError::UnsupportedTableAuthoringMetadata {
             table_id: table_id.get(),
@@ -133,7 +136,8 @@ pub(super) fn set_table_range(
         let rows = TableRows {
             first_column: first_column.get(),
             last_column: last_column.get(),
-            header_row: current.start().row().get(),
+            first_row: current.start().row().get(),
+            first_data_row,
             last_data_row: old_last_data_row,
             new_last_data_row: last_data_row,
             has_totals_row: table.totals_row_count() > 0,

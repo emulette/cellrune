@@ -4,7 +4,7 @@ use crate::{
     DataValidationType, DateSystem, DefinedName, DefinedNameScope, EditBatch, FormulaCell,
     FormulaDialect, FormulaMetadata, FormulaText, NumberFormat, Provenance, SavedResult,
     SharedFormulaRole, Sheet, SheetId, SheetName, SheetVisibility, Table, TableColumn,
-    TableFormula, TableId, TableName, ValidationError, WorkbookChange, WorkbookDraft,
+    TableFormula, TableId, TableName, TableType, ValidationError, WorkbookChange, WorkbookDraft,
     WorkbookSnapshot, WorkbookSource,
 };
 
@@ -27,6 +27,34 @@ fn draft() -> WorkbookDraft {
 /// The same sheet with the table over `table_range`, whose column `c` is calculated by
 /// `calculated`.
 fn draft_with(table_range: &str, calculated: Option<&str>) -> WorkbookDraft {
+    draft_of(table(table_range, 1, calculated))
+}
+
+fn table(table_range: &str, header_row_count: u32, calculated: Option<&str>) -> Table {
+    Table::new(
+        TABLE(),
+        TableName::new("T").expect("name"),
+        TableName::new("T").expect("display name"),
+        range(table_range),
+        header_row_count,
+        0,
+        [("a", None), ("b", None), ("c", calculated)]
+            .into_iter()
+            .zip(1..)
+            .map(|((name, formula), id)| {
+                let formula = formula.map(|text| {
+                    TableFormula::new(FormulaText::from_xlsx(text).expect("formula"), false)
+                });
+                TableColumn::new(id, name, None)
+                    .expect("column")
+                    .with_metadata(None, formula, None)
+            })
+            .collect(),
+    )
+    .expect("table")
+}
+
+fn draft_of(table: Table) -> WorkbookDraft {
     let mut sheet = Sheet::new(
         SheetId::new(1).expect("sheet ID"),
         SheetName::new("S1").expect("sheet name"),
@@ -63,29 +91,7 @@ fn draft_with(table_range: &str, calculated: Option<&str>) -> WorkbookDraft {
             )),
         );
     }
-    sheet.set_tables(vec![
-        Table::new(
-            TABLE(),
-            TableName::new("T").expect("name"),
-            TableName::new("T").expect("display name"),
-            range(table_range),
-            1,
-            0,
-            [("a", None), ("b", None), ("c", calculated)]
-                .into_iter()
-                .zip(1..)
-                .map(|((name, formula), id)| {
-                    let formula = formula.map(|text| {
-                        TableFormula::new(FormulaText::from_xlsx(text).expect("formula"), false)
-                    });
-                    TableColumn::new(id, name, None)
-                        .expect("column")
-                        .with_metadata(None, formula, None)
-                })
-                .collect(),
-        )
-        .expect("table"),
-    ]);
+    sheet.set_tables(vec![table]);
     WorkbookDraft::from_snapshot_for_test(
         WorkbookSnapshot::new_with_input(WorkbookSnapshotInput {
             sheets: vec![sheet],
@@ -219,6 +225,34 @@ fn a_reference_to_the_header_of_a_table_without_data_rows_stays() {
         .expect("formula");
     set(&mut draft, "A1:C4").expect("grow");
     assert_eq!(formula_at(&draft, "H6"), "COUNTA(A1:C1)");
+}
+
+#[test]
+fn only_the_rows_of_a_headerless_or_query_table_change() {
+    let query = table("A1:C4", 1, None)
+        .try_with_metadata(TableType::QueryTable, true, None, None, None, None)
+        .expect("query table");
+    for (table, columns_changed, rows_changed, from_the_first_row) in [
+        (table("A2:C4", 0, None), "A2:D4", "A2:C6", "SUM(A1:A4)"),
+        (query, "A1:D4", "A1:C6", "SUM(A1:A6)"),
+    ] {
+        let mut draft = draft_of(table);
+        let sheet = draft.workbook().sheets()[0].id();
+        for (cell, formula) in [("H6", "SUM(A2:A4)"), ("H7", "SUM(A1:A4)")] {
+            let formula = FormulaText::from_xlsx(formula).expect("formula");
+            draft
+                .set_cell_formula(sheet, address(cell), formula)
+                .expect("formula");
+        }
+        assert_eq!(
+            set(&mut draft, columns_changed).expect_err("columns"),
+            ValidationError::UnsupportedTableAuthoringMetadata { table_id: 1 }
+        );
+        set(&mut draft, rows_changed).expect("rows");
+        assert_eq!(columns(&draft).0, range(rows_changed));
+        assert_eq!(formula_at(&draft, "H6"), "SUM(A2:A6)");
+        assert_eq!(formula_at(&draft, "H7"), from_the_first_row);
+    }
 }
 
 #[test]

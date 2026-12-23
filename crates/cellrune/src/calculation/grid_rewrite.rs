@@ -51,7 +51,9 @@ pub(crate) struct TableRows {
     /// The table's columns that the change keeps.
     pub(crate) first_column: u32,
     pub(crate) last_column: u32,
-    pub(crate) header_row: u32,
+    /// The header row, or the first data row of a table without one.
+    pub(crate) first_row: u32,
+    pub(crate) first_data_row: u32,
     pub(crate) last_data_row: u32,
     pub(crate) new_last_data_row: u32,
     pub(crate) has_totals_row: bool,
@@ -65,8 +67,8 @@ impl TableRows {
     /// Reports whether `first..=last` covers every data row, with or without the header row. A
     /// table without data rows has none to cover.
     fn covers_data(&self, first: u32, last: u32) -> bool {
-        self.last_data_row > self.header_row
-            && (first == self.header_row || first == self.header_row + 1)
+        self.last_data_row >= self.first_data_row
+            && (first == self.first_row || first == self.first_data_row)
             && last == self.last_data_row
     }
 
@@ -80,7 +82,7 @@ impl TableRows {
             (first, last)
         } else if first == totals {
             (new_totals, new_totals)
-        } else if (self.header_row..=new_totals).contains(&first) {
+        } else if (self.first_row..=new_totals).contains(&first) {
             (first, new_totals)
         } else {
             (first, last)
