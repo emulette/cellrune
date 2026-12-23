@@ -3,8 +3,9 @@ use crate::{
     CalculationHints, CellAddress, CellContent, CellRange, CellValue, DataValidation,
     DataValidationType, DateSystem, DefinedName, DefinedNameScope, EditBatch, FormulaCell,
     FormulaDialect, FormulaMetadata, FormulaText, NumberFormat, Provenance, SavedResult,
-    SharedFormulaRole, Sheet, SheetId, SheetName, SheetVisibility, Table, TableColumn, TableId,
-    TableName, ValidationError, WorkbookChange, WorkbookDraft, WorkbookSnapshot, WorkbookSource,
+    SharedFormulaRole, Sheet, SheetId, SheetName, SheetVisibility, Table, TableColumn,
+    TableFormula, TableId, TableName, ValidationError, WorkbookChange, WorkbookDraft,
+    WorkbookSnapshot, WorkbookSource,
 };
 
 fn address(value: &str) -> CellAddress {
@@ -20,6 +21,12 @@ const TABLE: fn() -> TableId = || TableId::new(1).expect("table ID");
 
 /// The Excel probe: `T` at A1:C4 with columns `a`, `b`, and `c`, read from column H.
 fn draft() -> WorkbookDraft {
+    draft_with("A1:C4", None)
+}
+
+/// The same sheet with the table over `table_range`, whose column `c` is calculated by
+/// `calculated`.
+fn draft_with(table_range: &str, calculated: Option<&str>) -> WorkbookDraft {
     let mut sheet = Sheet::new(
         SheetId::new(1).expect("sheet ID"),
         SheetName::new("S1").expect("sheet name"),
@@ -61,13 +68,20 @@ fn draft() -> WorkbookDraft {
             TABLE(),
             TableName::new("T").expect("name"),
             TableName::new("T").expect("display name"),
-            range("A1:C4"),
+            range(table_range),
             1,
             0,
-            ["a", "b", "c"]
+            [("a", None), ("b", None), ("c", calculated)]
                 .into_iter()
                 .zip(1..)
-                .map(|(name, id)| TableColumn::new(id, name, None).expect("column"))
+                .map(|((name, formula), id)| {
+                    let formula = formula.map(|text| {
+                        TableFormula::new(FormulaText::from_xlsx(text).expect("formula"), false)
+                    });
+                    TableColumn::new(id, name, None)
+                        .expect("column")
+                        .with_metadata(None, formula, None)
+                })
                 .collect(),
         )
         .expect("table"),
@@ -87,16 +101,18 @@ fn draft() -> WorkbookDraft {
     )
 }
 
-fn formulas(draft: &WorkbookDraft) -> Vec<String> {
+fn formula_at(draft: &WorkbookDraft, cell: &str) -> String {
     let sheet = &draft.workbook().sheets()[0];
+    match sheet.cell(address(cell)).expect("cell").content() {
+        CellContent::Formula(formula) => formula.text().expect("text").as_str().to_owned(),
+        CellContent::Literal(_) => panic!("{cell} holds a formula"),
+    }
+}
+
+fn formulas(draft: &WorkbookDraft) -> Vec<String> {
     ["H1", "H2", "H3", "H4", "H5"]
         .into_iter()
-        .map(
-            |cell| match sheet.cell(address(cell)).expect("cell").content() {
-                CellContent::Formula(formula) => formula.text().expect("text").as_str().to_owned(),
-                CellContent::Literal(_) => panic!("{cell} holds a formula"),
-            },
-        )
+        .map(|cell| formula_at(draft, cell))
         .collect()
 }
 
@@ -179,6 +195,21 @@ fn a_table_grows_by_rows_and_columns_at_once() {
             vec!["b".to_owned(), "c".to_owned(), "d".to_owned()]
         )
     );
+}
+
+#[test]
+fn a_reference_to_the_header_of_a_table_without_data_rows_stays() {
+    let mut draft = draft_with("A1:C1", None);
+    let sheet = draft.workbook().sheets()[0].id();
+    draft
+        .set_cell_formula(
+            sheet,
+            address("H6"),
+            FormulaText::from_xlsx("COUNTA(A1:C1)").expect("formula"),
+        )
+        .expect("formula");
+    set(&mut draft, "A1:C4").expect("grow");
+    assert_eq!(formula_at(&draft, "H6"), "COUNTA(A1:C1)");
 }
 
 #[test]

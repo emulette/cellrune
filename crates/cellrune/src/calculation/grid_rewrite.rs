@@ -62,9 +62,12 @@ impl TableRows {
         self.first_column <= first && last <= self.last_column
     }
 
-    /// Reports whether `first..=last` covers every data row, with or without the header row.
+    /// Reports whether `first..=last` covers every data row, with or without the header row. A
+    /// table without data rows has none to cover.
     fn covers_data(&self, first: u32, last: u32) -> bool {
-        (first == self.header_row || first == self.header_row + 1) && last == self.last_data_row
+        self.last_data_row > self.header_row
+            && (first == self.header_row || first == self.header_row + 1)
+            && last == self.last_data_row
     }
 
     /// Returns where the rows `first..=last` of an area are after the change.
