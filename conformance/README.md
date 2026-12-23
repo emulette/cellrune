@@ -80,8 +80,12 @@ in Excel, add host profiles, or create feature-specific conformance workbooks.
 
 When CellRune implements an existing case:
 
-1. Run `check_excel_oracle --report` for both profiles.
-2. Review that every changed classification belongs to the implementation.
+1. Run `check_excel_oracle --report <profile-directory>` for `conformance/cellrune/online` and
+   `conformance/cellrune/desktop-2021`, and compare each report with the profile's
+   `expectations.json`. The report takes Excel's values and the `host_unsupported` cases from the
+   existing file and classifies CellRune's results again.
+2. Review that every changed classification belongs to the implementation. The report gives a
+   divergent scalar a generic note, so keep the reviewed one.
 3. Update only the two `expectations.json` files.
 4. Run the complete audit and standard test suite.
 

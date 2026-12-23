@@ -3,9 +3,8 @@
 
 Every artifact CellRune publishes carries the same version, and the release gates compare artifact
 names and embedded metadata against it. Repeating the literal in each script means a release can
-fail after the version has been bumped everywhere a human remembered to look, which is the failure
-this module exists to prevent. The workspace manifest is the single source, and every other
-manifest is checked against it by ``verify_release_artifacts.py``.
+fail after the version has been bumped everywhere a human remembered to look. The workspace
+manifest is the single source.
 """
 
 from __future__ import annotations

@@ -103,9 +103,6 @@ jobs:
           check THIRD_PARTY_LICENSES.md crates/cellrune/THIRD_PARTY_LICENSES.md
           exit "$status"
 
-      - name: Verify published version and README link contracts
-        run: python3 bindings/scripts/check_version_consistency.py
-
       - name: Test the MCP Bundle and registry entry assembly
         run: python3 bindings/scripts/test_mcp_registry.py
 

@@ -1,5 +1,11 @@
 # Contributing
 
+[AGENTS.md](AGENTS.md) holds the rules every change follows, whether a person or an agent writes it.
+Report a suspected vulnerability as [SECURITY.md](SECURITY.md) describes, not in an issue.
+
+Commit messages have a capitalized imperative summary without a type prefix, and a body that says
+what the change answers. A pull request says whether AI tools helped write it.
+
 ## Build and test
 
 The pinned toolchain in `rust-toolchain.toml` and the committed lockfiles are used everywhere.
@@ -33,19 +39,19 @@ pnpm typecheck
 pnpm test
 ```
 
-## Excel conformance expectations
+## Test fixtures
 
-The Excel-saved workbooks under `conformance/` are fixed reference fixtures. When CellRune
-implements a case they already contain:
+The Excel-saved workbooks under `conformance/` are fixed. When a change to a calculation result
+makes the conformance audit fail, follow [conformance/README.md](conformance/README.md).
 
-1. Run `cargo run --package cellrune-integration-tests --bin check_excel_oracle --locked --
-   --report <profile-directory>` for both `conformance/cellrune/online` and
-   `conformance/cellrune/desktop-2021`.
-2. Check that every changed classification comes from the implementation.
-3. Update only the two `expectations.json` files.
-4. Run the full audit (the same command without arguments) and `cargo test`.
+The workbooks the binding tests share are generated. After changing a generator, run it from the
+repository root:
 
-[conformance/README.md](conformance/README.md) describes the classifications and fixture rules.
+```bash
+cargo run -p cellrune-integration-tests --example generate_sheet_metadata_fixture --locked
+cargo run -p cellrune-integration-tests --example generate_surface_authoring_fixture --locked
+cargo run -p cellrune-integration-tests --example generate_table_authoring_fixture --locked
+```
 
 ## Fuzzing
 
@@ -60,9 +66,8 @@ The other targets are `formula_calculation`, `interactive_session` and `xlsx_wri
 
 ## Releasing
 
-Set the new version in every manifest (`python3 bindings/scripts/check_version_consistency.py`
-lists any it misses), move the `Unreleased` entries in `CHANGELOG.md` under the new version, and
-merge that to `main`. After CI passes, push a `vX.Y.Z` tag. The Release workflow checks that the
+Run `scripts/bump-version.sh X.Y.Z`, which sets the version in every manifest, lockfile and install
+example and moves the `Unreleased` entries in `CHANGELOG.md` under it. Merge that to `main`. After CI passes, push a `vX.Y.Z` tag. The Release workflow checks that the
 tag matches the workspace version, builds and tests the artifacts, and publishes to crates.io,
 PyPI, npm, the GitHub release and the MCP registry. A version is never reused: a failure after
 any upload is fixed in the next patch release.
