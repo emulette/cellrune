@@ -97,6 +97,17 @@ inventories, and measurements belong in the linked documentation rather than in 
   their spread, as dates are.
 - `LINEST`, `LOGEST`, `TREND`, and `GROWTH` leave out the same
   predictors as Excel when some are constant or depend on others.
+- `UPPER`, `LOWER`, and `PROPER` change one character into one character as Excel does, so
+  `UPPER("straße")` is `STRAßE`.
+- `REPLACE` and `REPLACEB` past the end of the text add the new text there instead of returning
+  `#VALUE!`, and a count above 32,767 is `#VALUE!`.
+- `UNICHAR` returns `#N/A` for a surrogate or a noncharacter such as U+FFFE.
+- `TEXTBEFORE` and `TEXTAFTER` with a negative instance count matches that do not overlap from the
+  end of the text.
+- `ERROR.TYPE` of `#CALC!` is 14.
+- `ENCODEURL` encodes every character, where text with `-`, `_`, `~`, or a character outside ASCII
+  was unavailable.
+- `FREQUENCY` accepts equal bins out of ascending order.
 
 ## [0.2.2] - 2026-12-01
 

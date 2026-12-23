@@ -1,5 +1,7 @@
 //! Statistics that return a vertical array: FREQUENCY and MODE.MULT.
 
+use std::cmp::Ordering;
+
 use super::super::ast::Expr;
 use super::super::eval::{Engine, EvalContext};
 use super::super::runtime::Array;
@@ -15,9 +17,9 @@ use super::statistical::modes;
 /// Microsoft documents that text and blanks are ignored. Excel 16.114 for Mac also leaves text and
 /// blank bins out of the result, keeps the given order for bins out of ascending order, ignores a
 /// logical value in a data array constant, and returns an error in the data as that one error.
-/// Logical values elsewhere, errors in the bins or of more than one kind in the data, and equal
-/// bins out of ascending order, where the count's row is unknown, are unsupported rather than
-/// guessed.
+/// Of equal bins, the first one given has the count and the others 0 (Windows Excel 16.0.20326).
+/// Logical values elsewhere and errors in the bins or of more than one kind in the data are
+/// unsupported rather than guessed.
 pub(super) fn frequency(
     engine: &Engine<'_>,
     context: EvalContext<'_>,
@@ -31,15 +33,12 @@ pub(super) fn frequency(
     let edges = frequency_bins(&bins.data)?;
     let mut numbers = frequency_data(&data.data, matches!(data_argument, Expr::Array(_)))?;
     let mut order = (0..edges.len()).collect::<Vec<_>>();
-    if edges.windows(2).any(|pair| pair[0] > pair[1]) {
-        order.sort_by(|&left, &right| edges[left].total_cmp(&edges[right]));
-        if order
-            .windows(2)
-            .any(|pair| edges[pair[0]] == edges[pair[1]])
-        {
-            return Err(ErrorKind::Unsupported);
-        }
-    }
+    // The sort keeps the given order of equal bins, among which 0 and -0 are.
+    order.sort_by(|&left, &right| {
+        edges[left]
+            .partial_cmp(&edges[right])
+            .unwrap_or(Ordering::Equal)
+    });
     let rows = u32::try_from(edges.len() + 1).map_err(|_| ErrorKind::Num)?;
     engine.ensure_array_cells(u64::from(rows))?;
     engine.charge_function_iterations(

@@ -698,6 +698,78 @@ fn ceiling_by_zero_is_zero() {
 }
 
 #[test]
+fn letter_case_changes_one_character_into_one() {
+    assert_results(
+        &[],
+        &[
+            ("UPPER(\"straße µm ǆ\")", "'STRAßE µM Ǆ"),
+            ("UPPER(\"Αθήνα\")", "'ΑΘΗΝΑ"),
+            ("PROPER(\"ήλιος\")", "'Ήλιος"),
+            ("LOWER(\"ΟΔΟΣ ΣΑΣ1 İ\")", "'οδος σασ1 i"),
+            ("PROPER(\"ΟΔΟΣ-ΣΟΦΙΑΣ\")", "'Οδος-Σοφιας"),
+            ("UPPER(\"აბგ\")", "'აბგ"),
+            ("LEN(UPPER(\"ﬁ\"))", "1"),
+        ],
+    );
+}
+
+#[test]
+fn a_replacement_past_the_end_goes_after_the_text() {
+    assert_results(
+        &[],
+        &[
+            ("REPLACE(\"abc\",5,1,\"x\")", "'abcx"),
+            ("REPLACE(\"\",5,1,\"x\")", "'x"),
+            ("REPLACE(\"abc\",32767,32767,\"x\")", "'abcx"),
+            ("REPLACE(\"abc\",32768,0,\"x\")", "#VALUE!"),
+            ("REPLACE(\"abc\",2,32768,\"x\")", "#VALUE!"),
+            ("REPLACEB(\"abc\",5,1,\"x\")", "'abcx"),
+            ("REPLACEB(\"abc\",32768,0,\"x\")", "#VALUE!"),
+        ],
+    );
+}
+
+#[test]
+fn unichar_has_no_surrogates_or_noncharacters() {
+    assert_results(
+        &[],
+        &[
+            ("UNICHAR(55296)", "#N/A"),
+            ("UNICHAR(57343)", "#N/A"),
+            ("UNICHAR(64976)", "#N/A"),
+            ("UNICHAR(65007)", "#N/A"),
+            ("UNICHAR(65534)", "#N/A"),
+            ("UNICHAR(65535)", "#N/A"),
+            ("UNICHAR(131070)", "#N/A"),
+            ("UNICHAR(1114111)", "#N/A"),
+            ("LEN(UNICHAR(1114109))", "2"),
+            ("UNICHAR(1114112)", "#VALUE!"),
+            ("UNICHAR(0)", "#VALUE!"),
+        ],
+    );
+}
+
+#[test]
+fn error_type_numbers_an_empty_array() {
+    assert_results(&[], &[("ERROR.TYPE(FILTER({1,2},{0,0}))", "14")]);
+}
+
+#[test]
+fn the_first_of_equal_frequency_bins_has_the_count() {
+    assert_results(
+        &[],
+        &[
+            ("FREQUENCY({1,2,3,4},{3,1,3})", "2 | 1 | 0 | 1"),
+            (
+                "FREQUENCY({1,2,3,4,5},{4,2,4,2,4})",
+                "2 | 2 | 0 | 0 | 0 | 1",
+            ),
+            ("FREQUENCY({0,-0,1},{0,-0,0})", "2 | 0 | 0 | 1"),
+        ],
+    );
+}
+
+#[test]
 fn payments_keep_their_digits_at_a_small_rate() {
     assert_results_within(
         1e-14,

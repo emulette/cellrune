@@ -379,7 +379,7 @@ fn kernel_lower(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr]) ->
     }
     let value = engine.eval_scalar(context, &args[0]);
     match to_text(&value) {
-        Ok(text) => engine.bounded_text(text.to_lowercase()),
+        Ok(text) => engine.bounded_text(super::letter_case::lowercase(&text)),
         Err(kind) => Value::Error(kind),
     }
 }

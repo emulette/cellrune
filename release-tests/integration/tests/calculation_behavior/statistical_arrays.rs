@@ -122,8 +122,6 @@ fn frequency_follows_excel_for_unordered_and_text_bins_logical_values_and_errors
 #[test]
 fn frequency_leaves_unmeasured_inputs_unsupported() {
     for cells in [
-        // Equal bins out of ascending order: which row gets the count is unknown.
-        &[("A1", "=FREQUENCY({1,2,3},{2,0,2})")][..],
         // Errors in the bins, and different errors in the data.
         &[("A1", "=FREQUENCY({1,2,3},{#N/A})")][..],
         &[("A1", "=FREQUENCY({1,#N/A,#DIV/0!},{2})")][..],

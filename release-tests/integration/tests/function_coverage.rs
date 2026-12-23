@@ -404,6 +404,9 @@ fn second_expansion_wave_rejects_invalid_domains_and_widths() {
         error("UNICHAR(0)", ExcelError::Value),
         error("TEXTBEFORE(\"abc\",\"-\")", ExcelError::NotAvailable),
         text("TEXTBEFORE(\"abc\",\"x\",-1,0,1)", ""),
+        // From the end, the last two letters match first (Mac Excel).
+        text("TEXTBEFORE(\"aaa\",\"aa\",-1)", "a"),
+        text("TEXTAFTER(\"aaa\",\"AA\",-1,1)", ""),
         text("TEXTAFTER(\"abc\",\"x\",-1,0,1)", "abc"),
         error("HEX2DEC(\" A5 \")", ExcelError::Number),
         error("TIME(-1,0,0)", ExcelError::Number),

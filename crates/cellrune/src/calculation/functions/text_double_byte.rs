@@ -15,7 +15,7 @@ use super::super::ast::Expr;
 use super::super::eval::{Engine, EvalContext};
 use super::super::value::{ErrorKind, Value, text_length};
 use super::kernel::TextFunction;
-use super::text::{find_from, replace_characters};
+use super::text::{find_from, replace_characters, replace_count, replace_start};
 use super::util::{required_number, required_text};
 use crate::Locale;
 
@@ -222,11 +222,11 @@ fn replace(
         return Err(ErrorKind::Value);
     };
     let text = required_text(engine, context, text)?;
-    let start = byte_offset(engine, context, start)?;
-    let bytes = byte_count(engine, context, bytes)?;
+    let start = replace_start(required_number(engine, context, start)?)?;
+    let bytes = replace_count(required_number(engine, context, bytes)?)?;
     let replacement = required_text(engine, context, replacement)?;
     let widths = widths(&text, locale)?;
-    let first = character_at_byte(&widths, start)?.ok_or(ErrorKind::Value)?;
+    let first = character_at_byte(&widths, start)?.unwrap_or(widths.len());
     let count = leading_characters(&widths[first..], bytes)?;
     Ok(replace_characters(engine, text, first, count, &replacement))
 }

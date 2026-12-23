@@ -51,6 +51,7 @@ mod grouping_output;
 mod information;
 pub(in crate::calculation) mod kernel;
 mod legacy;
+mod letter_case;
 mod linear_algebra;
 mod logical;
 mod lookup;

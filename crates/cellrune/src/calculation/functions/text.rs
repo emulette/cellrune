@@ -5,6 +5,7 @@ use super::super::limits::CalculationLimitKind;
 use super::super::value::{ErrorKind, Value, text_length};
 use super::criteria_runtime::CriteriaRuntime;
 use super::kernel::TextFunction;
+use super::letter_case::{proper, uppercase};
 use super::util::{ArgumentCells, collect_argument_values, required_number, required_text};
 
 pub(super) fn call(
@@ -28,7 +29,7 @@ pub(super) fn call(
             true,
         ),
         TextFunction::Trim => unary_text(engine, context, args, trim_excel, false),
-        TextFunction::Upper => unary_text(engine, context, args, |text| text.to_uppercase(), false),
+        TextFunction::Upper => unary_text(engine, context, args, uppercase, false),
         TextFunction::Proper => unary_text(engine, context, args, proper, false),
         TextFunction::Exact => exact(engine, context, args),
         TextFunction::Replace => replace(engine, context, args),
@@ -347,28 +348,6 @@ fn trim_excel(text: &str) -> String {
         .join(" ")
 }
 
-/// Capitalizes each letter that starts the text or follows a character other than a letter, a
-/// digit included, and lowercases the other letters.
-fn proper(text: &str) -> String {
-    let mut capitalize = true;
-    text.chars()
-        .map(|character| {
-            if character.is_alphabetic() {
-                let mapped = if capitalize {
-                    character.to_uppercase().collect::<String>()
-                } else {
-                    character.to_lowercase().collect::<String>()
-                };
-                capitalize = false;
-                mapped
-            } else {
-                capitalize = true;
-                character.to_string()
-            }
-        })
-        .collect()
-}
-
 fn exact(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr]) -> Value {
     if args.len() != 2 {
         return Value::Error(ErrorKind::Value);
@@ -382,6 +361,26 @@ fn exact(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr]) -> Value 
     }
 }
 
+/// The longest text of a cell, and the largest start and count `REPLACE` and `REPLACEB` accept.
+const LARGEST_POSITION: f64 = 32_767.0;
+
+/// The zero-based start of `REPLACE`, whose replacement goes to the end of a shorter text.
+pub(super) fn replace_start(number: f64) -> Result<usize, ErrorKind> {
+    if (1.0..LARGEST_POSITION + 1.0).contains(&number) {
+        Ok(number as usize - 1)
+    } else {
+        Err(ErrorKind::Value)
+    }
+}
+
+pub(super) fn replace_count(number: f64) -> Result<usize, ErrorKind> {
+    if (0.0..LARGEST_POSITION + 1.0).contains(&number) {
+        Ok(number as usize)
+    } else {
+        Err(ErrorKind::Value)
+    }
+}
+
 fn replace(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr]) -> Value {
     if args.len() != 4 {
         return Value::Error(ErrorKind::Value);
@@ -390,14 +389,12 @@ fn replace(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr]) -> Valu
         Ok(text) => text,
         Err(kind) => return Value::Error(kind),
     };
-    let start = match required_number(engine, context, &args[1]) {
-        Ok(number) if number >= 1.0 => number.trunc() as usize - 1,
-        Ok(_) => return Value::Error(ErrorKind::Value),
+    let start = match required_number(engine, context, &args[1]).and_then(replace_start) {
+        Ok(start) => start,
         Err(kind) => return Value::Error(kind),
     };
-    let count = match required_number(engine, context, &args[2]) {
-        Ok(number) if number >= 0.0 => number.trunc() as usize,
-        Ok(_) => return Value::Error(ErrorKind::Value),
+    let count = match required_number(engine, context, &args[2]).and_then(replace_count) {
+        Ok(count) => count,
         Err(kind) => return Value::Error(kind),
     };
     let replacement = match required_text(engine, context, &args[3]) {
@@ -408,9 +405,7 @@ fn replace(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr]) -> Valu
     // half that is left becomes U+FFFD, one code unit as well (`REPLACE("😀abc",1,1,"x")`
     // is five units long).
     let units = text.encode_utf16().collect::<Vec<_>>();
-    if start > units.len() {
-        return Value::Error(ErrorKind::Value);
-    }
+    let start = start.min(units.len());
     let end = start.saturating_add(count).min(units.len());
     let output_length = units.len() - (end - start) + text_length(&replacement);
     if let Err(kind) = engine.ensure_text_length(output_length) {
@@ -424,7 +419,7 @@ fn replace(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr]) -> Valu
 }
 
 /// Replaces `count` characters of `text` from the zero-based character index `start`, as
-/// `REPLACE` does; a start past the end of the text is `#VALUE!`.
+/// `REPLACE` does.
 pub(super) fn replace_characters(
     engine: &Engine<'_>,
     text: String,
@@ -433,9 +428,7 @@ pub(super) fn replace_characters(
     replacement: &str,
 ) -> Value {
     let char_count = text.chars().count();
-    if start > char_count {
-        return Value::Error(ErrorKind::Value);
-    }
+    let start = start.min(char_count);
     let end = start.saturating_add(count).min(char_count);
     let byte_start = text
         .char_indices()

@@ -223,9 +223,14 @@ fn unichar(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr]) -> Valu
         Ok(_) => return Value::Error(ErrorKind::Value),
         Err(kind) => return Value::Error(kind),
     };
-    char::from_u32(code).map_or(Value::Error(ErrorKind::Value), |character| {
-        engine.bounded_text(character.to_string())
-    })
+    // Unicode reserves U+FDD0 through U+FDEF and the last two codes of every plane as
+    // noncharacters. Excel gives #N/A for them as for the surrogates.
+    let noncharacter = matches!(code, 0xFDD0..=0xFDEF) || code & 0xFFFE == 0xFFFE;
+    char::from_u32(code)
+        .filter(|_| !noncharacter)
+        .map_or(Value::Error(ErrorKind::NA), |character| {
+            engine.bounded_text(character.to_string())
+        })
 }
 
 fn unicode(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr]) -> Value {
@@ -350,22 +355,18 @@ fn find_text_boundary(
             (text.len(), text.len())
         });
     }
-    let mut matches = text_matches(text, delimiter, case_insensitive);
+    let wanted = usize::try_from(instance.unsigned_abs())
+        .ok()?
+        .checked_sub(1)?;
+    let mut matches = text_matches(text, delimiter, case_insensitive, instance < 0);
     if match_end {
-        if instance > 0 {
-            matches.push((text.len(), text.len()));
+        matches.push(if instance > 0 {
+            (text.len(), text.len())
         } else {
-            matches.insert(0, (0, 0));
-        }
+            (0, 0)
+        });
     }
-    let index = if instance > 0 {
-        usize::try_from(instance - 1).ok()?
-    } else {
-        matches
-            .len()
-            .checked_sub(usize::try_from(instance.unsigned_abs()).ok()?)?
-    };
-    matches.get(index).copied()
+    matches.get(wanted).copied()
 }
 
 /// Finds the `instance`th match of any of several delimiters, as Excel's TEXTBEFORE and TEXTAFTER
@@ -455,12 +456,21 @@ fn find_boundary_of_delimiters(
     Ok((match_end && found + 1 == wanted).then_some((0, 0)))
 }
 
-fn text_matches(text: &str, delimiter: &str, case_insensitive: bool) -> Vec<(usize, usize)> {
+/// The matches of a delimiter that do not overlap, found from the start of the text or, when
+/// `backward`, from its end: `TEXTBEFORE("aaa","aa",-1)` is `a` (Mac Excel).
+fn text_matches(
+    text: &str,
+    delimiter: &str,
+    case_insensitive: bool,
+    backward: bool,
+) -> Vec<(usize, usize)> {
     if !case_insensitive {
-        return text
-            .match_indices(delimiter)
-            .map(|(start, matched)| (start, start + matched.len()))
-            .collect();
+        let span = |(start, matched): (usize, &str)| (start, start + matched.len());
+        return if backward {
+            text.rmatch_indices(delimiter).map(span).collect()
+        } else {
+            text.match_indices(delimiter).map(span).collect()
+        };
     }
     let boundaries: Vec<usize> = text
         .char_indices()
@@ -469,16 +479,19 @@ fn text_matches(text: &str, delimiter: &str, case_insensitive: bool) -> Vec<(usi
         .collect();
     let delimiter_chars = delimiter.chars().count();
     let folded_delimiter = delimiter.to_lowercase();
+    let Some(last) = (boundaries.len() - 1).checked_sub(delimiter_chars) else {
+        return Vec::new();
+    };
     let mut matches = Vec::new();
-    let mut index = 0;
-    while index + delimiter_chars < boundaries.len() {
-        let start = boundaries[index];
-        let end = boundaries[index + delimiter_chars];
+    let mut passed = 0;
+    while passed <= last {
+        let index = if backward { last - passed } else { passed };
+        let (start, end) = (boundaries[index], boundaries[index + delimiter_chars]);
         if text[start..end].to_lowercase() == folded_delimiter {
             matches.push((start, end));
-            index += delimiter_chars;
+            passed += delimiter_chars;
         } else {
-            index += 1;
+            passed += 1;
         }
     }
     matches
@@ -546,7 +559,12 @@ mod tests {
 
     #[test]
     fn case_insensitive_boundaries_keep_original_utf8_offsets() {
-        assert_eq!(text_matches("Ä-one-ä", "ä", true), vec![(0, 2), (7, 9)]);
+        let matches = [(0, 2), (7, 9)];
+        assert_eq!(text_matches("Ä-one-ä", "ä", true, false), matches);
+        assert_eq!(
+            text_matches("Ä-one-ä", "ä", true, true),
+            [matches[1], matches[0]]
+        );
     }
 
     #[test]

@@ -149,8 +149,9 @@ the bins are given, then the count above the highest bin.
 - Text and blanks are ignored in both arguments and add no row. Without any numeric bin the result
   is the count of numbers.
 - A logical value in a data array constant is ignored. An error in the data is the whole result.
-- Unavailable: logical values in other data or in the bins, errors in the bins, errors of more
-  than one kind in the data, and equal bins given out of ascending order.
+- Of equal bins, the first one given has the count and the others 0.
+- Unavailable: logical values in other data or in the bins, errors in the bins, and errors of more
+  than one kind in the data.
 
 ### MODE.MULT
 
@@ -378,6 +379,26 @@ A position of `MID` or `REPLACE` inside a surrogate pair splits it, and the half
 becomes U+FFFD, one code unit, because a text value cannot hold half a pair:
 `REPLACE("😀abc",1,1,"x")` is `x`, U+FFFD, `abc`. Excel keeps the half. `LEFT` and `RIGHT` keep a
 pair whole (`LEFT("😀abc",2)` is `😀a`).
+
+A `REPLACE` past the end of the text adds the new text there: `REPLACE("abc",5,1,"x")` is `abcx`. A
+start or count above 32,767 is `#VALUE!`.
+
+### UPPER, LOWER, PROPER
+
+They change one character into one character, as Excel does: `UPPER("straße")` is `STRAßE`. They
+leave the letters that Windows Excel leaves, such as `µ`, Georgian, polytonic Greek, and the letters
+above U+FFFF. `UPPER` takes the accent of a Greek vowel away (`UPPER("ώ")` is `Ω`), which `PROPER`
+keeps, and a final `Σ` becomes `ς`.
+
+### UNICHAR
+
+A surrogate (U+D800 through U+DFFF) or a noncharacter, such as U+FFFE, is `#N/A`. A number outside 1
+through 1,114,111 is `#VALUE!`.
+
+### TEXTBEFORE, TEXTAFTER
+
+A negative `instance_num` counts matches that do not overlap from the end of the text:
+`TEXTBEFORE("aaa","aa",-1)` is `a`.
 
 ### Byte-counting and width functions
 
@@ -687,7 +708,7 @@ look at the type of the value and do not convert text.
 
 ### ERROR.TYPE
 
-`#SPILL!` is 9.
+`#SPILL!` is 9 and `#CALC!` is 14.
 
 ## Random
 
@@ -705,7 +726,7 @@ their Excel error.
 
 | `RANDARRAY` argument | Error |
 | --- | --- |
-| Negative dimension, `min` above `max`, or fractional `min` or `max` with `whole_number` | `#VALUE!` |
+| Negative dimension or one above 1,048,576, `min` above `max`, or fractional `min` or `max` with `whole_number` | `#VALUE!` |
 | Dimension that truncates to 0 | `#CALC!` |
 | Span from `min` to `max` too wide for a double | `#NUM!` |
 
@@ -713,9 +734,8 @@ their Excel error.
 
 ### ENCODEURL
 
-Keeps ASCII letters, digits, and `.`, and replaces the space and `!#$%&'()*+,/:;=?@[]` with `%` and
-two uppercase hexadecimal digits, as workbooks saved by Excel for Windows show. Text with any other
-character, such as `-`, `_`, `~`, or one outside ASCII, is unavailable.
+Keeps ASCII letters, digits, `-`, `.`, and `_`, and replaces each byte of any other character in
+UTF-8 with `%` and two uppercase hexadecimal digits: `ENCODEURL("~가")` is `%7E%EA%B0%80`.
 
 ### FILTERXML
 

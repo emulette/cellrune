@@ -136,7 +136,7 @@ fn numbervalue_text_scans_observe_the_function_work_limit() {
 }
 
 #[test]
-fn encodeurl_percent_encodes_the_documented_characters() {
+fn encodeurl_keeps_letters_digits_and_three_marks() {
     for (formula, expected) in [
         // Microsoft's example.
         (
@@ -155,6 +155,13 @@ fn encodeurl_percent_encodes_the_documented_characters() {
             "%3B%3A%40%26%3D%2B%24%2C%2F%3F%23%5B%5D%25",
         ),
         ("ENCODEURL(\"a (b)!\")", "a%20%28b%29%21"),
+        // Measured in Windows Excel 16.0.20326.
+        ("ENCODEURL(\"a-b_c\")", "a-b_c"),
+        ("ENCODEURL(\"~가\")", "%7E%EA%B0%80"),
+        (
+            "ENCODEURL(UNICHAR(128512)&\"<\\^`{|}\"&CHAR(10))",
+            "%F0%9F%98%80%3C%5C%5E%60%7B%7C%7D%0A",
+        ),
     ] {
         let workbook = workbook_with_formulas(&[(1, 1, formula)]);
         assert!(scan_formula_capabilities(&workbook).is_supported());
@@ -167,19 +174,6 @@ fn encodeurl_percent_encodes_the_documented_characters() {
         );
     }
     assert_error("ENCODEURL(#N/A)", ExcelError::NotAvailable);
-    // Percent-encoding conventions disagree on these, and no Excel value for them is known.
-    for formula in [
-        "ENCODEURL(\"a~b\")",
-        "ENCODEURL(\"a-b_c\")",
-        "ENCODEURL(\"a|b\")",
-        "ENCODEURL(\"é 한\")",
-    ] {
-        let result = calculate_workbook(
-            &workbook_with_formulas(&[(1, 1, formula)]),
-            CalculationOptions::default(),
-        );
-        assert_issue(&result, 1, CalculationIssueCode::UnsupportedExpression);
-    }
 }
 
 #[test]

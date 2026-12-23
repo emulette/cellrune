@@ -194,6 +194,7 @@ fn error_type(value: Value) -> Value {
         Value::Error(ErrorKind::Num) => Value::Number(6.0),
         Value::Error(ErrorKind::NA) => Value::Number(7.0),
         Value::Error(ErrorKind::Spill) => Value::Number(9.0),
+        Value::Error(ErrorKind::Calc) => Value::Number(14.0),
         Value::Error(kind) => Value::Error(kind),
         Value::Blank | Value::Number(_) | Value::Text(_) | Value::Logical(_) => {
             Value::Error(ErrorKind::NA)
