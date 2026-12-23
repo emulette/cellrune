@@ -15,6 +15,22 @@ inventories, and measurements belong in the linked documentation rather than in 
 - Committing a preview, or installing a prepared edit batch, no longer drops a data validation rule
   changed after it was prepared: it fails with `session.stale_result` or
   `session.revision_mismatch`, as after any other presentation edit.
+- The Analysis ToolPak functions, such as `EDATE`, `ERF`, `HEX2DEC`, `IMSUM`, and `PRICE`, return
+  `#VALUE!` for a logical value, typed or referenced, where they read it as 1 or as text; the
+  weekend of `NETWORKDAYS.INTL` and `WORKDAY.INTL` and the `calc_method` of `ACCRINT` still take
+  one.
+- `SERIESSUM`, `NOMINAL`, `CUMIPMT`, `CUMPRINC`, `XNPV`, `XIRR`, and the `IM` functions return
+  `#VALUE!` for a range of several cells where they take one value, as the other ToolPak functions
+  do.
+- `GCD`, `LCM`, and `MULTINOMIAL` read text in references and arrays as numbers, return `#VALUE!`
+  for other text and logical values, and count a blank cell within a range as 0, so `LCM` over one
+  is 0.
+- `SERIESSUM` returns `#VALUE!` for a coefficient that is text or a logical value, gives no power to
+  a blank one, and returns `#NUM!` for 0 to the power of 0.
+- `FVSCHEDULE` reads a schedule that is a single text number.
+- Text beginning with a space, such as `" 2024-01-10"`, is no longer read as a date or a time,
+  except by `VALUE`, `DATEVALUE`, and `TIMEVALUE`.
+- `VALUE` of a blank cell is 0, and `COMPLEX` takes an empty suffix as an omitted one.
 
 ## [0.2.2] - 2026-12-01
 

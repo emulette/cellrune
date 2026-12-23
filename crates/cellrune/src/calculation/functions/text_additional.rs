@@ -169,13 +169,17 @@ fn value(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr]) -> Value 
     if args.len() != 1 {
         return Value::Error(ErrorKind::Value);
     }
-    let text = match required_text(engine, context, &args[0]) {
+    let value = engine.eval_scalar(context, &args[0]);
+    if value == Value::Blank {
+        return Value::Number(0.0);
+    }
+    let text = match to_text(&value) {
         Ok(text) => text,
         Err(kind) => return Value::Error(kind),
     };
     engine
         .numeric_text()
-        .number(&text)
+        .entry(&text)
         .map_or(Value::Error(ErrorKind::Value), Value::Number)
 }
 

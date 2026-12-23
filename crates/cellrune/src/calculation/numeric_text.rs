@@ -78,15 +78,23 @@ impl NumericText {
 
     /// The number `text` stands for, or `None` when it stands for none.
     ///
-    /// Spaces around the text are ignored; other whitespace is not. A number is a decimal with
-    /// optional thousands separators and exponent (`1,234.5`, `.5`, `1e5`), or a whole number and
-    /// a fraction (`1 1/2`). It may carry one sign, the currency symbol, a percent sign before or
-    /// after it, or parentheses that negate it, but not both a currency symbol and a percent sign
-    /// or both a sign and parentheses. Digits past the fifteenth significant one read as zeros, as
-    /// in a formula. Otherwise the text is read as [`Self::date_time`] reads it.
+    /// Spaces around the text are ignored, except that text beginning with one is never a date or
+    /// a time (Windows Excel 16.0.20326 `" 2024-01-10"+0` is `#VALUE!`); other whitespace is not.
+    /// A number is a decimal with optional thousands separators and exponent (`1,234.5`, `.5`,
+    /// `1e5`), or a whole number and a fraction (`1 1/2`). It may carry one sign, the currency
+    /// symbol, a percent sign before or after it, or parentheses that negate it, but not both a
+    /// currency symbol and a percent sign or both a sign and parentheses. Digits past the fifteenth
+    /// significant one read as zeros, as in a formula. Otherwise the text is read as
+    /// [`Self::date_time`] reads it.
     pub(in crate::calculation) fn number(self, text: &str) -> Option<f64> {
-        let text = text.trim_matches(' ');
-        signed_number(text, self.locale.currency_symbol()).or_else(|| self.read_date_time(text))
+        let text = text.trim_end_matches(' ');
+        signed_number(text.trim_start_matches(' '), self.locale.currency_symbol())
+            .or_else(|| self.read_date_time(text))
+    }
+
+    /// The number `text` stands for to `VALUE`, which reads a date or a time after spaces too.
+    pub(in crate::calculation) fn entry(self, text: &str) -> Option<f64> {
+        self.number(text.trim_start_matches(' '))
     }
 
     /// Whether Excel may read `text`, which [`Self::number`] leaves unread, as a number: text that
@@ -95,19 +103,27 @@ impl NumericText {
     /// another locale (`€5`). Excel reads those as numbers (`TEXT("1/2","mm-dd")` is `01-02`, Mac
     /// Excel 16.114) while it keeps `Jan`, `abc`, and `2024년 1월 15일` as text, so a caller that
     /// would show such text as written reports it as unsupported instead.
+    ///
+    /// Text beginning with a space is never a date or a time, so what only those hold keeps it
+    /// text.
     pub(in crate::calculation) fn may_read_otherwise(self, text: &str) -> bool {
-        let text = text.trim_matches(' ');
-        if !text.bytes().any(|byte| byte.is_ascii_digit()) {
+        let trimmed = text.trim_matches(' ');
+        if !trimmed.bytes().any(|byte| byte.is_ascii_digit()) {
             return false;
         }
-        let mut rest = text;
+        let only_numbers = text.starts_with(' ');
+        if only_numbers && (trimmed.contains(['/', ':']) || self.read_date_time(trimmed).is_some())
+        {
+            return false;
+        }
+        let mut rest = trimmed;
         while let Some(character) = rest.chars().next() {
             if character.is_ascii_alphabetic() {
                 let end = rest
                     .find(|character: char| !character.is_ascii_alphabetic())
                     .unwrap_or(rest.len());
                 let word = rest[..end].to_ascii_lowercase();
-                if !NUMBER_WORDS.contains(&word.as_str()) {
+                if !NUMBER_WORDS.contains(&word.as_str()) || (only_numbers && word != "e") {
                     return false;
                 }
                 rest = &rest[end..];
@@ -530,7 +546,7 @@ mod tests {
             ("12 AM", 0.0),
             ("25:00", 25.0 / 24.0),
             ("9999:59", time(9_999.0, 59.0, 0.0)),
-            ("  12:30", time(12.0, 30.0, 0.0)),
+            ("12:30  ", time(12.0, 30.0, 0.0)),
         ] {
             assert_eq!(US.number(text), Some(expected), "{text:?}");
         }

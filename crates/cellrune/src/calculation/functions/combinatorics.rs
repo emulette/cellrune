@@ -2,7 +2,7 @@ use super::super::ast::Expr;
 use super::super::eval::{Engine, EvalContext};
 use super::super::value::{ErrorKind, Value};
 use super::kernel::CombinatoricsFunction;
-use super::util::{excel_numeric_arguments, required_number};
+use super::util::{required_number, toolpak_integers};
 
 const MAX_EXACT_INTEGER: f64 = 9_007_199_254_740_992.0;
 const MAX_EXCEL_ARGUMENTS: usize = 255;
@@ -69,7 +69,7 @@ fn gcd_lcm(
     if args.is_empty() || args.len() > MAX_EXCEL_ARGUMENTS {
         return Value::Error(ErrorKind::Value);
     }
-    let numbers = match excel_numeric_arguments(engine, context, args) {
+    let numbers = match toolpak_integers(engine, context, args) {
         Ok(numbers) => numbers,
         Err(kind) => return Value::Error(kind),
     };
@@ -187,7 +187,7 @@ fn multinomial(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr]) -> 
     if args.is_empty() || args.len() > MAX_EXCEL_ARGUMENTS {
         return Value::Error(ErrorKind::Value);
     }
-    let numbers = match excel_numeric_arguments(engine, context, args) {
+    let numbers = match toolpak_integers(engine, context, args) {
         Ok(numbers) => numbers,
         Err(kind) => return Value::Error(kind),
     };

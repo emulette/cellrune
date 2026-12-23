@@ -33,6 +33,7 @@ pub(super) fn construct(engine: &Engine<'_>, context: EvalContext<'_>, args: &[E
             };
             match ComplexSuffix::from_text(&text) {
                 Some(suffix) => suffix,
+                None if text.is_empty() => ComplexSuffix::I,
                 None => return Value::Error(ErrorKind::Value),
             }
         }
@@ -218,15 +219,9 @@ pub(super) fn trigonometry(
     args: &[Expr],
     function: ComplexTrigonometry,
 ) -> Value {
-    let [argument] = args else {
-        return Value::Error(ErrorKind::Value);
-    };
-    let value = match engine.eval_scalar(context, argument) {
-        Value::Logical(_) => return Value::Error(ErrorKind::Value),
-        value => match to_text(&value).and_then(|text| ComplexValue::parse(&text)) {
-            Ok(value) => value,
-            Err(kind) => return Value::Error(kind),
-        },
+    let value = match unary_complex(engine, context, args) {
+        Ok(value) => value,
+        Err(kind) => return Value::Error(kind),
     };
     let pole = value.real() == 0.0 && value.imaginary() == 0.0;
     if pole
@@ -351,6 +346,9 @@ fn collection(
             // suffix instead of forcing the collection to i.
             collection_blanks += 1;
             continue;
+        }
+        if matches!(value.value, Value::Logical(_)) {
+            return Value::Error(ErrorKind::Value);
         }
         let text = match to_text(&value.value) {
             Ok(text) => text,

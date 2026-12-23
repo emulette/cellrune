@@ -282,7 +282,8 @@ impl FunctionDescriptor {
 
     /// Marks a function from Excel's Analysis ToolPak, which returns `#VALUE!` for a range of
     /// several cells in a value argument rather than intersecting or lifting it (Mac Excel 16.114
-    /// `EOMONTH(A1:A3,0)` in any formula), while it lifts a computed array.
+    /// `EOMONTH(A1:A3,0)` in any formula), while it lifts a computed array, and `#VALUE!` for a
+    /// logical value (see `EvalContext::reading_toolpak_arguments`).
     const fn in_analysis_toolpak(mut self) -> Self {
         self.is_analysis_toolpak = true;
         self
@@ -666,7 +667,7 @@ const DESCRIPTORS: &[FunctionDescriptor] = &[
     function!(Round, "ROUND", Math),
     function!(RoundDown, "ROUNDDOWN", Math),
     function!(RoundUp, "ROUNDUP", Math),
-    function!(SeriesSum, "SERIESSUM", Math),
+    function!(SeriesSum, "SERIESSUM", Math).in_analysis_toolpak(),
     function!(Sign, "SIGN", Math),
     function!(Sqrt, "SQRT", Math),
     function!(SqrtPi, "SQRTPI", Math).in_analysis_toolpak(),
@@ -700,9 +701,9 @@ const DESCRIPTORS: &[FunctionDescriptor] = &[
     function!(Combina, "COMBINA", Combinatorics),
     function!(Fact, "FACT", Combinatorics),
     function!(FactDouble, "FACTDOUBLE", Combinatorics).in_analysis_toolpak(),
-    function!(Gcd, "GCD", Combinatorics),
-    function!(Lcm, "LCM", Combinatorics),
-    function!(Multinomial, "MULTINOMIAL", Combinatorics),
+    function!(Gcd, "GCD", Combinatorics).in_analysis_toolpak(),
+    function!(Lcm, "LCM", Combinatorics).in_analysis_toolpak(),
+    function!(Multinomial, "MULTINOMIAL", Combinatorics).in_analysis_toolpak(),
     function!(Permut, "PERMUT", Combinatorics),
     function!(PermutationA, "PERMUTATIONA", Combinatorics),
     function!(SumSq, "SUMSQ", SumOfSquares),
@@ -757,34 +758,74 @@ const DESCRIPTORS: &[FunctionDescriptor] = &[
         .in_analysis_toolpak()
         .with_minimum_version(CompatibilityVersion::V0_1_14),
     function!(ImConjugate, "IMCONJUGATE", Engineering)
+        .in_analysis_toolpak()
         .with_minimum_version(CompatibilityVersion::V0_1_14),
-    function!(ImDiv, "IMDIV", Engineering).with_minimum_version(CompatibilityVersion::V0_1_14),
-    function!(ImExp, "IMEXP", Engineering).with_minimum_version(CompatibilityVersion::V0_1_14),
+    function!(ImDiv, "IMDIV", Engineering)
+        .in_analysis_toolpak()
+        .with_minimum_version(CompatibilityVersion::V0_1_14),
+    function!(ImExp, "IMEXP", Engineering)
+        .in_analysis_toolpak()
+        .with_minimum_version(CompatibilityVersion::V0_1_14),
     function!(ImImaginary, "IMAGINARY", Engineering)
         .in_analysis_toolpak()
         .with_minimum_version(CompatibilityVersion::V0_1_14),
-    function!(ImLn, "IMLN", Engineering).with_minimum_version(CompatibilityVersion::V0_1_14),
-    function!(ImLog10, "IMLOG10", Engineering).with_minimum_version(CompatibilityVersion::V0_1_22),
-    function!(ImLog2, "IMLOG2", Engineering).with_minimum_version(CompatibilityVersion::V0_1_22),
-    function!(ImPower, "IMPOWER", Engineering).with_minimum_version(CompatibilityVersion::V0_1_14),
+    function!(ImLn, "IMLN", Engineering)
+        .in_analysis_toolpak()
+        .with_minimum_version(CompatibilityVersion::V0_1_14),
+    function!(ImLog10, "IMLOG10", Engineering)
+        .in_analysis_toolpak()
+        .with_minimum_version(CompatibilityVersion::V0_1_22),
+    function!(ImLog2, "IMLOG2", Engineering)
+        .in_analysis_toolpak()
+        .with_minimum_version(CompatibilityVersion::V0_1_22),
+    function!(ImPower, "IMPOWER", Engineering)
+        .in_analysis_toolpak()
+        .with_minimum_version(CompatibilityVersion::V0_1_14),
     function!(ImProduct, "IMPRODUCT", Engineering)
+        .in_analysis_toolpak()
         .with_minimum_version(CompatibilityVersion::V0_1_14),
     function!(ImReal, "IMREAL", Engineering)
         .in_analysis_toolpak()
         .with_minimum_version(CompatibilityVersion::V0_1_14),
-    function!(ImSqrt, "IMSQRT", Engineering).with_minimum_version(CompatibilityVersion::V0_1_14),
-    function!(ImSub, "IMSUB", Engineering).with_minimum_version(CompatibilityVersion::V0_1_14),
-    function!(ImSum, "IMSUM", Engineering).with_minimum_version(CompatibilityVersion::V0_1_14),
-    function!(ImCos, "IMCOS", Engineering).with_minimum_version(CompatibilityVersion::V0_1_27),
-    function!(ImCosh, "IMCOSH", Engineering).with_minimum_version(CompatibilityVersion::V0_1_27),
-    function!(ImCot, "IMCOT", Engineering).with_minimum_version(CompatibilityVersion::V0_1_27),
-    function!(ImCsc, "IMCSC", Engineering).with_minimum_version(CompatibilityVersion::V0_1_27),
-    function!(ImCsch, "IMCSCH", Engineering).with_minimum_version(CompatibilityVersion::V0_1_27),
-    function!(ImSec, "IMSEC", Engineering).with_minimum_version(CompatibilityVersion::V0_1_27),
-    function!(ImSech, "IMSECH", Engineering).with_minimum_version(CompatibilityVersion::V0_1_27),
-    function!(ImSin, "IMSIN", Engineering).with_minimum_version(CompatibilityVersion::V0_1_27),
-    function!(ImSinh, "IMSINH", Engineering).with_minimum_version(CompatibilityVersion::V0_1_27),
-    function!(ImTan, "IMTAN", Engineering).with_minimum_version(CompatibilityVersion::V0_1_27),
+    function!(ImSqrt, "IMSQRT", Engineering)
+        .in_analysis_toolpak()
+        .with_minimum_version(CompatibilityVersion::V0_1_14),
+    function!(ImSub, "IMSUB", Engineering)
+        .in_analysis_toolpak()
+        .with_minimum_version(CompatibilityVersion::V0_1_14),
+    function!(ImSum, "IMSUM", Engineering)
+        .in_analysis_toolpak()
+        .with_minimum_version(CompatibilityVersion::V0_1_14),
+    function!(ImCos, "IMCOS", Engineering)
+        .in_analysis_toolpak()
+        .with_minimum_version(CompatibilityVersion::V0_1_27),
+    function!(ImCosh, "IMCOSH", Engineering)
+        .in_analysis_toolpak()
+        .with_minimum_version(CompatibilityVersion::V0_1_27),
+    function!(ImCot, "IMCOT", Engineering)
+        .in_analysis_toolpak()
+        .with_minimum_version(CompatibilityVersion::V0_1_27),
+    function!(ImCsc, "IMCSC", Engineering)
+        .in_analysis_toolpak()
+        .with_minimum_version(CompatibilityVersion::V0_1_27),
+    function!(ImCsch, "IMCSCH", Engineering)
+        .in_analysis_toolpak()
+        .with_minimum_version(CompatibilityVersion::V0_1_27),
+    function!(ImSec, "IMSEC", Engineering)
+        .in_analysis_toolpak()
+        .with_minimum_version(CompatibilityVersion::V0_1_27),
+    function!(ImSech, "IMSECH", Engineering)
+        .in_analysis_toolpak()
+        .with_minimum_version(CompatibilityVersion::V0_1_27),
+    function!(ImSin, "IMSIN", Engineering)
+        .in_analysis_toolpak()
+        .with_minimum_version(CompatibilityVersion::V0_1_27),
+    function!(ImSinh, "IMSINH", Engineering)
+        .in_analysis_toolpak()
+        .with_minimum_version(CompatibilityVersion::V0_1_27),
+    function!(ImTan, "IMTAN", Engineering)
+        .in_analysis_toolpak()
+        .with_minimum_version(CompatibilityVersion::V0_1_27),
     function!(Address, "ADDRESS", Lookup),
     function!(Choose, "CHOOSE", Lookup)
         .with_array_evaluator(ArrayEvaluator::Selection(SelectionFunction::Choose)),
@@ -1265,7 +1306,9 @@ const DESCRIPTORS: &[FunctionDescriptor] = &[
         .with_minimum_version(CompatibilityVersion::V0_1_22),
     function!(Db, "DB", Financial),
     function!(Ddb, "DDB", Financial).with_minimum_version(CompatibilityVersion::V0_1_20),
-    function!(Xnpv, "XNPV", Financial).with_minimum_version(CompatibilityVersion::V0_1_20),
+    function!(Xnpv, "XNPV", Financial)
+        .in_analysis_toolpak()
+        .with_minimum_version(CompatibilityVersion::V0_1_20),
     function!(Fv, "FV", Financial),
     function!(Ipmt, "IPMT", Financial),
     function!(Irr, "IRR", Financial),
@@ -1277,14 +1320,14 @@ const DESCRIPTORS: &[FunctionDescriptor] = &[
     function!(Rate, "RATE", Financial),
     function!(Sln, "SLN", Financial),
     function!(Syd, "SYD", Financial),
-    function!(Xirr, "XIRR", Financial),
+    function!(Xirr, "XIRR", Financial).in_analysis_toolpak(),
     function!(DollarDe, "DOLLARDE", FinancialAdditional).in_analysis_toolpak(),
     function!(DollarFr, "DOLLARFR", FinancialAdditional).in_analysis_toolpak(),
     function!(Effect, "EFFECT", FinancialAdditional).in_analysis_toolpak(),
     function!(FvSchedule, "FVSCHEDULE", FinancialAdditional).in_analysis_toolpak(),
     function!(IsPmt, "ISPMT", FinancialAdditional),
     function!(Mirr, "MIRR", FinancialAdditional),
-    function!(Nominal, "NOMINAL", FinancialAdditional),
+    function!(Nominal, "NOMINAL", FinancialAdditional).in_analysis_toolpak(),
     function!(PDuration, "PDURATION", FinancialAdditional),
     function!(Rri, "RRI", FinancialAdditional),
     function!(AmorDegrc, "AMORDEGRC", FinancialAdditional)
@@ -1294,8 +1337,10 @@ const DESCRIPTORS: &[FunctionDescriptor] = &[
         .in_analysis_toolpak()
         .with_minimum_version(CompatibilityVersion::V0_1_27),
     function!(CumIpmt, "CUMIPMT", FinancialAdditional)
+        .in_analysis_toolpak()
         .with_minimum_version(CompatibilityVersion::V0_1_27),
     function!(CumPrinc, "CUMPRINC", FinancialAdditional)
+        .in_analysis_toolpak()
         .with_minimum_version(CompatibilityVersion::V0_1_27),
     function!(Vdb, "VDB", FinancialAdditional).with_minimum_version(CompatibilityVersion::V0_1_27),
     function!(Accrint, "ACCRINT", FixedIncome)

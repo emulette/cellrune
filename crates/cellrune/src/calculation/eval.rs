@@ -1038,6 +1038,9 @@ pub(super) struct EvalContext<'scope> {
     random: RandomPath,
     /// The expression whose nodes are being evaluated, with the prepared arguments it keeps.
     arguments: Option<ArgumentOwner<'scope>>,
+    /// Whether a logical value read as an argument is `#VALUE!`; see
+    /// [`Self::reading_toolpak_arguments`].
+    rejects_logicals: bool,
 }
 
 #[cfg(test)]
@@ -1057,6 +1060,7 @@ impl<'scope> EvalContext<'scope> {
             charge_reference_work: true,
             random: RandomPath::ROOT,
             arguments: None,
+            rejects_logicals: false,
         }
     }
 
@@ -1074,6 +1078,7 @@ impl<'scope> EvalContext<'scope> {
             charge_reference_work: true,
             random: RandomPath::ROOT,
             arguments: None,
+            rejects_logicals: false,
         }
     }
 
@@ -1117,6 +1122,7 @@ impl<'scope> EvalContext<'scope> {
             charge_reference_work: self.charge_reference_work,
             random: self.random,
             arguments: self.arguments,
+            rejects_logicals: self.rejects_logicals,
         }
     }
 
@@ -1171,8 +1177,24 @@ impl<'scope> EvalContext<'scope> {
     pub(super) fn enter(self, expr: &Expr) -> Self {
         Self {
             random: self.random.enter(expr),
+            rejects_logicals: false,
             ..self
         }
+    }
+
+    /// Whether the call about to read its arguments is to an Analysis ToolPak function, for which a
+    /// logical value, typed or referenced, is `#VALUE!` rather than a number or text (Windows Excel
+    /// 16.0.20326 `EDATE(TRUE,1)`, `ERF(A1)`). It holds for the values the function itself reads
+    /// with `Engine::eval_scalar`, not within the arguments' own expressions.
+    pub(super) const fn reading_toolpak_arguments(self, rejects_logicals: bool) -> Self {
+        Self {
+            rejects_logicals,
+            ..self
+        }
+    }
+
+    pub(super) const fn rejects_logicals(self) -> bool {
+        self.rejects_logicals
     }
 
     /// Points operand positions at the prepared copy of a call's arguments.

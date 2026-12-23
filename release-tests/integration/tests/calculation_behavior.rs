@@ -31,6 +31,8 @@ mod distributions;
 mod double_byte;
 #[path = "calculation_behavior/elementwise_arrays.rs"]
 mod elementwise_arrays;
+#[path = "calculation_behavior/excel_measurements.rs"]
+mod excel_measurements;
 #[path = "calculation_behavior/financial_extensions.rs"]
 mod financial_extensions;
 #[path = "calculation_behavior/locale_profile.rs"]

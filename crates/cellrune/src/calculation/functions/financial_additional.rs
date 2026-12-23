@@ -5,7 +5,7 @@ use super::super::value::{ErrorKind, Value};
 use super::array_common::poll_cancellation;
 use super::financial::{financial_value, scalar_arguments};
 use super::kernel::FinancialAdditionalFunction;
-use super::util::{collect_argument_values, required_number};
+use super::util::{collect_argument_values, required_number, toolpak_series};
 
 pub(super) fn call(
     engine: &Engine<'_>,
@@ -385,18 +385,13 @@ fn fvschedule(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr]) -> V
         Ok(value) => value,
         Err(kind) => return Value::Error(kind),
     };
-    let schedule = match collect_argument_values(engine, context, &args[1..]) {
-        Ok(values) => values,
+    let schedule = match toolpak_series(engine, context, &args[1]) {
+        Ok(rates) => rates,
         Err(kind) => return Value::Error(kind),
     };
     let mut result = principal;
-    for item in schedule {
-        match item.value {
-            Value::Number(rate) => result *= 1.0 + rate,
-            Value::Error(kind) => return Value::Error(kind),
-            Value::Blank => {}
-            Value::Text(_) | Value::Logical(_) => return Value::Error(ErrorKind::Value),
-        }
+    for rate in schedule {
+        result *= 1.0 + rate;
         if !result.is_finite() {
             return Value::Error(ErrorKind::Num);
         }

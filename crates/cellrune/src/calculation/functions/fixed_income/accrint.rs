@@ -49,7 +49,8 @@ pub(super) fn call(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr])
     let calc_method = match args.get(7) {
         None => true,
         Some(Expr::Missing) => true,
-        Some(expr) => match required_number(engine, context, expr) {
+        Some(expr) => match required_number(engine, context.reading_toolpak_arguments(false), expr)
+        {
             Ok(number) => number != 0.0,
             Err(kind) => return Value::Error(kind),
         },

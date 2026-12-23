@@ -26,6 +26,10 @@ pub(super) trait ArgumentSink {
     fn cell(&mut self, value: ValueRef<'_>, from_single_cell_reference: bool) {
         self.value(value.to_value(), true, from_single_cell_reference);
     }
+
+    /// Says that a whole-column reference holds blank cells below those it gives, which only a
+    /// function that counts blanks needs to know.
+    fn blank_rows_below(&mut self) {}
 }
 
 impl ArgumentSink for Vec<ArgumentValue> {
@@ -356,6 +360,9 @@ fn collect_rect_values(
     sink: &mut impl ArgumentSink,
 ) -> Result<(), ErrorKind> {
     let rows = engine.operation_row_count([&rect]);
+    if rows < rect.height() {
+        sink.blank_rows_below();
+    }
     if rows == 0 {
         return Ok(());
     }
@@ -428,6 +435,90 @@ pub(super) fn required_text(
     expr: &Expr,
 ) -> Result<String, ErrorKind> {
     super::super::coerce::to_text(&engine.eval_scalar(context, expr))
+}
+
+/// The numbers `GCD`, `LCM`, and `MULTINOMIAL` take from their arguments, as Windows Excel
+/// 16.0.20326 reads them: text anywhere reads as a number, and other text and logical values are
+/// `#VALUE!`. A blank cell within a range is 0 (`LCM(A1:A3,4)` is 0 where `A2` is blank), while an
+/// argument that is one blank cell is passed over, `#VALUE!` when there is no other.
+pub(super) fn toolpak_integers(
+    engine: &Engine<'_>,
+    context: EvalContext<'_>,
+    args: &[Expr],
+) -> Result<Vec<f64>, ErrorKind> {
+    struct Numbers {
+        numeric_text: NumericText,
+        result: Result<Vec<f64>, ErrorKind>,
+    }
+
+    impl ArgumentSink for Numbers {
+        fn value(&mut self, value: Value, from_collection: bool, from_single_cell: bool) {
+            let Ok(numbers) = &mut self.result else {
+                return;
+            };
+            match value {
+                Value::Blank if from_single_cell => {}
+                Value::Blank if !from_collection => self.result = Err(ErrorKind::NA),
+                Value::Logical(_) => self.result = Err(ErrorKind::Value),
+                value => match super::super::coerce::to_number(&value, self.numeric_text) {
+                    Ok(number) => numbers.push(number),
+                    Err(kind) => self.result = Err(kind),
+                },
+            }
+        }
+
+        fn blank_rows_below(&mut self) {
+            self.value(Value::Blank, true, false);
+        }
+    }
+
+    let mut sink = Numbers {
+        numeric_text: engine.numeric_text(),
+        result: Ok(Vec::new()),
+    };
+    visit_argument_values_with_policy(
+        engine,
+        context,
+        args,
+        SheetSpanPolicy::Unsupported,
+        &mut sink,
+    )?;
+    sink.result.and_then(|numbers| {
+        if numbers.is_empty() {
+            Err(ErrorKind::Value)
+        } else {
+            Ok(numbers)
+        }
+    })
+}
+
+/// The series `SERIESSUM` and `FVSCHEDULE` take, as Windows Excel 16.0.20326 reads it: blank cells
+/// are left out, so a coefficient after one keeps the next power, and logical values and text are
+/// `#VALUE!`, except that a single text value, typed or in one cell, reads as a number.
+pub(super) fn toolpak_series(
+    engine: &Engine<'_>,
+    context: EvalContext<'_>,
+    expr: &Expr,
+) -> Result<Vec<f64>, ErrorKind> {
+    let mut series = Vec::new();
+    for item in collect_argument_values(engine, context, std::slice::from_ref(expr))? {
+        match item.value {
+            Value::Number(number) => series.push(number),
+            Value::Text(text) if !item.from_collection || item.from_single_cell_reference => {
+                series.push(
+                    engine
+                        .numeric_text()
+                        .number(&text)
+                        .ok_or(ErrorKind::Value)?,
+                );
+            }
+            Value::Text(_) | Value::Logical(_) => return Err(ErrorKind::Value),
+            Value::Error(kind) => return Err(kind),
+            Value::Blank if item.from_collection => {}
+            Value::Blank => return Err(ErrorKind::NA),
+        }
+    }
+    Ok(series)
 }
 
 /// The values an `ARRAY`-mode argument holds, read by row-major position. A reference reads its

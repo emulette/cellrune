@@ -50,7 +50,7 @@ unavailable when an argument it takes as one value holds an
 array value; a range there is intersected implicitly. The functions of Excel's Analysis
 ToolPak, such as `EOMONTH`, `WORKDAY`, and `QUOTIENT`, return `#VALUE!` for a range of several
 cells in a value argument and take a computed array element by element
-(`EOMONTH(A1:A3+0,0)`).
+(`EOMONTH(A1:A3+0,0)`). They also [refuse logical values](#text-and-logical-values).
 
 `INDEX`, `MATCH`, `VLOOKUP`, `HLOOKUP`, `XLOOKUP`, `ROWS`, and `COLUMNS` read array constants
 and computed arrays as well as references. A `MATCH` lookup array of several rows and columns
@@ -96,6 +96,10 @@ An equality criterion reads text cells the same way (`COUNTIF(A:A,1000)` counts 
 number matches number cells only. `AND`, `OR`, and `XOR` skip text in referenced cells and
 direct text arguments other than `TRUE` and `FALSE`.
 
+A logical value counts as 1 or 0 where a function takes one number, but is `#VALUE!` to the
+ToolPak functions, except as the weekend of `NETWORKDAYS.INTL` and `WORKDAY.INTL` and the
+`calc_method` of `ACCRINT`.
+
 ### Functions as values
 
 `LAMBDA` values can be called at once, bound by `LET`, or held in workbook and sheet names, and
@@ -105,7 +109,8 @@ is `#CALC!`, and a function used as an operand is `#VALUE!`.
 ## Text read as a number
 
 Where a function needs a number, text reads as Excel reads a typed entry. Spaces around it are
-ignored. It may be:
+ignored, except that text beginning with a space is a date or a time only to `VALUE`, `DATEVALUE`,
+and `TIMEVALUE`. It may be:
 
 - a decimal with thousands separators and an exponent (`1,234.5`, `.5`, `1e5`), or a whole number
   and a fraction (`1 1/2`);
@@ -595,6 +600,12 @@ units of different kinds are `#N/A`. Metric units take the decimal prefixes; `bi
 take the binary ones.
 
 ## Math
+
+### GCD, LCM, MULTINOMIAL, SERIESSUM
+
+`GCD`, `LCM`, and `MULTINOMIAL` read text anywhere as a number. A blank cell within a range is 0, so
+`LCM` over one is 0; an argument that is one blank cell is passed over. The coefficients of
+`SERIESSUM` skip blanks without using up a power; text and logical values among them are `#VALUE!`.
 
 ### MDETERM
 

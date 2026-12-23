@@ -466,7 +466,10 @@ impl Engine<'_> {
     }
 
     pub fn eval_scalar(&self, context: EvalContext<'_>, expr: &Expr) -> Value {
-        self.eval_scalar_evaluation(context, expr).value
+        match self.eval_scalar_evaluation(context, expr).value {
+            Value::Logical(_) if context.rejects_logicals() => Value::Error(ErrorKind::Value),
+            value => value,
+        }
     }
 
     pub(in crate::calculation) fn eval_scalar_evaluation(

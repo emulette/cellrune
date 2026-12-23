@@ -5,7 +5,7 @@ use super::super::excel_digits::{Rounding, round_quotient, round_to_digits};
 use super::super::operators::power;
 use super::super::value::{ErrorKind, Value};
 use super::kernel::MathFunction;
-use super::util::{collect_argument_values, fifteen_digit_rules, required_number, required_text};
+use super::util::{fifteen_digit_rules, required_number, required_text, toolpak_series};
 
 pub(super) fn call(
     engine: &Engine<'_>,
@@ -425,19 +425,19 @@ fn series_sum(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr]) -> V
         Ok(number) => number,
         Err(kind) => return Value::Error(kind),
     };
-    let coefficients = match collect_argument_values(engine, context, &args[3..]) {
-        Ok(values) => values,
+    let coefficients = match toolpak_series(engine, context, &args[3]) {
+        Ok(coefficients) => coefficients,
         Err(kind) => return Value::Error(kind),
     };
     let mut result = 0.0;
-    for (index, item) in coefficients.into_iter().enumerate() {
-        match item.value {
-            Value::Number(coefficient) => {
-                result += coefficient * x.powf(initial_power + index as f64 * step);
-            }
-            Value::Error(kind) => return Value::Error(kind),
-            Value::Blank | Value::Text(_) | Value::Logical(_) => {}
+    for (index, coefficient) in coefficients.into_iter().enumerate() {
+        let power = initial_power + index as f64 * step;
+        // 0^0 is `#NUM!` here as it is to the `^` operator (Windows Excel 16.0.20326
+        // `SERIESSUM(0,0,1,{1,2})`).
+        if x == 0.0 && power == 0.0 {
+            return Value::Error(ErrorKind::Num);
         }
+        result += coefficient * x.powf(power);
     }
     finite(result)
 }

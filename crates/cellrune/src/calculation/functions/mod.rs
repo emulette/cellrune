@@ -240,6 +240,7 @@ fn evaluate_prepared(
     args: &[Expr],
     written: &[Expr],
 ) -> super::scope::ScalarEvaluation {
+    let context = context.reading_toolpak_arguments(descriptor.is_analysis_toolpak());
     match descriptor.evaluator() {
         Evaluator::Dynamic(kernel::DynamicFunction::Map) => {
             map_scalar_with_trace(engine, context, args)

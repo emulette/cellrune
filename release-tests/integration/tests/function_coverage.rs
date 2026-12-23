@@ -227,9 +227,9 @@ fn collection_arguments_follow_excel_direct_and_range_coercion_rules() {
     for (row, formula) in [
         (1, "SUMSQ(A1:A4)"),
         (2, "SUMSQ(A1:A5)"),
-        (3, "GCD(A1:A4,6)"),
+        (3, "GCD(A1:A2,6)"),
         (4, "SUMSQ(\"2\",TRUE,{3,\"4\",TRUE})"),
-        (5, "GCD(\"12\",TRUE,{18,\"24\",FALSE})"),
+        (5, "GCD(\"12\",{18,\"24\"})"),
     ] {
         insert_formula(&mut sheet, row, 2, formula);
     }
@@ -239,9 +239,9 @@ fn collection_arguments_follow_excel_direct_and_range_coercion_rules() {
     let calculation = calculate_workbook(&workbook, CalculationOptions::default());
     assert_cell_number(&calculation, 1, 2, 4.0, 0.0);
     assert_cell_error(&calculation, 2, 2, ExcelError::NotAvailable);
-    assert_cell_number(&calculation, 3, 2, 2.0, 0.0);
+    assert_cell_number(&calculation, 3, 2, 1.0, 0.0);
     assert_cell_number(&calculation, 4, 2, 14.0, 0.0);
-    assert_cell_number(&calculation, 5, 2, 1.0, 0.0);
+    assert_cell_number(&calculation, 5, 2, 6.0, 0.0);
 }
 
 #[test]

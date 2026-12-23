@@ -723,7 +723,9 @@ fn weekend_mask(
     let Some(expr) = expr else {
         return Ok(WeekendMask::STANDARD);
     };
-    match engine.eval_scalar(context, expr) {
+    // The weekend alone among the arguments takes a logical value (Windows Excel 16.0.20326
+    // `NETWORKDAYS.INTL(1,10,TRUE)` is 7).
+    match engine.eval_scalar(context.reading_toolpak_arguments(false), expr) {
         Value::Text(mask) => parse_weekend_mask(&mask),
         Value::Error(kind) => Err(kind),
         value => {
