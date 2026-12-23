@@ -172,6 +172,17 @@ and `-0.9` quartile 0.
 Known-y and known-x values of different counts are `#N/A`. No usable pair, or known-x values that
 are all equal, is `#DIV/0!`.
 
+### LINEST, LOGEST, TREND, GROWTH
+
+- A model with an intercept is fitted to the distances from the means, so predictors such as dates
+  keep their digits.
+- A predictor that depends on the others is left out with the coefficient and standard error 0, as
+  in Excel. It depends on them when the sum of squares they leave unexplained is at most 2^-41 of its
+  own. The largest predictors stay; a constant one is left out when the model has an intercept.
+- Excel counts a constant predictor in the degrees of freedom of the statistics, although its
+  coefficient is 0; CellRune does not. A `GROWTH` whose constant factor is too small for a number,
+  such as one that doubles daily over dates, is `#NUM!` in Excel and a number in CellRune.
+
 ## Distributions
 
 How the kernels reach their accuracy is in

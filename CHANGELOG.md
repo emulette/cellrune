@@ -84,6 +84,10 @@ inventories, and measurements belong in the linked documentation rather than in 
 - `GAMMA.DIST(0,1,scale,FALSE)` is `#NUM!` as in Excel.
 - `PMT`, `IPMT`, and `PPMT` keep their digits at a rate near 0, such as `PMT(1E-12,10,1000)`, and
   `NPER` and `PDURATION` return `#DIV/0!` as in Excel for a rate that vanishes beside 1.
+- `LINEST`, `LOGEST`, `TREND`, and `GROWTH` keep their digits when the predictors are large beside
+  their spread, as dates are.
+- `LINEST`, `LOGEST`, `TREND`, and `GROWTH` leave out the same
+  predictors as Excel when some are constant or depend on others.
 
 ## [0.2.2] - 2026-12-01
 

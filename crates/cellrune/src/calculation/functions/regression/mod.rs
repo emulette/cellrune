@@ -149,11 +149,7 @@ fn materialize_statistics(
         }
     }
     let intercept_col = variables;
-    let mut intercept = if model.intercept_active {
-        model.intercept
-    } else {
-        0.0
-    };
+    let mut intercept = model.intercept;
     if logarithmic {
         intercept = intercept.exp();
     }
