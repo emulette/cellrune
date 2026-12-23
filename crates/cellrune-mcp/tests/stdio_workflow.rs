@@ -5,9 +5,9 @@ use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command, ExitSta
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use cellrune_interop::{
-    CalculationDeltaDto, CalculationOptionsDto, EditBatchDto, EditWriteOptionsDto,
-    EditWriteReportDto, RecalculationModeDto, WorkbookChangeDto, WorkbookSession,
-    WritableCellValueDto, WriteOptionsDto, WriteReportDto, function_catalog,
+    CalculationDeltaCellDto, CalculationDeltaSummaryDto, CalculationOptionsDto, EditBatchDto,
+    EditWriteOptionsDto, EditWriteReportDto, RecalculationModeDto, WorkbookChangeDto,
+    WorkbookSession, WritableCellValueDto, WriteOptionsDto, WriteReportDto, function_catalog,
 };
 use serde_json::{Value, json};
 
@@ -524,18 +524,15 @@ fn stdio_workflow_matches_the_rust_interop_session() {
     }
     let empty_history =
         successful_tool(mcp.call_tool("workbook_changes_since", json!({"session_id": session_id})));
-    assert_eq!(
-        empty_history["deltas"].as_array().expect("history").len(),
-        0
-    );
+    assert_eq!(empty_history["delta"], Value::Null);
 
     let recalculated = successful_tool(mcp.call_tool(
         "workbook_recalculate",
         json!({"session_id": session_id, "mode": "auto"}),
     ));
-    let mcp_delta: CalculationDeltaDto =
-        serde_json::from_value(recalculated.clone()).expect("delta must match the shared DTO");
-    assert_eq!(mcp_delta, direct_delta);
+    let mcp_delta: CalculationDeltaSummaryDto =
+        serde_json::from_value(recalculated.clone()).expect("summary must match the shared DTO");
+    assert_eq!(mcp_delta, CalculationDeltaSummaryDto::from(&direct_delta));
 
     let range = successful_tool(mcp.call_tool(
         "workbook_read_range",
@@ -557,7 +554,11 @@ fn stdio_workflow_matches_the_rust_interop_session() {
         "workbook_changes_since",
         json!({"session_id": session_id, "cursor": 0, "limit": 100}),
     ));
-    assert_eq!(deltas["deltas"].as_array().map(Vec::len), Some(1));
+    assert_eq!(deltas["delta"], recalculated);
+    let changed: Vec<CalculationDeltaCellDto> =
+        serde_json::from_value(deltas["changed_cells"].clone()).expect("shared cell DTOs");
+    assert_eq!(changed, direct_delta.changed_cells);
+    assert_eq!(deltas["next_cursor"], Value::Null);
 
     let saved = successful_tool(mcp.call_tool(
         "workbook_save_as",
@@ -1127,8 +1128,12 @@ fn sheet_deletion_is_a_stdio_change_that_names_its_removed_results() {
     ));
     // The deletion leaves every formula of the workbook to calculate again.
     assert_eq!(delta["reason"], "dirty_set_covers_workbook");
+    let changes = successful_tool(mcp.call_tool(
+        "workbook_changes_since",
+        json!({"session_id": session_id, "cursor": 1}),
+    ));
     assert_eq!(
-        delta["removed_materialized_cells"],
+        changes["removed_materialized_cells"],
         json!([{"sheet_id": 2, "sheet_name": "Data", "address": "B1"}])
     );
     let range = successful_tool(mcp.call_tool(
@@ -1541,7 +1546,7 @@ fn response_limit_failures_do_not_commit_session_edit_or_file_state() {
 }
 
 #[test]
-fn oversized_recalculation_response_still_installs_a_readable_and_savable_calculation() {
+fn a_recalculation_larger_than_a_response_pages_its_changed_cells() {
     let root = TestDirectory::new("recalculation-response-limit");
     let mut mcp = McpProcess::start(&root.path, &["--max-response-bytes", "1024"]);
     mcp.initialize();
@@ -1564,47 +1569,42 @@ fn oversized_recalculation_response_still_installs_a_readable_and_savable_calcul
         }),
     ));
 
-    let error = failed_tool(mcp.call_tool(
+    let installed = successful_tool(mcp.call_tool(
         "workbook_recalculate",
         json!({"session_id": session_id, "mode": "full"}),
     ));
-    assert_eq!(
-        error["code"],
-        "mcp.recalculation.response_byte_limit_exceeded"
-    );
-    assert_eq!(error["details"]["result_revision"], 1);
-    assert_eq!(error["details"]["delta_cursor"], 1);
-    assert_eq!(error["details"]["maximum_bytes"], 1024);
-    assert!(
-        error["details"]["actual_bytes"]
-            .as_u64()
-            .expect("actual response bytes")
-            > 1024
-    );
+    assert_eq!(installed["result_revision"], 1);
+    assert_eq!(installed["changed_cell_count"], 40);
 
-    let installed = successful_tool(mcp.call_tool(
-        "workbook_read_range",
-        json!({"session_id": session_id, "sheet": "Sheet1", "start": "A40", "end": "A40"}),
-    ));
+    let mut position = json!({"session_id": session_id});
+    let mut addresses = Vec::new();
+    let mut pages = 0;
+    loop {
+        let page = successful_tool(mcp.call_tool("workbook_changes_since", position.clone()));
+        assert_eq!(page["delta"], installed);
+        addresses.extend(
+            page["changed_cells"]
+                .as_array()
+                .expect("changed cells")
+                .iter()
+                .map(|change| {
+                    change["cell"]["address"]
+                        .as_str()
+                        .expect("address")
+                        .to_owned()
+                }),
+        );
+        pages += 1;
+        if page["next_cursor"].is_null() {
+            break;
+        }
+        position["cursor"] = page["next_cursor"].clone();
+        position["offset"] = page["next_offset"].clone();
+    }
+    assert!(pages > 1, "40 cells exceed one 1024-byte response");
     assert_eq!(
-        installed["cells"][0]["calculated"]["value"]["value"],
-        json!(40.0)
-    );
-    let output = root.path.join("oversized-recalculation.xlsx");
-    successful_tool(mcp.call_tool(
-        "workbook_save_as",
-        json!({"session_id": session_id, "path": output}),
-    ));
-    let reopened = successful_tool(mcp.call_tool("workbook_open", json!({"path": output})));
-    let saved = successful_tool(mcp.call_tool(
-        "workbook_read_range",
-        json!({
-            "session_id": reopened["session_id"], "sheet": "Sheet1", "start": "A40", "end": "A40"
-        }),
-    ));
-    assert_eq!(
-        saved["cells"][0]["source_value"],
-        json!({"kind": "number", "value": 40.0})
+        addresses,
+        (1..=40).map(|row| format!("A{row}")).collect::<Vec<_>>()
     );
 
     let (status, _, _) = mcp.finish();
@@ -2818,7 +2818,7 @@ fn formulas_are_evaluated_over_stdio_without_writing() {
         "workbook_changes_since",
         json!({"session_id": session_id, "cursor": 0}),
     ));
-    assert_eq!(deltas["deltas"], json!([]));
+    assert_eq!(deltas["delta"], Value::Null);
     let invalid = failed_tool(mcp.call_tool(
         "workbook_evaluate_formula",
         json!({"session_id": session_id, "sheet": "Sheet1", "address": "B1", "formula": "A1"}),

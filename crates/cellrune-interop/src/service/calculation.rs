@@ -3,13 +3,15 @@
 use cellrune::{CancellationToken, CompletedCalculation, PreparedCalculation};
 
 use super::WorkbookSession;
+use super::query::normalized_limit;
 use crate::convert::{
-    calculation_delta, calculation_delta_page, calculation_options, calculation_report,
-    recalculation_mode,
+    calculation_delta, calculation_delta_cell, calculation_delta_page, calculation_delta_summary,
+    calculation_options, calculation_report, count_u64, recalculation_mode,
 };
 use crate::{
-    CalculationDeltaDto, CalculationDeltaPageDto, CalculationOptionsDto, CalculationReportDto,
-    InteropError, RecalculationModeDto,
+    CalculationDeltaCellPageDto, CalculationDeltaDto, CalculationDeltaPageDto,
+    CalculationOptionsDto, CalculationReportDto, INTEROP_SCHEMA_VERSION, InteropError,
+    RecalculationModeDto,
 };
 
 impl WorkbookSession {
@@ -192,6 +194,78 @@ impl WorkbookSession {
         Ok(calculation_delta_page(&page, &|id| {
             self.result_cell_reference(id)
         }))
+    }
+
+    /// Reads one page of the cells of the first installed delta after an exclusive cursor: its
+    /// changed cells, then its removed ones. `offset` and `limit` count those cells together, and
+    /// `next_cursor` with `next_offset` continue through the delta and into the ones after it.
+    ///
+    /// [`Self::changes_since`] returns whole deltas; this serves a transport that cannot send one.
+    ///
+    /// # Errors
+    ///
+    /// Returns a stable cursor, page-limit, or page-offset error.
+    pub fn changed_cells_since(
+        &self,
+        cursor: u64,
+        offset: u64,
+        limit: u32,
+    ) -> Result<CalculationDeltaCellPageDto, InteropError> {
+        let limit = normalized_limit(limit)? as usize;
+        let page = self.engine.changes_since(cursor, 1)?;
+        let Some(delta) = page.deltas().first() else {
+            if offset > 0 {
+                return Err(InteropError::page_offset());
+            }
+            return Ok(CalculationDeltaCellPageDto {
+                schema_version: INTEROP_SCHEMA_VERSION,
+                requested_cursor: cursor,
+                delta: None,
+                offset,
+                changed_cells: Vec::new(),
+                removed_materialized_cells: Vec::new(),
+                next_cursor: None,
+                next_offset: None,
+            });
+        };
+        let changed = delta.changed_cells();
+        let removed = delta.removed_materialized_cells();
+        let total = changed.len() + removed.len();
+        let start = usize::try_from(offset)
+            .ok()
+            .filter(|start| *start <= total)
+            .ok_or_else(InteropError::page_offset)?;
+        let end = start.saturating_add(limit).min(total);
+        let reference = |id| self.result_cell_reference(id);
+        let changed_cells = changed
+            .get(start.min(changed.len())..end.min(changed.len()))
+            .unwrap_or_default()
+            .iter()
+            .map(|change| calculation_delta_cell(change, &reference))
+            .collect();
+        let removed_materialized_cells = removed
+            .get(start.saturating_sub(changed.len())..end.saturating_sub(changed.len()))
+            .unwrap_or_default()
+            .iter()
+            .map(|cell| reference(*cell))
+            .collect();
+        let (next_cursor, next_offset) = if end < total {
+            // The delta's own position rather than the caller's cursor: a zero cursor means the
+            // oldest delta still kept, which can be another one by the next call.
+            (Some(delta.cursor().saturating_sub(1)), Some(count_u64(end)))
+        } else {
+            (page.next_cursor(), page.next_cursor().map(|_| 0))
+        };
+        Ok(CalculationDeltaCellPageDto {
+            schema_version: INTEROP_SCHEMA_VERSION,
+            requested_cursor: cursor,
+            delta: Some(calculation_delta_summary(delta)),
+            offset,
+            changed_cells,
+            removed_materialized_cells,
+            next_cursor,
+            next_offset,
+        })
     }
 
     pub(super) fn require_active_recalculation(&self, request_id: u64) -> Result<(), InteropError> {

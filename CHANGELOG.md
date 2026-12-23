@@ -56,6 +56,10 @@ inventories, and measurements belong in the linked documentation rather than in 
 - A `value` given with the kind `blank` is refused as an unknown field in Python, MCP, and edits
   read from JSON by `cellrune-interop`, where it was ignored: leave it out, or give the kind the
   value has.
+- `workbook_recalculate` of the MCP server returns the counts, revisions, and cursor of the
+  calculation, and `workbook_changes_since` returns the changed cells in pages that fit a response,
+  where a change larger than a response could not be read: read the cells with
+  `workbook_changes_since` and pass both `next_cursor` and `next_offset` back.
 
 ### Removed
 
@@ -72,6 +76,9 @@ inventories, and measurements belong in the linked documentation rather than in 
   `SetTableRange` now reports as `validation.table_range_overlap`.
 - `preview_recalculation` of the Rust interop session is removed; `install_recalculation` returns
   the same delta.
+- The MCP error code `mcp.recalculation.response_byte_limit_exceeded` and the `result_revision` and
+  `delta_cursor` error details are removed, because a recalculation response no longer grows with
+  the workbook.
 
 ### Fixed
 

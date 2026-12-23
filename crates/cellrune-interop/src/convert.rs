@@ -1,8 +1,8 @@
 use cellrune::{
     ArithmeticSemantics, CalculationCellId, CalculationCellResult, CalculationDecisionReason,
-    CalculationDelta, CalculationDeltaPage, CalculationExecutionMode, CalculationIssue,
-    CalculationLimits, CalculationOptions, CalculationSnapshot, CellAddress, CellContent,
-    CellValue, EditReceipt, ExcelError, FinancialSolverSemantics, FiniteNumber,
+    CalculationDelta, CalculationDeltaCell, CalculationDeltaPage, CalculationExecutionMode,
+    CalculationIssue, CalculationLimits, CalculationOptions, CalculationSnapshot, CellAddress,
+    CellContent, CellValue, EditReceipt, ExcelError, FinancialSolverSemantics, FiniteNumber,
     InstallDeltaBasisReason, Locale, LocaleProfile, MaterializedResultOrigin, NumberFormat,
     NumberFormatKind, ReadLimits, RecalculationMode, RecalculationWriteOptions,
     RecalculationWritePolicy, SavedResult, SheetId, SheetVisibility, TransactionDetailItem,
@@ -15,16 +15,16 @@ use cellrune::{
 use crate::diagnostic::diagnostic_dto;
 use crate::{
     ArithmeticSemanticsDto, CalculationDeltaCellDto, CalculationDeltaDto, CalculationDeltaPageDto,
-    CalculationIssueDto, CalculationLimitOptionsDto, CalculationLimitsDto, CalculationOptionsDto,
-    CalculationOptionsReportDto, CalculationReportDto, CalculationResultDto, CellDto,
-    CellReferenceDto, CellValueDto, EditReceiptDto, EditWriteReportDto,
-    FinancialSolverSemanticsDto, INTEROP_SCHEMA_VERSION, InteropError, LocaleDto, LocaleProfileDto,
-    MAX_WRITE_REPORT_DIAGNOSTICS, MaterializedResultOriginDto, NumberFormatDto,
-    ProviderIdentityDto, ReadLimitOptionsDto, RecalculationModeDto, SavedValueStateDto,
-    TransactionDetailCountsDto, TransactionDetailItemDto, TransactionDetailSectionDto,
-    TransactionImpactCoverageDto, TransactionImpactPageDto, WorkbookFingerprintDto,
-    WorkbookTransactionReceiptDto, WorkbookTransactionReportDto, WritableCellValueDto,
-    WriteLimitOptionsDto, WriteOptionsDto, WriteReportDto,
+    CalculationDeltaSummaryDto, CalculationIssueDto, CalculationLimitOptionsDto,
+    CalculationLimitsDto, CalculationOptionsDto, CalculationOptionsReportDto, CalculationReportDto,
+    CalculationResultDto, CellDto, CellReferenceDto, CellValueDto, EditReceiptDto,
+    EditWriteReportDto, FinancialSolverSemanticsDto, INTEROP_SCHEMA_VERSION, InteropError,
+    LocaleDto, LocaleProfileDto, MAX_WRITE_REPORT_DIAGNOSTICS, MaterializedResultOriginDto,
+    NumberFormatDto, ProviderIdentityDto, ReadLimitOptionsDto, RecalculationModeDto,
+    SavedValueStateDto, TransactionDetailCountsDto, TransactionDetailItemDto,
+    TransactionDetailSectionDto, TransactionImpactCoverageDto, TransactionImpactPageDto,
+    WorkbookFingerprintDto, WorkbookTransactionReceiptDto, WorkbookTransactionReportDto,
+    WritableCellValueDto, WriteLimitOptionsDto, WriteOptionsDto, WriteReportDto,
 };
 
 pub(crate) fn workbook_fingerprint(value: WorkbookFingerprint) -> WorkbookFingerprintDto {
@@ -621,35 +621,56 @@ pub(crate) fn calculation_delta(
         changed_cells: delta
             .changed_cells()
             .iter()
-            .map(|change| {
-                let (origin, anchor, range) = match change.origin() {
-                    MaterializedResultOrigin::DirectFormula => ("direct_formula", None, None),
-                    MaterializedResultOrigin::LegacyArray { anchor, range } => (
-                        "legacy_array",
-                        Some(reference(anchor)),
-                        Some(range_text(range.start(), range.end())),
-                    ),
-                    MaterializedResultOrigin::DynamicSpill { anchor, range } => (
-                        "dynamic_spill",
-                        Some(reference(anchor)),
-                        Some(range_text(range.start(), range.end())),
-                    ),
-                    _ => ("unknown", None, None),
-                };
-                CalculationDeltaCellDto {
-                    cell: reference(change.cell()),
-                    origin: origin.to_owned(),
-                    anchor,
-                    range,
-                    result: result_to_dto(change.result(), reference),
-                }
-            })
+            .map(|change| calculation_delta_cell(change, reference))
             .collect(),
         removed_materialized_cells: delta
             .removed_materialized_cells()
             .iter()
             .map(|cell| reference(*cell))
             .collect(),
+    }
+}
+
+pub(crate) fn calculation_delta_cell(
+    change: &CalculationDeltaCell,
+    reference: &impl Fn(CalculationCellId) -> CellReferenceDto,
+) -> CalculationDeltaCellDto {
+    let (origin, anchor, range) = match change.origin() {
+        MaterializedResultOrigin::DirectFormula => ("direct_formula", None, None),
+        MaterializedResultOrigin::LegacyArray { anchor, range } => (
+            "legacy_array",
+            Some(reference(anchor)),
+            Some(range_text(range.start(), range.end())),
+        ),
+        MaterializedResultOrigin::DynamicSpill { anchor, range } => (
+            "dynamic_spill",
+            Some(reference(anchor)),
+            Some(range_text(range.start(), range.end())),
+        ),
+        _ => ("unknown", None, None),
+    };
+    CalculationDeltaCellDto {
+        cell: reference(change.cell()),
+        origin: origin.to_owned(),
+        anchor,
+        range,
+        result: result_to_dto(change.result(), reference),
+    }
+}
+
+pub(crate) fn calculation_delta_summary(delta: &CalculationDelta) -> CalculationDeltaSummaryDto {
+    CalculationDeltaSummaryDto {
+        schema_version: INTEROP_SCHEMA_VERSION,
+        cursor: delta.cursor(),
+        base_revision: delta.base_revision(),
+        result_revision: delta.result_revision(),
+        mode: execution_mode_name(delta.mode()).to_owned(),
+        reason: decision_reason_name(delta.reason()).to_owned(),
+        dirty_count: count_u64(delta.dirty_count()),
+        evaluated_count: count_u64(delta.evaluated_count()),
+        parsed_formula_count: count_u64(delta.parsed_formula_count()),
+        changed_cell_count: count_u64(delta.changed_cells().len()),
+        removed_materialized_cell_count: count_u64(delta.removed_materialized_cells().len()),
     }
 }
 

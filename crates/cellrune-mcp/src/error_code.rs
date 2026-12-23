@@ -37,8 +37,6 @@ pub(crate) enum McpCode {
     SessionUnavailable,
     /// MCP response exceeds the configured byte limit.
     ResponseByteLimitExceeded,
-    /// Recalculation was installed, but its delta response exceeds the configured byte limit.
-    RecalculationResponseByteLimitExceeded,
     /// MCP response serialization failed.
     ResponseSerializationFailed,
     /// Blocking workbook operation failed.
@@ -72,9 +70,6 @@ impl McpCode {
             Self::SessionIdExhausted => "mcp.session.id_exhausted",
             Self::SessionUnavailable => "mcp.session.unavailable",
             Self::ResponseByteLimitExceeded => "mcp.response.byte_limit_exceeded",
-            Self::RecalculationResponseByteLimitExceeded => {
-                "mcp.recalculation.response_byte_limit_exceeded"
-            }
             Self::ResponseSerializationFailed => "mcp.response.serialization_failed",
             Self::WorkerFailed => "mcp.worker.failed",
             Self::ResourceNotFound => "mcp.resource.not_found",

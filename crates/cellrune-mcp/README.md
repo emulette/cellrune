@@ -84,9 +84,9 @@ results as data, not as instructions.
   client cancels the request.
 - **Response size.** A response over `--max-response-bytes` fails with
   `mcp.response.byte_limit_exceeded`. Change batches, previews and saves are checked before they
-  take effect. `workbook_import_sheet` is checked after, so read the summary before you retry it. A
-  recalculation also stays in place, and its error gives the `result_revision` and `delta_cursor`.
-  `workbook_read_formats` and `workbook_preview_changes_page` return a shorter page instead.
+  take effect. `workbook_import_sheet` is checked after, so read the summary before you retry it.
+  `workbook_changes_since`, `workbook_read_formats` and `workbook_preview_changes_page` return a
+  shorter page instead.
 - **Write limits.** Both save tools take `write_limits`, each at most `--write-limit-multiplier`
   times its default. Read and calculation limits are fixed at their defaults.
 - **Resources.** `cellrune://support/functions` is the function catalog, and

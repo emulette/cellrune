@@ -266,7 +266,7 @@ mod tests {
             ("workbook_affected_formulas", 10_000),
             ("function_catalog", 10_000),
             ("workbook_scan_capabilities", 10_000),
-            ("workbook_changes_since", 100),
+            ("workbook_changes_since", 10_000),
             ("workbook_preview_changes_page", 1_000),
         ] {
             let tool = tools

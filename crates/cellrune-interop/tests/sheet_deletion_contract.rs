@@ -1,8 +1,8 @@
 use cellrune_interop::{
-    CalculationOptionsDto, CalculationResultDto, CalculationTargetDto, CellReferenceDto,
-    CellValueDto, EditBatchDto, EditBatchV2Dto, InteropErrorKind, RecalculationModeDto,
-    TargetCalculationRequestDto, TransactionDetailSectionDto, WorkbookChangeDto,
-    WorkbookChangeV2Dto, WorkbookSession, WritableCellValueDto,
+    CalculationDeltaSummaryDto, CalculationOptionsDto, CalculationResultDto, CalculationTargetDto,
+    CellReferenceDto, CellValueDto, EditBatchDto, EditBatchV2Dto, InteropErrorKind,
+    RecalculationModeDto, TargetCalculationRequestDto, TransactionDetailSectionDto,
+    WorkbookChangeDto, WorkbookChangeV2Dto, WorkbookSession, WritableCellValueDto,
 };
 
 /// `Sheet1` reads `Data` directly and through a 3-D range; `Data` holds a formula of its own.
@@ -279,4 +279,82 @@ fn targeted_calculation_and_previews_follow_a_deleted_sheet() {
             .iter()
             .all(|sheet| sheet.name != "Data")
     );
+}
+
+#[test]
+fn cell_pages_continue_through_every_retained_delta() {
+    let mut session = session();
+    let revision = session.summary().semantic_revision;
+    session
+        .apply_changes(
+            revision,
+            EditBatchDto {
+                changes: vec![WorkbookChangeDto::DeleteSheet {
+                    sheet: "Data".to_owned(),
+                }],
+            },
+        )
+        .expect("delete Data");
+    session
+        .recalculate(RecalculationModeDto::Auto, CalculationOptionsDto::default())
+        .expect("recalculate");
+    let deltas = session.changes_since(0, 0).expect("whole deltas").deltas;
+    assert_eq!(deltas.len(), 2);
+    assert!(!deltas[1].changed_cells.is_empty());
+    assert!(!deltas[1].removed_materialized_cells.is_empty());
+
+    for limit in 1..=5 {
+        let mut paged = Vec::<(u64, Vec<_>, Vec<_>)>::new();
+        let mut position = Some((0, 0));
+        while let Some((cursor, offset)) = position {
+            let page = session
+                .changed_cells_since(cursor, offset, limit)
+                .expect("cell page");
+            let summary = page.delta.expect("a delta follows the cursor");
+            assert!(
+                page.changed_cells.len() + page.removed_materialized_cells.len() <= limit as usize
+            );
+            if paged
+                .last()
+                .is_none_or(|(cursor, ..)| *cursor != summary.cursor)
+            {
+                let whole = deltas
+                    .iter()
+                    .find(|delta| delta.cursor == summary.cursor)
+                    .expect("the same delta");
+                assert_eq!(summary, CalculationDeltaSummaryDto::from(whole));
+                paged.push((summary.cursor, Vec::new(), Vec::new()));
+            }
+            let (_, changed, removed) = paged.last_mut().expect("current delta");
+            changed.extend(page.changed_cells);
+            removed.extend(page.removed_materialized_cells);
+            position = page.next_cursor.zip(page.next_offset);
+            assert_eq!(page.next_cursor.is_some(), page.next_offset.is_some());
+        }
+        assert_eq!(
+            paged,
+            deltas
+                .iter()
+                .map(|delta| (
+                    delta.cursor,
+                    delta.changed_cells.clone(),
+                    delta.removed_materialized_cells.clone()
+                ))
+                .collect::<Vec<_>>()
+        );
+    }
+
+    let last = deltas[1].cursor;
+    let caught_up = session.changed_cells_since(last, 0, 0).expect("caught up");
+    assert_eq!((caught_up.delta, caught_up.next_cursor), (None, None));
+    for (cursor, offset, limit, code) in [
+        (last, 1, 0, "interop.page.offset_out_of_range"),
+        (0, 100, 0, "interop.page.offset_out_of_range"),
+        (0, 0, 10_001, "interop.page.limit_exceeded"),
+    ] {
+        let error = session
+            .changed_cells_since(cursor, offset, limit)
+            .expect_err("out of bounds");
+        assert_eq!(error.code(), code);
+    }
 }

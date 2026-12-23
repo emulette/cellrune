@@ -413,6 +413,12 @@ oldest one kept; any other cursor from before it fails with `session.delta_curso
 reread what you need. Deltas name a deleted sheet's cells by
 the name it had.
 
+MCP's `workbook_recalculate` returns a delta with the numbers of cells, `changed_cell_count` and
+`removed_materialized_cell_count`, instead of the cells. `workbook_changes_since(cursor, offset,
+limit)` returns those of the first delta after the cursor in pages, that delta without its cells as
+`delta`, and `next_cursor` with `next_offset` for the next page, which goes on into the later
+deltas.
+
 ### Selected cells
 
 A target is a `sheet` and `start`, with an optional `end`. The result is separate from the session's

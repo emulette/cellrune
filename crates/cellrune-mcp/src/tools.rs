@@ -1,6 +1,6 @@
 use cellrune_interop::{
-    ArithmeticSemanticsDto, CalculationDeltaDto, CalculationDeltaPageDto,
-    CalculationLimitOptionsDto, CalculationOptionsDto,
+    ArithmeticSemanticsDto, CalculationDeltaCellPageDto, CalculationDeltaDto,
+    CalculationDeltaSummaryDto, CalculationLimitOptionsDto, CalculationOptionsDto,
     CancellationToken as WorkbookCancellationToken, CapabilityPageDto, CellFormatPageDto,
     CommentPageDto, CompletedRecalculation, CsvReadOptionsDto, CsvWriteRequestDto,
     DataValidationPageDto, DefinedNameInspectionDto, DefinedNameInspectionRequestDto,
@@ -14,6 +14,7 @@ use cellrune_interop::{
 };
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::{Json, tool, tool_router};
+use serde::Serialize;
 use tokio::task::JoinError;
 use tokio_util::sync::CancellationToken;
 
@@ -419,7 +420,18 @@ workbook content returned verbatim.",
             offset: args.offset,
             limit: args.limit,
         };
-        let page = self.fitting_format_page(&*handle.workbook().lock().await, request)?;
+        let workbook = handle.workbook().lock().await;
+        let page = self.fitting_page(
+            args.limit,
+            |page: &CellFormatPageDto| page.cells.len(),
+            |limit| {
+                Ok(workbook.read_formats(&RangeRequestDto {
+                    limit,
+                    ..request.clone()
+                })?)
+            },
+        )?;
+        drop(workbook);
         self.sessions.touch(&args.session_id)?;
         Ok(Json(page))
     }
@@ -916,7 +928,7 @@ are not MCP tools.",
         self.bounded_json(page)
     }
 
-    /// Scan formula support without executing formulas.    /// Scan formula support without executing formulas.
+    /// Scan formula support without executing formulas.
     #[tool(
         name = "workbook_scan_capabilities",
         input_schema = crate::schema::mcp_schema::<CapabilityArgs>(),
@@ -1147,13 +1159,12 @@ tables create_table and copy_sheet create.",
     #[tool(
         name = "workbook_recalculate",
         input_schema = crate::schema::mcp_schema::<RecalculateArgs>(),
-        output_schema = crate::schema::mcp_schema::<CalculationDeltaDto>(),
+        output_schema = crate::schema::mcp_schema::<CalculationDeltaSummaryDto>(),
         description = "Recalculate formulas already stored in the workbook session. Auto mode \
-chooses a safe incremental pass or falls back to full calculation. The result is a bounded delta \
-with actual mode, reason, revisions, evaluated count, changed cells, and removals. A completed \
-calculation is always installed; when its delta exceeds the server byte limit, the error \
-mcp.recalculation.response_byte_limit_exceeded reports the installed result_revision and \
-delta_cursor, and range reads and Save As use the installed results.",
+chooses a safe incremental pass or falls back to full calculation. The result is the installed \
+calculation's actual mode, reason, revisions, cursor, and counts, without cells: read values with \
+workbook_read_range, or the changed cells with workbook_changes_since, whose cursor is \
+exclusive: pass one less than the returned cursor.",
         annotations(
             title = "Recalculate workbook",
             read_only_hint = false,
@@ -1166,7 +1177,7 @@ delta_cursor, and range reads and Save As use the installed results.",
         &self,
         Parameters(args): Parameters<RecalculateArgs>,
         cancellation: CancellationToken,
-    ) -> Result<Json<CalculationDeltaDto>, McpError> {
+    ) -> Result<Json<CalculationDeltaSummaryDto>, McpError> {
         let handle = self.sessions.get(&args.session_id)?;
         let prepared = {
             let mut workbook = handle.workbook().lock().await;
@@ -1220,16 +1231,21 @@ delta_cursor, and range reads and Save As use the installed results.",
             install_recalculation(&mut workbook, request_id, completed)?
         };
         self.sessions.touch(&args.session_id)?;
-        self.installed_recalculation_json(delta)
+        // Installed already, and a few counts whatever the workbook holds, so its size is not
+        // checked.
+        Ok(Json(CalculationDeltaSummaryDto::from(&delta)))
     }
 
-    /// Return a bounded cursor page of installed recalculation deltas.
+    /// Return one page of the cells installed recalculations changed.
     #[tool(
         name = "workbook_changes_since",
         input_schema = crate::schema::mcp_schema::<ChangesSinceArgs>(),
-        output_schema = crate::schema::mcp_schema::<CalculationDeltaPageDto>(),
-        description = "Return complete installed recalculation deltas after an exclusive cursor. \
-Use next_cursor to continue until it is absent.",
+        output_schema = crate::schema::mcp_schema::<CalculationDeltaCellPageDto>(),
+        description = "Read one page of the cells changed by the first installed recalculation after \
+an exclusive cursor: changed cells with their results, then cells whose results are gone, with \
+the recalculation's summary in delta. The page is the longest prefix of the requested cells that \
+fits the server response byte limit. Pass next_cursor and next_offset back to continue through \
+that recalculation and the later ones, until next_cursor is null.",
         annotations(
             title = "Read workbook calculation deltas",
             read_only_hint = true,
@@ -1241,15 +1257,19 @@ Use next_cursor to continue until it is absent.",
     async fn workbook_changes_since(
         &self,
         Parameters(args): Parameters<ChangesSinceArgs>,
-    ) -> Result<Json<CalculationDeltaPageDto>, McpError> {
+    ) -> Result<Json<CalculationDeltaCellPageDto>, McpError> {
         let handle = self.sessions.get(&args.session_id)?;
-        let page = handle
-            .workbook()
-            .lock()
-            .await
-            .changes_since(args.cursor, args.limit)?;
+        let workbook = handle.workbook().lock().await;
+        let page = self.fitting_page(
+            args.limit,
+            |page: &CalculationDeltaCellPageDto| {
+                page.changed_cells.len() + page.removed_materialized_cells.len()
+            },
+            |limit| Ok(workbook.changed_cells_since(args.cursor, args.offset, limit)?),
+        )?;
+        drop(workbook);
         self.sessions.touch(&args.session_id)?;
-        self.bounded_json(page)
+        Ok(Json(page))
     }
 
     /// Calculate and retain an immutable edit preview without changing the live workbook.
@@ -1588,27 +1608,7 @@ false by default and also requires server-level overwrite opt-in.",
     }
 }
 
-impl CellruneMcpServer {
-    /// Returns an installed delta, or reports its installed position when it cannot be sent.
-    fn installed_recalculation_json(
-        &self,
-        delta: CalculationDeltaDto,
-    ) -> Result<Json<CalculationDeltaDto>, McpError> {
-        let actual_bytes = json_size(&delta)?;
-        let maximum_bytes = self.config.max_response_bytes();
-        if actual_bytes > maximum_bytes {
-            return Err(McpError::recalculation_response_too_large(
-                delta.result_revision,
-                delta.cursor,
-                actual_bytes as u64,
-                maximum_bytes as u64,
-            ));
-        }
-        Ok(Json(delta))
-    }
-}
-
-/// Installs a completed calculation regardless of how large its delta response is.
+/// Installs a completed calculation, or releases its request when it is stale.
 fn install_recalculation(
     workbook: &mut WorkbookSession,
     request_id: u64,
@@ -1669,37 +1669,28 @@ fn worker_error(error: JoinError) -> McpError {
 }
 
 impl CellruneMcpServer {
-    /// Returns the longest complete row-major prefix of a format page that fits the response byte
-    /// limit, as the preview pages do, so a range whose formats exceed the limit still pages.
-    fn fitting_format_page(
+    /// Returns the page `page_for` gives for `limit`, or the longest shorter one that fits the
+    /// response byte limit, so that items too large for one response still page. `items` counts
+    /// what a page holds.
+    fn fitting_page<T: Serialize>(
         &self,
-        workbook: &WorkbookSession,
-        mut request: RangeRequestDto,
-    ) -> Result<CellFormatPageDto, McpError> {
+        limit: u32,
+        items: impl Fn(&T) -> usize,
+        mut page_for: impl FnMut(u32) -> Result<T, McpError>,
+    ) -> Result<T, McpError> {
         let maximum = self.config.max_response_bytes();
-        let full = workbook.read_formats(&request)?;
-        let full_bytes = json_size(&full)?;
-        if full_bytes <= maximum {
+        let full = page_for(limit)?;
+        if json_size(&full)? <= maximum {
             return Ok(full);
         }
-        let mut page_for = |cells: usize| -> Result<(CellFormatPageDto, usize), McpError> {
-            request.limit = u32::try_from(cells).unwrap_or(u32::MAX);
-            let page = workbook.read_formats(&request)?;
-            let bytes = json_size(&page)?;
-            Ok((page, bytes))
-        };
-        let (single, single_bytes) = page_for(1)?;
-        if single_bytes > maximum {
-            return Err(McpError::response_too_large(
-                single_bytes as u64,
-                maximum as u64,
-            ));
-        }
-        let (mut accepted, mut lower, mut upper) = (single, 1, full.cells.len() - 1);
+        let mut accepted = page_for(1)?;
+        self.ensure_json_size(&accepted)?;
+        let mut lower = 1;
+        let mut upper = u32::try_from(items(&full).saturating_sub(1)).unwrap_or(u32::MAX);
         while lower < upper {
             let candidate = lower + (upper - lower).div_ceil(2);
-            let (page, bytes) = page_for(candidate)?;
-            if bytes <= maximum {
+            let page = page_for(candidate)?;
+            if json_size(&page)? <= maximum {
                 lower = candidate;
                 accepted = page;
             } else {

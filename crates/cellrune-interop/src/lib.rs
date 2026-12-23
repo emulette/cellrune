@@ -11,6 +11,7 @@ mod change_dto;
 mod convert;
 mod csv;
 mod dependencies;
+mod detail_dto;
 mod diagnostic;
 mod dto;
 mod error;
@@ -41,6 +42,7 @@ pub use dependencies::{
     AffectedFormulaPageDto, CellDependencyRequestDto, DependentDto, DependentPageDto, PrecedentDto,
     PrecedentPageDto,
 };
+pub use detail_dto::{CalculationDeltaCellPageDto, CalculationDeltaSummaryDto};
 pub use diagnostic::{
     DiagnosticDto, DiagnosticLocationDto, DiagnosticPageDto, MAX_WRITE_REPORT_DIAGNOSTICS,
     WorkbookPageRequestDto,

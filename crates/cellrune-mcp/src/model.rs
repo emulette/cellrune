@@ -394,7 +394,7 @@ pub(crate) struct TargetCalculationOptionsArgs {
     pub(crate) financial_solver_semantics: FinancialSolverSemanticsDto,
 }
 
-/// Input for a page of installed recalculation deltas.
+/// Input for one page of the cells an installed recalculation changed.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ChangesSinceArgs {
@@ -403,9 +403,13 @@ pub(crate) struct ChangesSinceArgs {
     /// Exclusive installed-delta cursor; omitted or zero starts at the earliest retained delta.
     #[serde(default)]
     pub(crate) cursor: u64,
-    /// Delta count; omitted or zero selects the session default, with a hard maximum of 100.
+    /// Zero-based offset among the cells of the first delta after the cursor; pass `next_offset`
+    /// back with `next_cursor`.
     #[serde(default)]
-    #[schemars(range(max = 100))]
+    pub(crate) offset: u64,
+    /// Cell count; omitted or zero selects the server default, with a hard maximum of 10,000.
+    #[serde(default)]
+    #[schemars(range(max = 10_000))]
     pub(crate) limit: u32,
 }
 

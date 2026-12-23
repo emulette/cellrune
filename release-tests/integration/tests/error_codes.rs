@@ -88,7 +88,6 @@ fn mcp_codes() -> Vec<&'static str> {
         SessionIdExhausted,
         SessionUnavailable,
         ResponseByteLimitExceeded,
-        RecalculationResponseByteLimitExceeded,
         ResponseSerializationFailed,
         WorkerFailed,
         ResourceNotFound,
