@@ -115,6 +115,8 @@ inventories, and measurements belong in the linked documentation rather than in 
   and a comma followed by a literal and a digit placeholder no longer divides by 1,000.
 - `TEXT` of a negative date is `#VALUE!` in the 1900 date system and shows a minus sign in the 1904
   one.
+- `LET` takes names shaped like cells, so `LET(A1,1,A1+1)` is 2 instead of `#VALUE!`, and a name or
+  parameter shaped like a column is that name in a range such as `a:b`, not the column.
 
 ## [0.2.2] - 2026-12-01
 

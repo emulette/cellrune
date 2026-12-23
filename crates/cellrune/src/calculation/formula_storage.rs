@@ -256,8 +256,38 @@ mod tests {
     }
 
     #[test]
+    fn locals_shaped_like_cells_store_apart_from_the_cells() {
+        for (authored, stored) in [
+            ("LET(a1,1,A1+1)", "_xlfn.LET(_xlpm.a1,1,_xlpm.A1+1)"),
+            (
+                "LET(A1,A1+1,A1*$A$1)+A1",
+                "_xlfn.LET(_xlpm.A1,A1+1,_xlpm.A1*$A$1)+A1",
+            ),
+            (
+                "LET(B2,C3,SUM(A1:B2,B2:C3))",
+                "_xlfn.LET(_xlpm.B2,C3,SUM(A1:_xlpm.B2,_xlpm.B2:C3))",
+            ),
+            (
+                "LET(A,C3,SUM(A:A,$A:A,A$1))",
+                "_xlfn.LET(_xlpm.A,C3,SUM(_xlpm.A:_xlpm.A,$A:A,A$1))",
+            ),
+            (
+                "LAMBDA(a,b,SUM(a:b))(A1,B2)",
+                "_xlfn.LAMBDA(_xlpm.a,_xlpm.b,SUM(_xlpm.a:_xlpm.b))(A1,B2)",
+            ),
+            (
+                "_xlfn.LET(_xlpm.A1,1,_xlpm.A1+A1)",
+                "_xlfn.LET(_xlpm.A1,1,_xlpm.A1+A1)",
+            ),
+        ] {
+            assert_eq!(storage_formula_text(authored), stored, "{authored}");
+            assert_eq!(storage_formula_text(stored), stored, "{authored}");
+        }
+    }
+
+    #[test]
     fn generated_formulas_keep_parsing_and_convert_once() {
-        const PIECES: [&str; 13] = [
+        const PIECES: [&str; 14] = [
             "@",
             "#",
             "(",
@@ -267,6 +297,7 @@ mod tests {
             "x",
             "SUM",
             "LET(x,",
+            "LET(A1,",
             "LAMBDA(x,",
             "BYROW(A1,",
             ":",

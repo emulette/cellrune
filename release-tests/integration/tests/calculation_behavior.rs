@@ -6135,7 +6135,7 @@ fn let_validates_names_duplicates_and_arity_before_evaluation() {
         (1, 2, "LET(x,1,X,2,x)"),
         (1, 3, "LET(R1C1,1,R1C1)"),
         (1, 4, "LET(c,1,c)"),
-        (1, 5, "LET(A1,1,A1)"),
+        (1, 5, "LET(C5,1,C5)"),
         (1, 6, "LET(r,1,r)"),
         (1, 7, "LET(valid,1,valid)"),
         (1, 8, "LET(Δ,2,δ+1)"),

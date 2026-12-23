@@ -454,13 +454,8 @@ fn lambda_and_let_accept_bare_row_and_column_axis_names() {
     ] {
         assert_eq!(result(formula, None), number(expected), "{formula}");
     }
-    // Excel rejects R1, C5, and RC1 at entry; A1-shaped names remain unsupported here.
-    for formula in [
-        "LET(R1,1,R1)",
-        "LET(RC1,1,RC1)",
-        "LET(A1,1,A1)",
-        "LAMBDA(RC,RC+1)(2)",
-    ] {
+    // Excel rejects R1, C5, and RC1 at entry.
+    for formula in ["LET(R1,1,R1)", "LET(RC1,1,RC1)", "LAMBDA(RC,RC+1)(2)"] {
         assert_eq!(result(formula, None), error(ExcelError::Value), "{formula}");
     }
 }

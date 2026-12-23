@@ -110,6 +110,10 @@ ToolPak functions, except as the weekend of `NETWORKDAYS.INTL` and `WORKDAY.INTL
 see the names in scope where they are written. A formula that ends with a function as its value
 is `#CALC!`, and a function used as an operand is `#VALUE!`.
 
+A name that `LET` declares may be shaped like a cell, except for `R` or `C` and a row or column
+number (`R1`, `C5`, `RC1`): `LET(A1,1,A1+1)` is 2. Within its scope `$A$1` and `Sheet1!A1` are still
+the cell. In stored text the name is `_xlpm.A1`, and a plain `A1` is the cell.
+
 ## Text read as a number
 
 Where a function needs a number, text reads as Excel reads a typed entry. Spaces around it are

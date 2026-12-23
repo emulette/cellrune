@@ -1055,3 +1055,38 @@ fn text_dates_may_name_their_month() {
         ],
     );
 }
+
+// Excel reads a name typed in LET as the local even where it is shaped like a cell. It also turns
+// the other plain cells of such an entry into undefined names, but reads them as cells from the
+// file, where the local is `_xlpm.A1`; the cases that use both hold what it calculates from that.
+#[test]
+fn let_names_may_be_shaped_like_cells() {
+    assert_results(
+        &[
+            ("A1", "10"),
+            ("A2", "20"),
+            ("B1", "30"),
+            ("B2", "40"),
+            ("C3", "7"),
+        ],
+        &[
+            ("LET(A1,1,A1+1)", "2"),
+            ("LET(a1,1,A1+1)", "2"),
+            ("LET(XFD1048576,1,XFD1048576+1)", "2"),
+            ("LET(C16385,1,C16385+1)", "2"),
+            ("LET(A1,1,A1%)", "0.01"),
+            ("LET(A1,1,@A1)", "1"),
+            ("LET(A1,1,A1#)", "#VALUE!"),
+            ("LET(A1,1,SUM(A1:B2))", "#VALUE!"),
+            ("LET(A1,1,(A1,B1))", "#VALUE!"),
+            ("LET(A1,2,LET(B1,A1,B1+A1))", "4"),
+            ("LET(A1,2,LET(A1,3,A1)+A1)", "5"),
+            ("LET(A1,1,INDIRECT(\"A1\"))", "10"),
+            ("LET(A,C3,SUM(A:A))", "7"),
+            ("LET(A1,B1,A1+1)", "31"),
+            ("LET(A1,A1+1,A1*2)", "22"),
+            ("LET(A1,B1,SUM(A1:B2))", "70"),
+            ("LET(A1,1,A1+Sheet1!A1)", "11"),
+        ],
+    );
+}

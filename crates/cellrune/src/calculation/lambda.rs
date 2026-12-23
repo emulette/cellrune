@@ -20,10 +20,16 @@ impl LocalNamePolicy {
         matches!(self, Self::Let)
     }
 
-    // Excel 16.0 accepts LET names shaped like R1C1 references (R1C1, R2C3, RC, R1C) and rejects
-    // the partial forms (R1, C5, RC1) at entry. LAMBDA parameters keep the conservative rule.
-    fn rejects_r1c1_forms(self) -> bool {
-        matches!(self, Self::Lambda)
+    // Excel 16.0 accepts LET names shaped like cells (A1, XFD1048576) and like R1C1 references
+    // (R1C1, R2C3, RC, R1C), and rejects the ones that end with the number of a row or a column
+    // (R1, C5, RC1) at entry. LAMBDA parameters keep the conservative rule.
+    fn conflicts_with_reference(self, name: &str) -> bool {
+        match self {
+            Self::Let => is_r1c1_line(name),
+            Self::Lambda => {
+                conflicts_with_a1_reference(name) || conflicts_with_r1c1_reference(name)
+            }
+        }
     }
 }
 
@@ -56,9 +62,7 @@ pub(super) fn validate_local_name(
     }) {
         return None;
     }
-    if conflicts_with_a1_reference(&canonical)
-        || (policy.rejects_r1c1_forms() && conflicts_with_r1c1_reference(&canonical))
-    {
+    if policy.conflicts_with_reference(&canonical) {
         return None;
     }
     Some(ValidatedLocalName(canonical))
@@ -170,6 +174,23 @@ fn conflicts_with_a1_reference(name: &str) -> bool {
             .checked_add(u32::from(byte.to_ascii_uppercase() - b'A' + 1))
     });
     column.is_some_and(|column| column <= EXCEL_MAX_COLUMNS) && row <= EXCEL_MAX_ROWS
+}
+
+/// Whether `name` is `R` or `C` with the number of a row or a column, or `RC` with that of a column.
+fn is_r1c1_line(name: &str) -> bool {
+    let upper = name.to_ascii_uppercase();
+    let (number, count) =
+        if let Some(column) = upper.strip_prefix("RC").or_else(|| upper.strip_prefix('C')) {
+            (column, EXCEL_MAX_COLUMNS)
+        } else if let Some(row) = upper.strip_prefix('R') {
+            (row, EXCEL_MAX_ROWS)
+        } else {
+            return false;
+        };
+    number.bytes().all(|byte| byte.is_ascii_digit())
+        && number
+            .parse::<u32>()
+            .is_ok_and(|number| (1..=count).contains(&number))
 }
 
 // Bare `R` and `C` are reserved only for defined names. Excel accepts them as LET and LAMBDA
@@ -364,8 +385,14 @@ mod tests {
 
     #[test]
     fn local_name_validation_rejects_reference_conflicts_and_policy_violations() {
-        for invalid in ["A1", "XFD1048576", "1name", "has space"] {
+        for invalid in ["R1", "R01", "C16384", "RC1", "1name", "has space"] {
             assert!(validate_local_name(invalid, LocalNamePolicy::Let).is_none());
+        }
+        for cell_like in ["A1", "XFD1048576", "C16385", "RC0", "AR1"] {
+            assert!(validate_local_name(cell_like, LocalNamePolicy::Let).is_some());
+        }
+        for cell in ["A1", "XFD1048576"] {
+            assert!(validate_local_name(cell, LocalNamePolicy::Lambda).is_none());
         }
         for r1c1_form in ["R1C1", "R2C3", "RC", "R1C"] {
             assert!(validate_local_name(r1c1_form, LocalNamePolicy::Let).is_some());

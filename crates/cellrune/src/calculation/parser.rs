@@ -3,7 +3,11 @@ use super::ast::{
     NumberLiteral, RefBody, Reference, RowRef, SheetPrefix, UnaryOp, column_number,
 };
 use super::error::ParseErrorCode;
-use super::functions::{builtin_callable, function_argument_is_callable, storage_builtin_callable};
+use super::functions::{
+    DynamicFunction, Evaluator, builtin_callable, function_argument_is_callable,
+    function_evaluator, storage_builtin_callable,
+};
+use super::lambda::{LocalNamePolicy, validate_local_name};
 use super::lexer::{LexError, SpannedToken, Token, TrimMode, lex_spanned};
 use super::limits::SAFE_FORMULA_NESTING_DEPTH;
 use super::structured_reference::parse_structured_reference;
@@ -96,6 +100,7 @@ fn parse_formula(
         node_count: 0,
         pending_trim: None,
         pending_items: Vec::new(),
+        reference_like_locals: Vec::new(),
     };
     let leading_prefix = parser.eat(&Token::Plus);
     let mut root = parser.parse_expr(0, true)?;
@@ -255,6 +260,10 @@ struct Parser<'a> {
     /// The call arguments and array elements still being parsed, innermost last, which a
     /// finished list leaves as a list of exactly its length.
     pending_items: Vec<Expr>,
+    /// The `LET` and `LAMBDA` names in scope that would otherwise read as a cell or a column, as
+    /// they are declared, innermost last. A name declared as `_xlpm.A1` is not among them: stored
+    /// text prefixes each use of a local, so its plain `A1` is the cell.
+    reference_like_locals: Vec<String>,
 }
 
 /// The depth and node count of a parsed subtree.
@@ -287,10 +296,20 @@ fn split_cell_ident(ident: &str) -> Option<(String, Option<u32>)> {
 }
 
 fn is_lambda_name(name: &str) -> bool {
-    super::functions::function_evaluator(name)
-        == Some(super::functions::Evaluator::Dynamic(
-            super::functions::DynamicFunction::Lambda,
-        ))
+    declared_name_policy(name) == Some(LocalNamePolicy::Lambda)
+}
+
+/// The rule for the names a call of the function `name` declares, when it declares any.
+fn declared_name_policy(name: &str) -> Option<LocalNamePolicy> {
+    match function_evaluator(name)? {
+        Evaluator::Dynamic(DynamicFunction::Let) => Some(LocalNamePolicy::Let),
+        Evaluator::Dynamic(DynamicFunction::Lambda) => Some(LocalNamePolicy::Lambda),
+        _ => None,
+    }
+}
+
+fn reads_as_cell_or_column(ident: &str) -> bool {
+    split_cell_ident(ident).is_some_and(|(letters, _)| column_number(&letters).is_some())
 }
 
 fn can_be_reference_expression(expr: &Expr) -> bool {
@@ -564,7 +583,7 @@ impl Parser<'_> {
                     break;
                 }
                 self.cursor += 1;
-                let (args, end) = self.parse_call_args()?;
+                let (args, end) = self.parse_call_args(None)?;
                 let span = left.span.merge(end);
                 left = self.track(
                     Expr::Invoke {
@@ -892,7 +911,7 @@ impl Parser<'_> {
         }
         if self.token(1) == Some(&Token::LParen) {
             self.cursor += 2;
-            let (mut args, end) = self.parse_call_args()?;
+            let (mut args, end) = self.parse_call_args(declared_name_policy(&ident))?;
             let span = start.merge(end);
             if ident.eq_ignore_ascii_case("_xlfn.SINGLE") && args.len() == 1 {
                 let operand = self.strip_parens(args.remove(0));
@@ -918,6 +937,10 @@ impl Parser<'_> {
             }
             return self.track(Expr::Call { name: ident, args }, span);
         }
+        if self.at_reference_like_local() {
+            self.cursor += 1;
+            return self.track_name(ident, start);
+        }
         let snapshot = self.cursor;
         if let Ok((body, span)) = self.parse_ref_body() {
             return self.track_with_components(
@@ -935,15 +958,36 @@ impl Parser<'_> {
         } else if ident.eq_ignore_ascii_case("FALSE") {
             self.track(Expr::Logical(false), start)
         } else {
-            self.track_with_components(
-                Expr::Name(ident),
-                start,
-                vec![SourceComponent::new(
-                    SourceComponentKind::DefinedName,
-                    start,
-                )],
-            )
+            self.track_name(ident, start)
         }
+    }
+
+    fn track_name(&mut self, name: String, span: SourceSpan) -> Result<SpannedExpr, ParseError> {
+        self.track_with_components(
+            Expr::Name(name),
+            span,
+            vec![SourceComponent::new(SourceComponentKind::DefinedName, span)],
+        )
+    }
+
+    /// Whether the next token uses a local that would otherwise read as a cell or a column. The
+    /// `A` of `A$1` is part of a cell.
+    fn at_reference_like_local(&self) -> bool {
+        !self.reference_like_locals.is_empty()
+            && matches!(self.token(0), Some(Token::Ident(ident))
+                if self
+                    .reference_like_locals
+                    .iter()
+                    .any(|local| local.eq_ignore_ascii_case(ident)))
+            && self.token(1) != Some(&Token::Dollar)
+    }
+
+    /// Whether the next argument of a call that follows `policy` declares a name that would
+    /// otherwise read as a cell or a column.
+    fn at_reference_like_declaration(&self, policy: LocalNamePolicy) -> bool {
+        self.token(1) == Some(&Token::Comma)
+            && matches!(self.token(0), Some(Token::Ident(ident))
+                if reads_as_cell_or_column(ident) && validate_local_name(ident, policy).is_some())
     }
 
     fn parse_qualified_target(
@@ -1247,19 +1291,53 @@ impl Parser<'_> {
     /// Parses call arguments up to the closing parenthesis. The parsed formula keeps the list, so
     /// it holds exactly its arguments: an `Expr` is large, and a growing list's spare capacity
     /// would double a one-argument call.
-    fn parse_call_args(&mut self) -> Result<(Vec<Expr>, SourceSpan), ParseError> {
+    ///
+    /// `declares` is the rule for the names that the call declares, when it declares any.
+    fn parse_call_args(
+        &mut self,
+        declares: Option<LocalNamePolicy>,
+    ) -> Result<(Vec<Expr>, SourceSpan), ParseError> {
         let first = self.pending_items.len();
-        let end = self.parse_call_items();
+        let outer_locals = self.reference_like_locals.len();
+        let end = self.parse_call_items(first, declares);
+        self.reference_like_locals.truncate(outer_locals);
         // A failed parse discards the whole formula, so only a finished list needs its items.
         let args = self.pending_items.drain(first..).collect();
         Ok((args, end?))
     }
 
-    fn parse_call_items(&mut self) -> Result<SourceSpan, ParseError> {
+    fn parse_call_items(
+        &mut self,
+        first: usize,
+        declares: Option<LocalNamePolicy>,
+    ) -> Result<SourceSpan, ParseError> {
         if let Some(end) = self.eat(&Token::RParen) {
             return Ok(end);
         }
+        // A LET name enters scope after its own value.
+        let mut awaiting_value = None;
         loop {
+            if let Some(policy) = declares
+                && (policy == LocalNamePolicy::Lambda
+                    || (self.pending_items.len() - first).is_multiple_of(2))
+            {
+                self.reference_like_locals.extend(awaiting_value.take());
+                if self.at_reference_like_declaration(policy)
+                    && let Some(SpannedToken {
+                        token: Token::Ident(name),
+                        span,
+                    }) = self.advance()
+                {
+                    let declared = self.track_name(name.clone(), span)?;
+                    self.pending_items.push(declared.expr);
+                    self.expect(&Token::Comma)?;
+                    match policy {
+                        LocalNamePolicy::Let => awaiting_value = Some(name),
+                        LocalNamePolicy::Lambda => self.reference_like_locals.push(name),
+                    }
+                    continue;
+                }
+            }
             if let Some(span) = self.eat(&Token::Comma) {
                 self.track_missing(span)?;
                 self.pending_items.push(Expr::Missing);
@@ -1410,7 +1488,14 @@ impl Parser<'_> {
                 _ => Err(self.error(ParseErrorCode::InvalidReference)),
             };
         }
-        let (second, second_span) = match self.parse_endpoint() {
+        let reads_local = !matches!(first, Endpoint::Column(ColRef { absolute: true, .. }))
+            && self.at_reference_like_local();
+        let second = if reads_local {
+            Err(self.error(ParseErrorCode::InvalidReference))
+        } else {
+            self.parse_endpoint()
+        };
+        let (second, second_span) = match second {
             Ok(second) => second,
             Err(error) => {
                 if let Endpoint::Cell(cell) = first {
