@@ -648,7 +648,7 @@ fn inserted_table_columns(
 
 /// Rewrites the formulas of a data validation on another sheet, which name the edited sheet only
 /// when qualified. Returns `None` when neither formula changes.
-fn rewritten_validation(
+pub(super) fn rewritten_validation(
     validation: &DataValidation,
     request: &FormulaRewriteRequest<'_>,
     sheet_id: SheetId,

@@ -1,8 +1,9 @@
 use crate::workbook::{NonWorksheetTabs, WorkbookSnapshotInput};
 use crate::{
-    CalculationHints, CellAddress, CellContent, CellRange, CellValue, DateSystem, EditBatch,
-    FormulaCell, FormulaDialect, FormulaMetadata, FormulaText, NumberFormat, Provenance,
-    SavedResult, Sheet, SheetId, SheetName, SheetVisibility, Table, TableColumn, TableId,
+    CalculationHints, CellAddress, CellContent, CellRange, CellValue, DataValidation,
+    DataValidationType, DateSystem, DefinedName, DefinedNameScope, EditBatch, FormulaCell,
+    FormulaDialect, FormulaMetadata, FormulaText, NumberFormat, Provenance, SavedResult,
+    SharedFormulaRole, Sheet, SheetId, SheetName, SheetVisibility, Table, TableColumn, TableId,
     TableName, ValidationError, WorkbookChange, WorkbookDraft, WorkbookSnapshot, WorkbookSource,
 };
 
@@ -194,4 +195,317 @@ fn a_range_that_moves_the_header_or_leaves_the_table_fails() {
     assert_eq!(draft.semantic_revision(), revision);
     let receipt = set(&mut draft, "A1:C4").expect("unchanged");
     assert_eq!(receipt.result_revision(), revision);
+}
+
+fn formula_cell(text: &str, metadata: FormulaMetadata) -> CellContent {
+    CellContent::Formula(FormulaCell::new(
+        FormulaDialect::ExcelA1,
+        FormulaText::from_xlsx(text).expect("formula"),
+        SavedResult::Missing,
+        metadata,
+    ))
+}
+
+/// Sheets `S1`, with the table `T` over `table` and `on_s1` down column J, and `S2`, with `on_s2`
+/// down column A, and the workbook names `names`.
+fn covered_draft(
+    table: &str,
+    totals_rows: u32,
+    on_s1: Vec<CellContent>,
+    on_s2: Vec<CellContent>,
+    names: &[&str],
+    validations: Vec<DataValidation>,
+) -> WorkbookDraft {
+    let sheet = |id: u32, name: &str, column: u32, contents: Vec<CellContent>| {
+        let mut sheet = Sheet::new(
+            SheetId::new(id).expect("sheet ID"),
+            SheetName::new(name).expect("sheet name"),
+            SheetVisibility::Visible,
+        );
+        for (row, content) in (1..).zip(contents) {
+            let address = CellAddress::from_indices(row, column).expect("address");
+            sheet.upsert_cell(address, content, NumberFormat::default());
+        }
+        sheet
+    };
+    let mut first = sheet(1, "S1", 10, on_s1);
+    for (cell, text) in [("A1", "p"), ("B1", "q")] {
+        first.upsert_cell(
+            address(cell),
+            CellContent::Literal(CellValue::Text(text.to_owned())),
+            NumberFormat::default(),
+        );
+    }
+    first.set_tables(vec![
+        Table::new(
+            TABLE(),
+            TableName::new("T").expect("name"),
+            TableName::new("T").expect("display name"),
+            range(table),
+            1,
+            totals_rows,
+            vec![
+                TableColumn::new(1, "p", None).expect("column"),
+                TableColumn::new(2, "q", None).expect("column"),
+            ],
+        )
+        .expect("table"),
+    ]);
+    first.set_data_validations(validations);
+    let defined_names = (1..)
+        .zip(names)
+        .map(|(index, text)| {
+            DefinedName::new(
+                format!("Name{index}_"),
+                DefinedNameScope::Workbook,
+                FormulaText::from_xlsx(*text).expect("formula"),
+                false,
+            )
+            .expect("defined name")
+        })
+        .collect();
+    WorkbookDraft::from_snapshot_for_test(
+        WorkbookSnapshot::new_with_input(WorkbookSnapshotInput {
+            sheets: vec![first, sheet(2, "S2", 1, on_s2)],
+            non_worksheet_tabs: NonWorksheetTabs::default(),
+            defined_names,
+            diagnostics: Vec::new(),
+            date_system: DateSystem::Excel1900,
+            calculation_hints: CalculationHints::default(),
+            source: WorkbookSource::default(),
+            provenance: Provenance::new(crate::ProviderIdentity::writer(), None),
+        })
+        .expect("workbook"),
+    )
+}
+
+/// The formulas in column J of `S1` and column A of `S2`, and the defined names.
+fn covered_formulas(draft: &WorkbookDraft) -> [Vec<String>; 3] {
+    let workbook = draft.workbook();
+    let sheet = |index: usize, column: u32| {
+        workbook
+            .sheets()
+            .get(index)
+            .into_iter()
+            .flat_map(Sheet::cells)
+            .filter(|cell| cell.address().column().get() == column)
+            .filter_map(|cell| match cell.content() {
+                CellContent::Formula(formula) => {
+                    formula.text().map(|text| text.as_str().to_owned())
+                }
+                CellContent::Literal(_) => None,
+            })
+            .collect()
+    };
+    [
+        sheet(0, 10),
+        sheet(1, 1),
+        workbook
+            .defined_names()
+            .iter()
+            .map(|name| name.formula().as_str().to_owned())
+            .collect(),
+    ]
+}
+
+#[test]
+fn references_that_cover_the_data_rows_change_with_them() {
+    // Excel 16.0.20326: a table resized from the first range to the second.
+    let grown: &[(&str, &str)] = &[
+        ("SUM(A2:A3)", "SUM(A2:A5)"),
+        ("SUM($A$2:$A$3)", "SUM($A$2:$A$5)"),
+        ("SUM(A$2:A$3)", "SUM(A$2:A$5)"),
+        ("SUM(A2:B3)", "SUM(A2:B5)"),
+        ("SUM(A1:B3)", "SUM(A1:B5)"),
+        ("SUM(A2:A3 A2:B2)", "SUM(A2:A5 A2:B2)"),
+        ("SUMIF(A2:A3,1,B2:B3)", "SUMIF(A2:A5,1,B2:B5)"),
+        ("SUM(A2:INDEX(A2:A3,2))", "SUM(A2:INDEX(A2:A5,2))"),
+        ("SUM(A2:A2)", "SUM(A2:A2)"),
+        ("SUM(A3:A3)", "SUM(A3:A3)"),
+        ("SUM(A3:A4)", "SUM(A3:A4)"),
+        ("SUM(A2:A4)", "SUM(A2:A4)"),
+        ("SUM(A2:C3)", "SUM(A2:C3)"),
+        ("SUM(C2:C3)", "SUM(C2:C3)"),
+        ("SUM(A1:B1)", "SUM(A1:B1)"),
+        ("SUM(A:A)", "SUM(A:A)"),
+        ("SUM(2:3)", "SUM(2:3)"),
+        ("SUM(T[p])", "SUM(T[p])"),
+        ("SUM(S2!A2:A3)", "SUM(S2!A2:A3)"),
+        ("SUM(S1:S2!A2:A3)", "SUM(S1:S2!A2:A3)"),
+    ];
+    let with_totals: &[(&str, &str)] = &[
+        ("A4", "A6"),
+        ("A4:B4", "A6:B6"),
+        ("SUM(A4:A4)", "SUM(A6:A6)"),
+        ("SUM(A1:B4)", "SUM(A1:B6)"),
+        ("SUM(A2:A4)", "SUM(A2:A6)"),
+        ("SUM(B3:B4)", "SUM(B3:B6)"),
+        ("SUM(A2:A3)", "SUM(A2:A5)"),
+        ("SUM(A4:C4)", "SUM(A4:C4)"),
+        ("C4", "C4"),
+    ];
+    let shrunk: &[(&str, &str)] = &[
+        ("SUM(A2:A5)", "SUM(A2:A3)"),
+        ("SUM(A1:B5)", "SUM(A1:B3)"),
+        ("SUM(A4:A5)", "SUM(A4:A5)"),
+        ("SUM(A2:A4)", "SUM(A2:A4)"),
+    ];
+    let one_row: &[(&str, &str)] = &[("SUM(A2:A2)", "SUM(A2:A4)"), ("SUM(A2)", "SUM(A2)")];
+    for (from, totals_rows, to, cases) in [
+        ("A1:B3", 0, "A1:B5", grown),
+        ("A1:B4", 1, "A1:B6", with_totals),
+        ("A1:B5", 0, "A1:B3", shrunk),
+        ("A1:B2", 0, "A1:B4", one_row),
+    ] {
+        let cells = cases
+            .iter()
+            .map(|(before, _)| formula_cell(before, FormulaMetadata::Normal))
+            .collect();
+        let mut draft = covered_draft(from, totals_rows, cells, Vec::new(), &[], Vec::new());
+        set(&mut draft, to).expect("resize");
+        let expected = cases.iter().map(|(_, after)| *after).collect::<Vec<_>>();
+        assert_eq!(covered_formulas(&draft)[0], expected, "{from} to {to}");
+    }
+
+    let on_s2 = ["SUM(S1!A2:A3)", "SUM(A2:A3)"]
+        .map(|text| formula_cell(text, FormulaMetadata::Normal))
+        .to_vec();
+    let names = ["S1!$A$2:$A$3,S1!$D$2:$D$3", "S1!$A$2:$A$2"];
+    let mut draft = covered_draft("A1:B3", 0, Vec::new(), on_s2, &names, Vec::new());
+    set(&mut draft, "A1:B5").expect("resize");
+    let [_, on_s2, names] = covered_formulas(&draft);
+    assert_eq!(on_s2, ["SUM(S1!A2:A5)", "SUM(A2:A3)"]);
+    assert_eq!(names, ["S1!$A$2:$A$5,S1!$D$2:$D$3", "S1!$A$2:$A$2"]);
+}
+
+#[test]
+fn a_reference_across_a_column_that_leaves_the_table_stays() {
+    // Excel 16.0.20326: `C` leaves the table while it grows by rows.
+    let mut draft = draft();
+    for (cell, formula) in [("J1", "SUM(A2:B4)"), ("J2", "SUM(A2:C4)")] {
+        draft
+            .set_cell_formula(
+                SheetId::new(1).expect("sheet ID"),
+                address(cell),
+                FormulaText::from_xlsx(formula).expect("formula"),
+            )
+            .expect("formula");
+    }
+    set(&mut draft, "A1:B6").expect("resize");
+    assert_eq!(covered_formulas(&draft)[0], ["SUM(A2:B6)", "SUM(A2:C4)"]);
+}
+
+#[test]
+fn a_shared_formula_group_that_only_partly_covers_the_data_rows_is_taken_apart() {
+    let shared = |role| FormulaMetadata::Shared {
+        group_index: 0,
+        range: matches!(role, SharedFormulaRole::Anchor).then(|| range("J1:J2")),
+        role,
+    };
+    let cells = vec![
+        formula_cell("SUM(A2:A3)", shared(SharedFormulaRole::Anchor)),
+        formula_cell(
+            "SUM(A3:A4)",
+            shared(SharedFormulaRole::Follower {
+                anchor: address("J1"),
+            }),
+        ),
+    ];
+    let mut draft = covered_draft("A1:B3", 0, cells, Vec::new(), &[], Vec::new());
+    set(&mut draft, "A1:B5").expect("resize");
+    assert_eq!(covered_formulas(&draft)[0], ["SUM(A2:A5)", "SUM(A3:A4)"]);
+    for cell in ["J1", "J2"] {
+        let sheet = &draft.workbook().sheets()[0];
+        let CellContent::Formula(formula) = sheet.cell(address(cell)).expect("cell").content()
+        else {
+            panic!("{cell} holds a formula");
+        };
+        assert_eq!(formula.metadata(), &FormulaMetadata::Normal, "{cell}");
+    }
+}
+
+/// The ranges of every data validation on `S1`, each with its first formula.
+fn validations(draft: &WorkbookDraft) -> Vec<(Vec<CellRange>, Option<String>)> {
+    draft.workbook().sheets()[0]
+        .data_validations()
+        .iter()
+        .map(|rule| {
+            (
+                rule.ranges().to_vec(),
+                rule.formula1().map(ToOwned::to_owned),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn data_validations_that_cover_the_data_rows_change_with_them() {
+    let rule = |ranges: &[&str], formula: &str| {
+        DataValidation::new(
+            ranges.iter().map(|text| range(text)).collect(),
+            DataValidationType::Custom,
+        )
+        .with_formula1(formula)
+    };
+    // Excel 16.0.20326 resizes `T` from A1:B3 to A1:B5.
+    for (before, after) in [
+        (vec![vec!["A2:A3"]], vec![vec!["A2:A5"]]),
+        (vec![vec!["A1:B3"]], vec![vec!["A1:B5"]]),
+        (vec![vec!["A2:A3", "D2:D3"]], vec![vec!["A2:A5", "D2:D3"]]),
+        (vec![vec!["A2:A2"]], vec![vec!["A2:A2"]]),
+        (vec![vec!["A2:A4"]], vec![vec!["A2:A4"]]),
+        (vec![vec!["A2:C3"]], vec![vec!["A2:C3"]]),
+        // A row the range would grow into already has a rule.
+        (
+            vec![vec!["B2:B3"], vec!["B5:B5"]],
+            vec![vec!["B2:B3"], vec!["B5:B5"]],
+        ),
+    ] {
+        let rules = before.iter().map(|ranges| rule(ranges, "TRUE")).collect();
+        let mut draft = covered_draft("A1:B3", 0, Vec::new(), Vec::new(), &[], rules);
+        set(&mut draft, "A1:B5").expect("resize");
+        let expected = after
+            .iter()
+            .map(|ranges| {
+                (
+                    ranges.iter().map(|text| range(text)).collect::<Vec<_>>(),
+                    Some("TRUE".to_owned()),
+                )
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(validations(&draft), expected, "{before:?}");
+    }
+
+    let rules = vec![rule(&["H1:H1"], "SUM($A$2:$A$3)>1")];
+    let mut draft = covered_draft("A1:B3", 0, Vec::new(), Vec::new(), &[], rules);
+    set(&mut draft, "A1:B5").expect("resize");
+    assert_eq!(
+        validations(&draft)[0].1.as_deref(),
+        Some("SUM($A$2:$A$5)>1")
+    );
+}
+
+#[test]
+fn undoing_a_row_change_brings_back_what_it_changed_and_nothing_else() {
+    // `A2:A5` covers the data rows only once the table has grown, so shrinking it back changes a
+    // reference the change never touched.
+    let cells = ["SUM(A2:A3)", "SUM(A2:A5)"]
+        .map(|text| formula_cell(text, FormulaMetadata::Normal))
+        .to_vec();
+    let rules = ["A2:A3", "D2:D5"]
+        .map(|text| {
+            DataValidation::new(vec![range(text)], DataValidationType::Custom).with_formula1("TRUE")
+        })
+        .to_vec();
+    let names = ["S1!$A$2:$A$3", "S1!$A$2:$A$5"];
+    let original = covered_draft("A1:B3", 0, cells, Vec::new(), &names, rules);
+    let mut draft = original.clone();
+    let receipt = set(&mut draft, "A1:B5").expect("resize");
+    assert_ne!(covered_formulas(&draft), covered_formulas(&original));
+    let inverse = receipt.inverse().expect("inverse").changes().to_vec();
+    draft
+        .apply_changes(EditBatch::new(inverse))
+        .expect("inverse applies");
+    assert_eq!(covered_formulas(&draft), covered_formulas(&original));
+    assert_eq!(validations(&draft), validations(&original));
 }

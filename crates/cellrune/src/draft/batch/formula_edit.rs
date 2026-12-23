@@ -7,6 +7,7 @@ use crate::calculation::formula_rewrite::{
     FormulaRewriteBudget, FormulaRewriteError, FormulaRewriteRequest, NameRename, SheetChanges,
     rewrite_formula,
 };
+use crate::calculation::grid_rewrite::{TableRows, TableRowsChange};
 use crate::calculation::table_conversion::TableArea;
 use crate::{
     CalculationCellId, CellAddress, CellContent, DefinedName, FormulaCell, FormulaText, Sheet,
@@ -111,6 +112,13 @@ pub(super) enum WorkbookFormulaRename<'a> {
         table_name: &'a str,
         removed: &'a [&'a str],
     },
+    /// A table's data rows changed, references to all of them changing with them.
+    TableRows {
+        target_sheet_index: usize,
+        target_range: crate::CellRange,
+        sheet: &'a str,
+        rows: TableRows,
+    },
     /// A table converted to a range, its structured references becoming A1 references.
     TableToRange {
         table_id: TableId,
@@ -155,6 +163,11 @@ pub(super) fn rewrite_workbook_formulas(
             target_sheet_index,
             target_range,
             ..
+        }
+        | WorkbookFormulaRename::TableRows {
+            target_sheet_index,
+            target_range,
+            ..
         } => Some((target_sheet_index, target_range)),
         WorkbookFormulaRename::Sheet { .. }
         | WorkbookFormulaRename::SheetChanges(_)
@@ -169,6 +182,7 @@ pub(super) fn rewrite_workbook_formulas(
     for (sheet_index, sheet) in sheets.iter_mut().enumerate() {
         let owner = sheet.name().clone();
         let mut previous_address = None;
+        let mut resized = BTreeSet::new();
         loop {
             budget.check_cancelled()?;
             let Some(cell) = sheet.next_formula_cell_after(previous_address) else {
@@ -213,6 +227,16 @@ pub(super) fn rewrite_workbook_formulas(
             state.calculation_changed_cells.insert(cell_id);
             state.touched_sheets.insert(sheet.id());
             changed = true;
+            if matches!(rename, WorkbookFormulaRename::TableRows { .. }) {
+                resized.insert(address);
+            }
+        }
+        // Of the formulas a shared group fills down, only some may cover the table's data rows.
+        for address in sheet.normalize_shared_formula_groups(&resized) {
+            mark_upsert(state.mutations, sheet.id(), address, false);
+            state
+                .changed_cells
+                .insert(CalculationCellId::new(sheet.id(), address));
         }
     }
 
@@ -265,6 +289,7 @@ pub(super) fn rewrite_workbook_formulas(
             WorkbookFormulaRename::Sheet { .. }
             | WorkbookFormulaRename::SheetChanges(_)
             | WorkbookFormulaRename::Table { .. }
+            | WorkbookFormulaRename::TableRows { .. }
             | WorkbookFormulaRename::DefinedName(_) => false,
         };
         // A table formula reads as the formula of the table's first data row.
@@ -348,6 +373,13 @@ fn request_for<'a>(
             removed,
             owner_is_target_table,
         },
+        WorkbookFormulaRename::TableRows { sheet, rows, .. } => {
+            FormulaRewriteRequest::TableRows(TableRowsChange {
+                sheet,
+                host_is_sheet: row_on_target_sheet.is_some(),
+                rows: *rows,
+            })
+        }
         WorkbookFormulaRename::TableToRange { area, .. } => FormulaRewriteRequest::TableToRange {
             area,
             owner_is_target_table,

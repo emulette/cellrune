@@ -285,7 +285,7 @@ References follow these edits as they do in Excel.
 | `rename_table` | `table_id`, `new_display_name` | yes | Formulas follow |
 | `rename_table_column` | `table_id`, `column_id`, `new_name` | yes | Formulas follow |
 | `resize_table_rows` | `table_id`, `first_data_row`, `last_data_row` | yes | Worksheet rows of the data, without header and totals |
-| `set_table_range` | `table_id`, `range` | yes | The whole new range; the header row stays |
+| `set_table_range` | `table_id`, `range` | yes | The whole new range; the header row stays, and references and data validations covering all data rows change with them |
 | `widen_table_columns` | `table_id`, `range` | yes | Keeps the rows and contains the current range; new columns take their names from the header cells |
 | `convert_table_to_range` | `table_id` | yes | Structured references become cell references |
 | `widen_sheet_auto_filter` | `sheet`, `range` | yes | Keeps the rows and contains the current range |

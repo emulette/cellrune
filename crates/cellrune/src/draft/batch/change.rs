@@ -313,6 +313,13 @@ pub enum WorkbookChange {
     /// content, and a structured reference that names it, alone or as an end of a column range,
     /// becomes `#REF!`, as Excel does.
     ///
+    /// When the number of data rows changes, a reference in a formula or a defined name, and a data
+    /// validation of the table's sheet, that covers all of them, with or without the header row,
+    /// covers the new ones (`$A$2:$A$3` becomes `$A$2:$A$5`), and a reference to the totals row
+    /// follows it, as in Excel. A reference to only some of the rows or reaching outside the
+    /// table's columns stays, and so do a validation that would grow over cells with another one,
+    /// the formulas of other sheets' validations, and the ranges of charts and conditional formats.
+    ///
     /// Fails with [`crate::ValidationError::TableRangeInvalid`] when the range moves the header row,
     /// keeps none of the columns, or leaves no data row, and with
     /// [`crate::ValidationError::UnsupportedTableAuthoringMetadata`] when the columns change on a

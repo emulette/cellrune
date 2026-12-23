@@ -5,7 +5,8 @@ use super::ast::{
 use super::error::ParseErrorCode;
 use super::functions::function_evaluator;
 use super::grid_rewrite::{
-    CopyOffset, DELETED_REFERENCE, GridChange, NodePlan, plan_copy_node, plan_grid_node,
+    CopyOffset, DELETED_REFERENCE, GridChange, NodePlan, TableRowsChange, plan_copy_node,
+    plan_grid_node, plan_table_rows_node,
 };
 use super::lexer::{Token, lex_spanned};
 use super::parser::parse_formula_with_limits;
@@ -59,6 +60,8 @@ pub(crate) enum FormulaRewriteRequest<'a> {
     },
     /// Moves references through a structural edit of one sheet's grid.
     Grid(GridChange<'a>),
+    /// Moves references through a change of one table's data rows.
+    TableRows(TableRowsChange<'a>),
     /// Shifts the relative parts of every reference, as copying a formula does.
     Copy(CopyOffset),
 }
@@ -121,6 +124,7 @@ impl FormulaRewriteRequest<'_> {
             | Self::TableColumnsRemoved { .. }
             | Self::TableToRange { .. }
             | Self::Grid(_)
+            | Self::TableRows(_)
             | Self::Copy(_) => SheetOutcome::Unchanged,
         }
     }
@@ -144,6 +148,7 @@ impl FormulaRewriteRequest<'_> {
             | Self::TableColumnsRemoved { .. }
             | Self::TableToRange { .. }
             | Self::Grid(_)
+            | Self::TableRows(_)
             | Self::Copy(_) => SpanOutcome::Unchanged,
         }
     }
@@ -158,6 +163,7 @@ impl FormulaRewriteRequest<'_> {
             | Self::TableColumnsRemoved { .. }
             | Self::TableToRange { .. }
             | Self::Grid(_)
+            | Self::TableRows(_)
             | Self::Copy(_) => None,
         }
     }
@@ -422,6 +428,14 @@ pub(crate) fn rewrite_formula(
                 }
                 Some(plan)
             }
+            FormulaRewriteRequest::TableRows(change) => {
+                let before = edits.len();
+                let plan = plan_table_rows_node(source, expr, source_node, change, &mut edits);
+                for _ in before..edits.len() {
+                    budget.charge_edit()?;
+                }
+                Some(plan)
+            }
             FormulaRewriteRequest::Copy(offset) => {
                 let before = edits.len();
                 let Ok(plan) = plan_copy_node(source, expr, source_node, *offset, &mut edits)
@@ -612,6 +626,7 @@ pub(crate) fn rewrite_formula(
                 | FormulaRewriteRequest::TableColumnsRemoved { .. }
                 | FormulaRewriteRequest::TableToRange { .. }
                 | FormulaRewriteRequest::Grid(_)
+                | FormulaRewriteRequest::TableRows(_)
                 | FormulaRewriteRequest::Copy(_) => {}
             },
             Expr::ExternalReference(_) => continue,
@@ -1158,10 +1173,19 @@ fn formula_may_reference_target(
         FormulaRewriteRequest::DefinedName(rename) => lexed.tokens.iter().any(|token| {
             matches!(&token.token, Token::Ident(name) if case_insensitive_eq(name, rename.old_name))
         }),
-        FormulaRewriteRequest::Grid(change) => {
+        FormulaRewriteRequest::Grid(GridChange {
+            sheet,
+            host_is_sheet,
+            ..
+        })
+        | FormulaRewriteRequest::TableRows(TableRowsChange {
+            sheet,
+            host_is_sheet,
+            ..
+        }) => {
             // An unqualified reference names the edited sheet in its own formulas, and anything
             // shaped like a cell, column, or row may be one.
-            let unqualified = change.host_is_sheet
+            let unqualified = *host_is_sheet
                 && lexed.tokens.iter().any(|token| {
                     matches!(
                         &token.token,
@@ -1176,7 +1200,7 @@ fn formula_may_reference_target(
                         return false;
                     };
                     !sheet_token_is_external(&lexed.tokens, index)
-                        && case_insensitive_eq(name, change.sheet)
+                        && case_insensitive_eq(name, sheet)
                 })
         }
         // A copy shifts every reference, so a formula that cannot be read cannot be copied.
@@ -1193,6 +1217,7 @@ fn formula_may_reference_target(
                 | FormulaRewriteRequest::TableColumnsRemoved { .. }
                 | FormulaRewriteRequest::TableToRange { .. }
                 | FormulaRewriteRequest::Grid(_)
+                | FormulaRewriteRequest::TableRows(_)
                 | FormulaRewriteRequest::Copy(_) => false,
             };
             let deleted_table = |raw: &str| {

@@ -1047,6 +1047,11 @@ impl WorkbookDraft {
                                 table_id: *table_id,
                                 range,
                             }));
+                        inverse_seed.validation_sheets.extend(
+                            table_locations
+                                .get(table_id)
+                                .map(|(sheet, _)| sheets[*sheet].id()),
+                        );
                         table_formula_locations =
                             super::formula_edit::table_formula_locations(&sheets, rewrite_budget)?;
                         workbook_changed = true;

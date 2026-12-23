@@ -1889,6 +1889,31 @@ mod tests {
     }
 
     #[test]
+    fn a_reference_to_a_tables_data_rows_follows_their_number() {
+        let sheet = SheetId::new(1).expect("valid default sheet ID");
+        let mut session = indirect_table_session(false);
+        let sum = FormulaText::from_xlsx("SUM(I2:I5)").expect("valid test formula");
+        session
+            .apply_changes(
+                session.workbook().semantic_revision(),
+                EditBatch::new([WorkbookChange::set_cell_formula(sheet, address("D1"), sum)]),
+            )
+            .expect("formula");
+        let resized = recalculate_against_full(
+            &mut session,
+            WorkbookChange::set_table_range(
+                crate::TableId::new(1).expect("table ID"),
+                crate::CellRange::new(address("H1"), address("I6")).expect("table range"),
+            ),
+            &["D1"],
+        );
+        assert_eq!(
+            resized.1,
+            [Some(CalculationCellResult::Value(number(1140.0)))]
+        );
+    }
+
+    #[test]
     fn a_defined_name_reading_table_text_follows_table_edits() {
         let table = crate::TableId::new(1).expect("table ID");
         let mut session = indirect_table_session(true);

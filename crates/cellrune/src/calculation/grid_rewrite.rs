@@ -30,6 +30,74 @@ pub(crate) struct GridChange<'a> {
     pub(crate) edit: GridEdit,
 }
 
+/// A change of one table's data rows, as the formulas of a workbook see it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct TableRowsChange<'a> {
+    /// The table's sheet, as formulas name it.
+    pub(crate) sheet: &'a str,
+    /// Whether the rewritten formula belongs to that sheet.
+    pub(crate) host_is_sheet: bool,
+    pub(crate) rows: TableRows,
+}
+
+/// How a table's rows change: its data rows end elsewhere, and a totals row right after them moves
+/// with their end.
+///
+/// Excel 16.0.20326 changes a reference to cells in the table's columns alone. One that starts at
+/// the header row or the first data row and ends at the last data row keeps covering the data, and
+/// one that ends at the totals row follows it. Any other reference to part of the data stays.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct TableRows {
+    /// The table's columns that the change keeps.
+    pub(crate) first_column: u32,
+    pub(crate) last_column: u32,
+    pub(crate) header_row: u32,
+    pub(crate) last_data_row: u32,
+    pub(crate) new_last_data_row: u32,
+    pub(crate) has_totals_row: bool,
+}
+
+impl TableRows {
+    fn has_columns(&self, first: u32, last: u32) -> bool {
+        self.first_column <= first && last <= self.last_column
+    }
+
+    /// Reports whether `first..=last` covers every data row, with or without the header row.
+    fn covers_data(&self, first: u32, last: u32) -> bool {
+        (first == self.header_row || first == self.header_row + 1) && last == self.last_data_row
+    }
+
+    /// Returns where the rows `first..=last` of an area are after the change.
+    fn area_rows(&self, first: u32, last: u32) -> (u32, u32) {
+        if self.covers_data(first, last) {
+            return (first, self.new_last_data_row);
+        }
+        let (totals, new_totals) = (self.last_data_row + 1, self.new_last_data_row + 1);
+        if !self.has_totals_row || last != totals {
+            (first, last)
+        } else if first == totals {
+            (new_totals, new_totals)
+        } else if (self.header_row..=new_totals).contains(&first) {
+            (first, new_totals)
+        } else {
+            (first, last)
+        }
+    }
+
+    /// Returns `range` changed to keep covering the table's data rows, or `None` for a range that
+    /// does not cover them all.
+    pub(crate) fn resized_range(&self, range: CellRange) -> Option<CellRange> {
+        let (start, end) = (range.start(), range.end());
+        if !self.has_columns(start.column().get(), end.column().get())
+            || !self.covers_data(start.row().get(), end.row().get())
+        {
+            return None;
+        }
+        let end = CellAddress::from_indices(self.new_last_data_row, end.column().get()).ok()?;
+        CellRange::new(start, end).ok()
+    }
+}
+
 /// The row and column distance a copied formula moves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct CopyOffset {
@@ -197,12 +265,64 @@ pub(super) fn plan_grid_node(
     change: &GridChange<'_>,
     edits: &mut Vec<SourceEdit>,
 ) -> NodePlan {
+    let target = TargetSheet {
+        name: change.sheet,
+        host_is_sheet: change.host_is_sheet,
+    };
+    plan_moved_node(
+        source,
+        expr,
+        node,
+        target,
+        |body| outcome(body, change.edit),
+        edits,
+    )
+}
+
+/// Plans the edits a change of a table's data rows makes to one syntax node.
+pub(super) fn plan_table_rows_node(
+    source: &str,
+    expr: &Expr,
+    node: &NodeSpanTree,
+    change: &TableRowsChange<'_>,
+    edits: &mut Vec<SourceEdit>,
+) -> NodePlan {
+    let target = TargetSheet {
+        name: change.sheet,
+        host_is_sheet: change.host_is_sheet,
+    };
+    plan_moved_node(
+        source,
+        expr,
+        node,
+        target,
+        |body| table_rows_outcome(body, change.rows),
+        edits,
+    )
+}
+
+/// The sheet whose references a rewrite changes.
+#[derive(Clone, Copy)]
+struct TargetSheet<'a> {
+    name: &'a str,
+    host_is_sheet: bool,
+}
+
+/// Plans the edits one syntax node needs when `outcome` changes the references to one sheet.
+fn plan_moved_node(
+    source: &str,
+    expr: &Expr,
+    node: &NodeSpanTree,
+    target: TargetSheet<'_>,
+    outcome: impl Fn(RefBody) -> Outcome,
+    edits: &mut Vec<SourceEdit>,
+) -> NodePlan {
     match expr {
         Expr::Ref(reference) => {
-            if !targets(reference, change) {
+            if !targets(reference, target) {
                 return NodePlan::Done;
             }
-            match outcome(reference.body, change.edit) {
+            match outcome(reference.body) {
                 Outcome::Unchanged => {}
                 Outcome::Changed(body) => {
                     if let Some(span) = body_span(node.components()) {
@@ -221,8 +341,8 @@ pub(super) fn plan_grid_node(
             ) else {
                 return NodePlan::Descend;
             };
-            let start_ref = targeted_reference(start, change);
-            let end_ref = targeted_reference(end, change);
+            let start_ref = targeted_reference(start, target);
+            let end_ref = targeted_reference(end, target);
             if let (
                 Some(Reference {
                     body: RefBody::Cell(first),
@@ -236,7 +356,7 @@ pub(super) fn plan_grid_node(
             {
                 // `A1:Sheet1!B2` and `(A1):B2` name one area, which the range rule changes as a
                 // whole.
-                match outcome(RefBody::Area(*first, *last), change.edit) {
+                match outcome(RefBody::Area(*first, *last)) {
                     Outcome::Unchanged => {}
                     Outcome::Changed(RefBody::Area(first, last)) => {
                         for (child, cell) in [(start_node, first), (end_node, last)] {
@@ -257,7 +377,7 @@ pub(super) fn plan_grid_node(
             }
             for (reference, child) in [(start_ref, start_node), (end_ref, end_node)] {
                 if let Some(reference) = reference
-                    && matches!(outcome(reference.body, change.edit), Outcome::Deleted)
+                    && matches!(outcome(reference.body), Outcome::Deleted)
                 {
                     edits.push(SourceEdit::new(
                         node.span(),
@@ -275,8 +395,8 @@ pub(super) fn plan_grid_node(
             let Some(child) = node.children().first() else {
                 return NodePlan::Descend;
             };
-            if let Some(reference) = targeted_reference(operand, change)
-                && matches!(outcome(reference.body, change.edit), Outcome::Deleted)
+            if let Some(reference) = targeted_reference(operand, target)
+                && matches!(outcome(reference.body), Outcome::Deleted)
             {
                 // `A1#` cannot spill from `#REF!`, so the whole spill reference becomes one.
                 edits.push(SourceEdit::new(
@@ -322,15 +442,15 @@ pub(super) fn plan_copy_node(
     Ok(NodePlan::Done)
 }
 
-/// Reports whether a reference names the edited sheet: unqualified on that sheet, or qualified
+/// Reports whether a reference names the target sheet: unqualified on that sheet, or qualified
 /// with its name. A 3-D reference spans tabs, not cells of one grid, and is never changed.
-fn targets(reference: &Reference, change: &GridChange<'_>) -> bool {
+fn targets(reference: &Reference, target: TargetSheet<'_>) -> bool {
     match &reference.sheet {
-        None => change.host_is_sheet,
+        None => target.host_is_sheet,
         Some(prefix) => {
             prefix.end_name.is_none()
                 && prefix.external_workbook_detail().is_none()
-                && case_insensitive_eq(&prefix.name, change.sheet)
+                && case_insensitive_eq(&prefix.name, target.name)
         }
     }
 }
@@ -345,12 +465,12 @@ fn unparenthesized<'a>(mut expr: &Expr, mut node: &'a NodeSpanTree) -> &'a NodeS
     node
 }
 
-fn targeted_reference<'a>(mut expr: &'a Expr, change: &GridChange<'_>) -> Option<&'a Reference> {
+fn targeted_reference<'a>(mut expr: &'a Expr, target: TargetSheet<'_>) -> Option<&'a Reference> {
     while let Expr::Paren(inner) = expr {
         expr = inner;
     }
     match expr {
-        Expr::Ref(reference) if targets(reference, change) => Some(reference),
+        Expr::Ref(reference) if targets(reference, target) => Some(reference),
         _ => None,
     }
 }
@@ -359,6 +479,37 @@ fn outcome(body: RefBody, edit: GridEdit) -> Outcome {
     match edit.line_axis() {
         Some(axis) => line_outcome(body, edit, axis),
         None => moved_range_outcome(body, edit),
+    }
+}
+
+fn table_rows_outcome(body: RefBody, rows: TableRows) -> Outcome {
+    let changed = match body {
+        RefBody::Cell(mut cell) => {
+            if rows.has_totals_row
+                && cell.row == rows.last_data_row + 1
+                && rows.has_columns(cell.column, cell.column)
+            {
+                cell.row = rows.new_last_data_row + 1;
+            }
+            RefBody::Cell(cell)
+        }
+        RefBody::Area(mut first, mut last) => {
+            let (left, right) = ordered(first.column, last.column);
+            if rows.has_columns(left, right) {
+                if first.row <= last.row {
+                    (first.row, last.row) = rows.area_rows(first.row, last.row);
+                } else {
+                    (last.row, first.row) = rows.area_rows(last.row, first.row);
+                }
+            }
+            RefBody::Area(first, last)
+        }
+        RefBody::Columns(..) | RefBody::Rows(..) => body,
+    };
+    if changed == body {
+        Outcome::Unchanged
+    } else {
+        Outcome::Changed(changed)
     }
 }
 

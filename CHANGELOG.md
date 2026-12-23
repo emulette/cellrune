@@ -42,6 +42,9 @@ inventories, and measurements belong in the linked documentation rather than in 
   beforehand whether a formula parses.
 - `NumberFormatKind` has a `Text` kind (`text` in the bindings) for formats such as `@` and built-in
   format 49, which were `Number`; add it where you match every kind.
+- Changing the number of data rows of a table with `WorkbookChange::SetTableRange`
+  (`set_table_range`) changes the references, defined names, and data validations that cover all of
+  them, and references to its totals row, as Excel does.
 
 ### Fixed
 
