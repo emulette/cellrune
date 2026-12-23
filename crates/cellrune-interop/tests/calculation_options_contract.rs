@@ -38,7 +38,7 @@ fn interop_transports_both_calculation_compatibility_axes() {
         .set_formula("Sheet1", "A1", "=0.1+0.2-0.3", None)
         .expect("arithmetic formula");
     session
-        .set_formula("Sheet1", "A2", "=IRR({-1,100000})", None)
+        .set_formula("Sheet1", "A2", "=RATE(360,-6,1000,0,0,0.5)", None)
         .expect("financial formula");
 
     session
@@ -81,7 +81,7 @@ fn interop_transports_both_calculation_compatibility_axes() {
     else {
         panic!("extended solver mode must converge");
     };
-    assert!((*rate - 99_999.0).abs() <= 99_999.0 * 1e-10);
+    assert!((*rate - 0.005_005_825).abs() < 1e-9);
 }
 
 fn calculated_results(session: &WorkbookSession) -> Vec<CalculationResultDto> {

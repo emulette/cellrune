@@ -603,8 +603,8 @@ pub enum ArithmeticSemantics {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 #[non_exhaustive]
 pub enum FinancialSolverSemantics {
-    /// Stop at the iteration budget and tolerance Microsoft documents per function, so inputs
-    /// Excel abandons produce `#NUM!` here too.
+    /// Stop at the iteration budget and tolerance of each function in Excel, so inputs Excel
+    /// abandons produce `#NUM!` here too.
     #[default]
     ExcelIterationBudget,
     /// Search longer and converge tighter than Excel. Returns a value for some inputs where Excel

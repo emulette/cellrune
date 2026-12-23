@@ -134,12 +134,16 @@ so their results depend on the search. `FinancialSolverSemantics` selects its bu
 
 | Function | Default budget | Default tolerance | `ExtendedSearch` |
 | --- | --- | --- | --- |
-| `IRR`, `RATE` | 20 iterations | `1e-7` | 100 / `1e-10` |
-| `XIRR` | 100 iterations | `1e-8` | 100 / `1e-10` |
+| `IRR` | 20 iterations | `1e-7` | 1,000 / `1e-10` |
+| `RATE` | 128 iterations | `1e-7` | 1,000 / `1e-10` |
+| `XIRR` | 100 iterations | `1e-8` | 1,000 / `1e-10` |
 | `YIELD`, `ODDFYIELD` | 100 evaluations | `1e-7` | 1,000 / `1e-12` |
 
-For `IRR`, `RATE`, and `XIRR` the default is the budget and step tolerance Microsoft documents for
-each function. A Newton step that would land at or below -1 moves halfway from the current rate
+For `IRR` and `XIRR` the default is the budget and step tolerance Microsoft documents for each
+function. Excel tries `RATE` more often than the 20 times it documents, so its budget is the one
+that separates the loans Excel solves from those it gives `#NUM!`. `IRR` runs Newton's method on the
+logarithm of the present value of the receipts over that of the payments, which finds the rate of a
+long loan within its budget. A Newton step that would land at or below -1 moves halfway from the current rate
 toward -1 instead, so a search that overshoots the pole can still converge. A search that exhausts
 its budget returns `#NUM!`.
 

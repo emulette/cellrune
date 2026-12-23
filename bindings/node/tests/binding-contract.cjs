@@ -1633,7 +1633,7 @@ async function main() {
   assert.equal(accrued.calculated.value.value, 60);
 
   workbook.setFormula("Sheet1", "A3", "=0.1+0.2-0.3");
-  workbook.setFormula("Sheet1", "A4", "=IRR({-1,100000})");
+  workbook.setFormula("Sheet1", "A4", "=RATE(360,-6,1000,0,0,0.5)");
   await workbook.recalculate({ mode: "full" });
   const defaults = workbook.readRange("Sheet1", "A3", "A4", { limit: 2 }).cells;
   assert.equal(defaults[0].calculated.value.value, 0);
@@ -1645,7 +1645,7 @@ async function main() {
   });
   const legacy = workbook.readRange("Sheet1", "A3", "A4", { limit: 2 }).cells;
   assert.notEqual(legacy[0].calculated.value.value, 0);
-  assert.ok(Math.abs(legacy[1].calculated.value.value - 99999) < 1e-5);
+  assert.ok(Math.abs(legacy[1].calculated.value.value - 0.005005825) < 1e-9);
   await assert.rejects(
     workbook.calculate({ arithmeticSemantics: "binary" }),
     (error) =>

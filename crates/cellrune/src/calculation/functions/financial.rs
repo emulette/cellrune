@@ -269,18 +269,32 @@ fn irr(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr]) -> Value {
         SolverFunction::Irr,
         cashflows.len(),
         guess,
-        |rate| {
-            let mut value = 0.0;
-            let mut derivative = 0.0;
-            for (period, cashflow) in cashflows.iter().enumerate() {
-                let power = (1.0 + rate).powi(period as i32);
-                value += cashflow / power;
-                if period > 0 {
-                    derivative -= period as f64 * cashflow / (1.0 + rate).powi(period as i32 + 1);
-                }
-            }
-            (value, derivative)
-        },
+        |rate| log_value_ratio(&cashflows, rate),
+    )
+}
+
+/// The logarithm of the present value of the receipts over that of the payments at `rate`, and its
+/// derivative. It is zero where the net present value is, but close to a straight line in the rate,
+/// so Newton's method reaches the rate of a long loan within Excel's budget: the net present value
+/// itself is nearly flat far from its root.
+fn log_value_ratio(cashflows: &[f64], rate: f64) -> (f64, f64) {
+    let base = 1.0 + rate;
+    let (mut received, mut received_slope) = (0.0, 0.0);
+    let (mut paid, mut paid_slope) = (0.0, 0.0);
+    for (period, cashflow) in cashflows.iter().enumerate() {
+        let value = cashflow.abs() / base.powi(period as i32);
+        let slope = -(period as f64) * value / base;
+        if *cashflow > 0.0 {
+            received += value;
+            received_slope += slope;
+        } else {
+            paid += value;
+            paid_slope += slope;
+        }
+    }
+    (
+        (received / paid).ln(),
+        received_slope / received - paid_slope / paid,
     )
 }
 
@@ -428,22 +442,27 @@ fn rate(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr]) -> Value {
         payment_timing(values[4]),
         if args.len() == 6 { values[5] } else { 0.1 },
     );
-    solve_newton(engine, SolverFunction::Rate, 1, guess, |rate| {
-        let power = (1.0 + rate).powf(periods);
-        let factor = if rate.abs() < 1e-12 {
-            periods
-        } else {
-            (power - 1.0) / rate
-        };
-        let value = present * power + payment * (1.0 + rate * payment_type) * factor + future;
+    let balance = |rate: f64| {
+        let growth = growth(rate, periods);
+        let factor = if rate == 0.0 { periods } else { growth / rate };
+        present * (1.0 + growth) + payment * (1.0 + rate * payment_type) * factor + future
+    };
+    let solved = solve_newton(engine, SolverFunction::Rate, 1, guess, |rate| {
+        let value = balance(rate);
         let step = 1e-7;
-        let next_power = (1.0 + rate + step).powf(periods);
-        let next_factor = (next_power - 1.0) / (rate + step);
-        let next_value = present * next_power
-            + payment * (1.0 + (rate + step) * payment_type) * next_factor
-            + future;
-        (value, (next_value - value) / step)
-    })
+        (value, (balance(rate + step) - value) / step)
+    });
+    match solved {
+        // The balance of payments at the start of their periods vanishes toward -1 for any loan, so
+        // the search can close in on -1 instead of a rate.
+        Value::Number(rate) if rate < LOWEST_SOLVER_RATE => Value::Error(ErrorKind::Num),
+        solved => solved,
+    }
+}
+
+/// (1 + rate)^periods − 1, without the digits that rounding 1 + rate loses at a small rate.
+fn growth(rate: f64, periods: f64) -> f64 {
+    (periods * rate.ln_1p()).exp_m1()
 }
 
 fn sln(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr]) -> Value {
@@ -628,15 +647,24 @@ struct SolverPolicy {
 
 /// Microsoft documents a function-specific budget: `IRR` and `RATE` try 20 times, while `XIRR`
 /// tries 100 times. Their published percentage tolerances also differ by one decimal place.
-const EXCEL_IRR_RATE_POLICY: SolverPolicy = SolverPolicy {
+const EXCEL_IRR_POLICY: SolverPolicy = SolverPolicy {
     max_iterations: 20,
+    tolerance: 1e-7,
+};
+/// `RATE` tries more often than its documentation says: from its default guess, Windows Excel
+/// 16.0.20326 finds the rate of 1,000 payments, which takes this search about 100 steps, and gives
+/// `#NUM!` for the searches that take it 149 or more.
+const EXCEL_RATE_POLICY: SolverPolicy = SolverPolicy {
+    max_iterations: 128,
     tolerance: 1e-7,
 };
 const EXCEL_XIRR_POLICY: SolverPolicy = SolverPolicy {
     max_iterations: 100,
     tolerance: 1e-8,
 };
-const EXTENDED_SOLVER_ITERATIONS: u64 = 100;
+/// Where a guess at or below the pole at -1 starts instead.
+const LOWEST_SOLVER_RATE: f64 = -0.999_999;
+const EXTENDED_SOLVER_ITERATIONS: u64 = 1_000;
 const EXTENDED_SOLVER_TOLERANCE: f64 = 1e-10;
 
 fn solve_newton(
@@ -648,7 +676,8 @@ fn solve_newton(
 ) -> Value {
     let policy = match engine.financial_solver_semantics() {
         FinancialSolverSemantics::ExcelIterationBudget => match solver_function {
-            SolverFunction::Irr | SolverFunction::Rate => EXCEL_IRR_RATE_POLICY,
+            SolverFunction::Irr => EXCEL_IRR_POLICY,
+            SolverFunction::Rate => EXCEL_RATE_POLICY,
             SolverFunction::Xirr => EXCEL_XIRR_POLICY,
         },
         FinancialSolverSemantics::ExtendedSearch => SolverPolicy {
@@ -667,7 +696,7 @@ fn solve_newton(
             return Value::Error(kind);
         }
         if guess <= -1.0 {
-            guess = -0.999_999;
+            guess = LOWEST_SOLVER_RATE;
         }
         let (value, derivative) = function(guess);
         if !value.is_finite() || !derivative.is_finite() || derivative.abs() < 1e-14 {

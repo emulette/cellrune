@@ -502,20 +502,22 @@ fn generated_solver_manifest_matches_residual_and_bisection_oracles() {
     }
 }
 
-/// TIER 2 — the default budget is selected per function, rather than once for all solvers.
+/// TIER 2 — the extended search finds a rate that Excel 16.0.20326 gives up on.
 #[test]
-fn documented_solver_budgets_are_function_specific() {
-    let options = CalculationOptions::default()
-        .with_financial_solver_semantics(FinancialSolverSemantics::ExcelIterationBudget);
-    let results = numbers(
-        &["IRR({-1,100000})", "XIRR({-1,100000},{45000,45365})"],
-        options,
+fn the_extended_search_outlasts_the_excel_budget() {
+    let rate_from = |solver| {
+        numbers(
+            &["RATE(360,-6,1000,0,0,0.5)"],
+            CalculationOptions::default().with_financial_solver_semantics(solver),
+        )[0]
+    };
+    assert_eq!(
+        rate_from(FinancialSolverSemantics::ExcelIterationBudget),
+        None
     );
-    assert_eq!(results[0], None, "IRR must stop after its 20-try budget");
-    assert!(
-        results[1].is_some(),
-        "XIRR must retain its documented 100-try budget"
-    );
+    let rate =
+        rate_from(FinancialSolverSemantics::ExtendedSearch).expect("the extended search converges");
+    assert!((rate - 0.005_005_825).abs() < 1e-9, "{rate}");
 }
 
 /// TIER 2 — metamorphic. The two solver policies differ in budget, not in which root they find.

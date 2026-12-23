@@ -890,7 +890,7 @@ fn calculation_compatibility_modes_are_stdio_visible() {
                     "kind": "set_formula",
                     "sheet": "Sheet1",
                     "address": "A2",
-                    "formula": "=IRR({-1,100000})",
+                    "formula": "=RATE(360,-6,1000,0,0,0.5)",
                     "dynamic_range": null
                 }
             ]
@@ -944,7 +944,7 @@ fn calculation_compatibility_modes_are_stdio_visible() {
     let rate = legacy["cells"][1]["calculated"]["value"]["value"]
         .as_f64()
         .expect("extended search produces a number");
-    assert!((rate - 99_999.0).abs() < 1e-5);
+    assert!((rate - 0.005_005_825).abs() < 1e-9);
 
     let (status, _, _) = mcp.finish();
     assert!(status.success());

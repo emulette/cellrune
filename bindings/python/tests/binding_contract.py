@@ -1639,7 +1639,7 @@ def main() -> None:
         )
 
         workbook.set_formula("Sheet1", "A3", "=0.1+0.2-0.3")
-        workbook.set_formula("Sheet1", "A4", "=IRR({-1,100000})")
+        workbook.set_formula("Sheet1", "A4", "=RATE(360,-6,1000,0,0,0.5)")
         workbook.recalculate(mode="full")
         defaults = workbook.read_range("Sheet1", "A3", "A4", limit=2)["cells"]
         assert defaults[0]["calculated"] == {
@@ -1663,7 +1663,7 @@ def main() -> None:
         assert legacy_arithmetic["value"]["value"] != 0.0
         assert legacy_solver is not None and legacy_solver["kind"] == "value"
         assert legacy_solver["value"]["kind"] == "number"
-        assert abs(legacy_solver["value"]["value"] - 99_999.0) < 1e-5
+        assert abs(legacy_solver["value"]["value"] - 0.005005825) < 1e-9
 
         for sheet_name in defined_name_corpus["sheets"]:
             workbook.add_sheet(sheet_name)

@@ -71,6 +71,9 @@ inventories, and measurements belong in the linked documentation rather than in 
   `MOD(1,0.1)` is 0.1 as in Excel instead of 0.
 - Text dates that name their month, such as `22-May-2011`, `May 22, 2011`, and `May 2011`, read as
   numbers.
+- `RATE` and `IRR` find the rate of loans with many payments, such as `RATE(360,-1500,250000)`,
+  which returned `#NUM!`; `ExtendedSearch` now tries `IRR`, `XIRR`, and `RATE` 1,000 times instead
+  of 100.
 
 ## [0.2.2] - 2026-12-01
 
