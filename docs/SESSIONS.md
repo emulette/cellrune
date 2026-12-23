@@ -462,8 +462,9 @@ only if you commit.
 
 A session retains one preview. A new one replaces it only when it succeeds. Commit or discard a
 preview before you edit or calculate again: an edit that raises the revision, or an installed
-calculation, discards it. A commit that fails with `session.stale_result` also ends the preview,
-while one that is cancelled or runs out of a resource can be tried again.
+calculation, discards it, and after any other edit, such as a format or a data validation rule, the
+commit fails with `session.stale_result`. That failure also ends the preview, while a commit that is
+cancelled or runs out of a resource can be tried again.
 
 ## Saving
 

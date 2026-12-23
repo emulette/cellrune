@@ -10,6 +10,12 @@ inventories, and measurements belong in the linked documentation rather than in 
 
 ## [Unreleased]
 
+### Fixed
+
+- Committing a preview, or installing a prepared edit batch, no longer drops a data validation rule
+  changed after it was prepared: it fails with `session.stale_result` or
+  `session.revision_mismatch`, as after any other presentation edit.
+
 ## [0.2.2] - 2026-12-01
 
 ### Added

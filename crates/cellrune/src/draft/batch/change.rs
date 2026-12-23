@@ -602,7 +602,8 @@ pub enum WorkbookChange {
     },
     /// Applies a data validation rule to its ranges, as Excel's Data Validation dialog does: the
     /// cells leave every other rule, a rule left without cells goes, and the rule becomes the
-    /// sheet's last. Data validation is not a calculation input.
+    /// sheet's last. Data validation is not a calculation input: an edit of it advances the
+    /// presentation revision, not the semantic one.
     ///
     /// Fails with [`crate::ValidationError::DataValidationOverlapsUnmodeledRule`] when the ranges
     /// reach a rule the reader could not model, whose cells the workbook model cannot take out of

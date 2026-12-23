@@ -1,10 +1,11 @@
 use cellrune::{
     CalculationCellId, CalculationCellResult, CalculationDecisionReason, CalculationExecutionMode,
-    CalculationLimits, CalculationOptions, CancellationToken, CellAddress, CellContent, CellValue,
-    EditBatch, FiniteNumber, FormulaText, InstallDeltaBasisReason, RecalculationMode,
-    SessionErrorCode, SessionLimits, SheetId, TransactionDetailItem, TransactionDetailSection,
-    TransactionImpactCause, TransactionImpactCoverage, TransactionIssueChangeKind,
-    WorkbookCalculationSession, WorkbookChange,
+    CalculationLimits, CalculationOptions, CancellationToken, CellAddress, CellContent, CellRange,
+    CellValue, DataValidation, DataValidationType, EditBatch, FiniteNumber, FormulaText,
+    InstallDeltaBasisReason, RecalculationMode, SessionErrorCode, SessionLimits, SheetId,
+    TransactionDetailItem, TransactionDetailSection, TransactionImpactCause,
+    TransactionImpactCoverage, TransactionIssueChangeKind, WorkbookCalculationSession,
+    WorkbookChange,
 };
 
 fn sheet() -> SheetId {

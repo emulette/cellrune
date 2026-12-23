@@ -365,3 +365,44 @@ fn transaction_basis_validation_is_retryable_on_cancellation_and_terminal_on_sta
         SessionErrorCode::TransactionConsumed
     );
 }
+
+#[test]
+fn a_data_validation_edit_after_the_preview_makes_the_transaction_stale() {
+    let mut session = calculated_session();
+    let revision = session.workbook().semantic_revision();
+    let mut completed = session
+        .prepare_transaction(
+            revision,
+            EditBatch::new([set_value("A1", 11.0)]),
+            RecalculationMode::Auto,
+            CalculationOptions::default(),
+            CancellationToken::new(),
+        )
+        .expect("transaction prepares")
+        .run()
+        .expect("transaction calculates");
+    let cell = CellRange::new(address("D1"), address("D1")).expect("one-cell range");
+    let rule = DataValidation::new(vec![cell], DataValidationType::List).with_formula1("\"a,b\"");
+    session
+        .apply_changes(
+            revision,
+            EditBatch::new([WorkbookChange::set_data_validation(sheet(), rule.clone())]),
+        )
+        .expect("the rule installs");
+
+    assert_eq!(
+        session
+            .install_transaction(&mut completed)
+            .expect_err("the candidate would drop the rule")
+            .code(),
+        SessionErrorCode::StaleResult
+    );
+    assert_eq!(
+        session
+            .workbook()
+            .sheet_by_id(sheet())
+            .expect("sheet")
+            .data_validations(),
+        [rule]
+    );
+}

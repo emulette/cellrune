@@ -440,3 +440,40 @@ fn rules_another_tool_wrote_come_back_with_the_inverse() {
         assert_eq!(sheet_part(&minimal_write(&draft)), sheet_part(&source));
     }
 }
+
+#[test]
+fn every_effective_rule_change_advances_only_the_presentation_revision() {
+    let mut draft = WorkbookDraft::new();
+    let sheet = draft.workbook().sheets()[0].id();
+    let rule = list(&["A1:A3"], "\"a,b\"");
+    let set = WorkbookChange::set_data_validation(sheet, rule.clone());
+    let changes = [
+        (set.clone(), true),
+        (
+            WorkbookChange::clear_data_validations(sheet, ranges(&["C1"])),
+            false,
+        ),
+        (
+            WorkbookChange::clear_data_validations(sheet, ranges(&["A3"])),
+            true,
+        ),
+        (WorkbookChange::remove_data_validation(sheet, 0), true),
+        (
+            WorkbookChange::set_data_validations(sheet, vec![rule]),
+            true,
+        ),
+        (set, false),
+    ];
+    for (change, effective) in changes {
+        let (semantic, presentation) = (draft.semantic_revision(), draft.presentation_revision());
+        draft
+            .apply_changes(EditBatch::new([change.clone()]))
+            .expect("rule change");
+        assert_eq!(draft.semantic_revision(), semantic, "{change:?}");
+        assert_eq!(
+            draft.presentation_revision() > presentation,
+            effective,
+            "{change:?}"
+        );
+    }
+}

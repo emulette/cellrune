@@ -1340,18 +1340,21 @@ impl WorkbookDraft {
                     let sheet = sheet_by_id_mut(&mut sheets, *sheet_id)?;
                     if set_data_validation(sheet, validation)? {
                         inverse_seed.validation_sheets.insert(*sheet_id);
+                        presentation.advance_revision()?;
                     }
                 }
                 WorkbookChange::ClearDataValidations { sheet_id, ranges } => {
                     let sheet = sheet_by_id_mut(&mut sheets, *sheet_id)?;
                     if clear_data_validations(sheet, ranges)? {
                         inverse_seed.validation_sheets.insert(*sheet_id);
+                        presentation.advance_revision()?;
                     }
                 }
                 WorkbookChange::RemoveDataValidation { sheet_id, index } => {
                     let sheet = sheet_by_id_mut(&mut sheets, *sheet_id)?;
                     if remove_data_validation(sheet, *index)? {
                         inverse_seed.validation_sheets.insert(*sheet_id);
+                        presentation.advance_revision()?;
                     }
                 }
                 WorkbookChange::SetDataValidations {
@@ -1365,6 +1368,7 @@ impl WorkbookDraft {
                     let sheet = sheet_by_id_mut(&mut sheets, *sheet_id)?;
                     if set_data_validations(sheet, validations, read)? {
                         inverse_seed.validation_sheets.insert(*sheet_id);
+                        presentation.advance_revision()?;
                     }
                 }
             }
