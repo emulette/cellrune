@@ -141,6 +141,10 @@ fn nper(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr]) -> Value {
     if rate <= -1.0 {
         return Value::Error(ErrorKind::Num);
     }
+    // Excel divides by the logarithm of 1 + rate, which rounds to 1 at a rate this small.
+    if rate != 0.0 && 1.0 + rate == 1.0 {
+        return Value::Error(ErrorKind::Div0);
+    }
     let result = if rate == 0.0 {
         if payment == 0.0 {
             return Value::Error(ErrorKind::Div0);
@@ -190,13 +194,13 @@ fn interest_payment(values: &[f64]) -> Value {
         return Value::Error(ErrorKind::Num);
     }
     let balance = if payment_type == 0.0 {
-        let power = (1.0 + rate).powf(period - 1.0);
-        present * power + payment * (power - 1.0) / rate
+        let growth = growth(rate, period - 1.0);
+        present * (1.0 + growth) + payment * growth / rate
     } else {
         // A payment at the start of a period pays the interest of the period before it, on the
         // balance left after the payment before, as LibreOffice's `ScGetIpmt` reads it.
-        let power = (1.0 + rate).powf(period - 2.0);
-        present * power + payment * (1.0 + rate) * (power - 1.0) / rate + payment
+        let growth = growth(rate, period - 2.0);
+        present * (1.0 + growth) + payment * (1.0 + rate) * growth / rate + payment
     };
     financial_value(-balance * rate)
 }
@@ -593,8 +597,8 @@ fn payment(rate: f64, periods: f64, present: f64, future: f64, payment_type: f64
     } else if rate == 0.0 {
         -(present + future) / periods
     } else {
-        let power = (1.0 + rate).powf(periods);
-        -(future + present * power) * rate / ((1.0 + rate * payment_type) * (power - 1.0))
+        let growth = growth(rate, periods);
+        -(future + present * (1.0 + growth)) * rate / ((1.0 + rate * payment_type) * growth)
     }
 }
 

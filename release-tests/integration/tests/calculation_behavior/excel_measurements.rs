@@ -546,6 +546,27 @@ fn time_value_functions_at_the_edges_of_rate_and_period() {
 }
 
 #[test]
+fn payments_keep_their_digits_at_a_small_rate() {
+    assert_results_within(
+        1e-14,
+        &[],
+        &[
+            ("PMT(1E-12,10,1000)", "-100.00000000055002"),
+            ("PMT(-1E-12,10,1000)", "-99.99999999945"),
+            ("PMT(1E-20,360,1000,50,1)", "-2.9166666666666665"),
+            ("PMT(1E-300,10,1000)", "-100.00000000000001"),
+            ("IPMT(1E-12,3,10,1000,50,1)", "-7.900000000000501E-10"),
+            ("IPMT(1E-20,3,10,1000)", "-7.999999999999999E-18"),
+            ("PPMT(1E-12,3,10,1000)", "-99.99999999975002"),
+            ("PPMT(1E-20,3,10,1000,50,1)", "-105"),
+            ("NPER(1E-20,-100,1000)", "#DIV/0!"),
+            ("NPER(1E-17,0,0)", "#DIV/0!"),
+            ("PDURATION(1E-16,100,200)", "#DIV/0!"),
+        ],
+    );
+}
+
+#[test]
 fn rate_and_irr_find_the_rate_of_a_long_loan() {
     assert_results_within(
         1e-8,

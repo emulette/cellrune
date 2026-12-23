@@ -82,6 +82,8 @@ inventories, and measurements belong in the linked documentation rather than in 
 - `GAMMA.INV` returns 0 for a quantile too small for a number and `BETA.INV` returns `#NUM!`, as
   Excel does, instead of `#N/A`.
 - `GAMMA.DIST(0,1,scale,FALSE)` is `#NUM!` as in Excel.
+- `PMT`, `IPMT`, and `PPMT` keep their digits at a rate near 0, such as `PMT(1E-12,10,1000)`, and
+  `NPER` and `PDURATION` return `#DIV/0!` as in Excel for a rate that vanishes beside 1.
 
 ## [0.2.2] - 2026-12-01
 

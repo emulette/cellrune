@@ -360,6 +360,10 @@ fn pduration(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr]) -> Va
         Ok(_) => return Value::Error(ErrorKind::Num),
         Err(kind) => return Value::Error(kind),
     };
+    // Excel divides by the logarithm of 1 + rate, which rounds to 1 at a rate this small.
+    if 1.0 + rate == 1.0 {
+        return Value::Error(ErrorKind::Div0);
+    }
     financial_value((future / present).ln() / (1.0 + rate).ln())
 }
 
