@@ -457,7 +457,7 @@ fn split_pairs<'formula>(
     let mut rects = Vec::new();
     let mut criteria_exprs = Vec::new();
     for pair in args.chunks(2) {
-        let rect = reference_rect(engine, context, &pair[0])?;
+        let rect = engine.resolve_worksheet_rect_expr(context, &pair[0])?;
         rects.push(rect);
         criteria_exprs.push(&pair[1]);
     }

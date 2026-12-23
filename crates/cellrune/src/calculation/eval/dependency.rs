@@ -6,6 +6,7 @@ use sha2::{Digest, Sha256};
 use super::dependency_areas::AreaNodes;
 use super::{Engine, EvalContext, EvaluationBudget};
 use crate::calculation::ast::{Expr, StructuredReference};
+use crate::calculation::external_books::is_external_sheet;
 use crate::calculation::functions::descriptor::{
     DependencyKind, DynamicReferenceKind, ReferenceMetadataKind,
 };
@@ -123,6 +124,18 @@ impl DependencyTarget {
             Self::ImpactArea(target) => Self::ImpactArea(span(target)?),
             Self::TableIdentity(table) => Self::TableIdentity(*table),
         })
+    }
+
+    /// Whether the target is a cell of this workbook. The stored cells of linked workbooks never
+    /// change, so nothing waits for them.
+    fn is_in_workbook(&self) -> bool {
+        match self {
+            Self::Cell(cell) | Self::SpillAnchor(cell) | Self::FormulaContent(cell) => {
+                !is_external_sheet(cell.0)
+            }
+            Self::Area(span) | Self::ImpactArea(span) => !is_external_sheet(span.sheet_bounds().0),
+            Self::TableIdentity(_) => true,
+        }
     }
 
     fn from_span(span: RectSpan) -> Self {
@@ -807,6 +820,7 @@ impl Engine<'_> {
         if cancelled() {
             return Err(());
         }
+        targets.retain(DependencyTarget::is_in_workbook);
         targets.sort_by(compare_targets);
         targets.dedup();
         // Callers keep each formula's targets with its compiled state.
@@ -836,6 +850,7 @@ impl Engine<'_> {
         if cancelled() {
             return Err(());
         }
+        targets.retain(DependencyTarget::is_in_workbook);
         targets.sort_by(compare_targets);
         targets.dedup();
         Ok(targets)
@@ -1090,6 +1105,7 @@ impl Engine<'_> {
             if cancelled() {
                 return Err(());
             }
+            targets.retain(DependencyTarget::is_in_workbook);
             let area_edges = graph.area_edges();
             let nodes = self.dependency_nodes(&targets, &mut graph, &mut areas, cancelled)?;
             let added = nodes.len() as u64 + (graph.area_edges() - area_edges);

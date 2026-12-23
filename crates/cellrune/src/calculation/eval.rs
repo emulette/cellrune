@@ -4,11 +4,12 @@ use std::sync::Arc;
 
 use super::ast::Expr;
 use super::convert::{error_from_cell, value_from_cell};
+use super::external_books::parse_workbook_formula;
 use super::functions::descriptor::Volatility;
 use super::functions::{LookupIndexCache, RegexCache};
 use super::graph::{DependencyGraph, DependencyNode, Schedule};
 use super::limits::CalculationLimitKind;
-use super::parser::{ParseError, parse_formula_for_calculation};
+use super::parser::ParseError;
 use super::pipeline::VolatileInputs;
 use super::prepared_arguments::ArgumentOwner;
 use super::random::{RandomDraws, RandomPath};
@@ -201,7 +202,7 @@ impl CompiledWorkbook {
         let defined_name_asts = workbook
             .defined_names()
             .iter()
-            .map(|name| parse_formula_for_calculation(name.formula().as_str(), self.limits).ok())
+            .map(|name| parse_workbook_formula(workbook, name.formula().as_str(), self.limits).ok())
             .collect();
         Self {
             defined_name_asts: Arc::new(defined_name_asts),
@@ -1347,8 +1348,7 @@ impl<'workbook> Engine<'workbook> {
     /// The cell's sheet's stored cell at its position.
     fn stored_cell(&self, cell: CellId) -> StoredCell<'workbook> {
         self.workbook
-            .sheets()
-            .get(cell.0)
+            .calculation_sheet(cell.0)
             .map(|sheet| cell_at(sheet, cell.1, cell.2))
     }
 

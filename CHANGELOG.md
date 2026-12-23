@@ -10,6 +10,12 @@ inventories, and measurements belong in the linked documentation rather than in 
 
 ## [Unreleased]
 
+### Added
+
+- Formulas that refer to another workbook, such as `[1]Data!A1` or `[1]!Name`, calculate from the
+  values the file stores for that link, without opening the other workbook; a cell whose value is
+  not stored stays unavailable.
+
 ### Changed
 
 - A `LOOKUP` that finds its value past the end of a result reference shorter than its lookup vector

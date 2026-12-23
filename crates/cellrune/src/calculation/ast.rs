@@ -91,10 +91,9 @@ impl SheetPrefix {
     /// Returns the offending name when this prefix addresses another workbook.
     ///
     /// Excel forbids `[` and `]` in sheet names, so a bracket in the sheet-name position is always
-    /// an external-workbook prefix. The typed parser routes authored external spellings to
-    /// `ExternalWorkbookReference`; this check remains a fail-closed guard for references created
-    /// by dynamic parsing or older internal paths. Without it, an external reference could resolve
-    /// as an ordinary missing sheet and produce a catchable `#REF!`.
+    /// an external-workbook prefix: the parser reads one as an `ExternalWorkbookReference`, and
+    /// `ExternalBooks::bind` gives such a prefix to a reference whose cells the file stores. Any
+    /// other one must not resolve as an ordinary missing sheet, which is a catchable `#REF!`.
     pub fn external_workbook_detail(&self) -> Option<String> {
         [Some(&self.name), self.end_name.as_ref()]
             .into_iter()

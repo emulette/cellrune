@@ -1417,6 +1417,12 @@ fn inspect_expr(
                     .sheet
                     .as_deref()
                     .and_then(SheetPrefix::external_workbook_detail)
+                    .filter(|_| {
+                        matches!(
+                            engine.resolve_reference_span(sheet.sheet, reference),
+                            Err(ErrorKind::Unsupported)
+                        )
+                    })
                 {
                     issues.push(CalculationIssue::new(
                         CalculationIssueCode::UnsupportedExpression,

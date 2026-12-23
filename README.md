@@ -178,7 +178,8 @@ may open and save in; repeat it for more. It does not replace an existing file u
 ## Not supported
 
 - `.xls`, `.xlsb` and `.ods` files
-- Running macros, add-ins, external workbooks, queries or data connections
+- Running macros, add-ins, queries or data connections, and opening linked workbooks, whose stored
+  values formulas read
 - 3-D references outside the functions that accept them, such as `SUM` and `AVERAGE`
 - Data tables and iterative calculation
 - Browser/WebAssembly builds and remote MCP

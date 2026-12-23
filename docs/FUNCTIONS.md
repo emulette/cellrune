@@ -87,8 +87,15 @@ the array-cell limit.
 - A structured reference to an empty data or totals band is an empty reference, and one to the
   formula's own row outside the table's data rows is `#VALUE!`.
 - `A1#` reads the current spill of the formula in `A1`.
-- `[0]!Name` reads this workbook's name, never a sheet's. A reference into another workbook is
-  unavailable.
+- `[0]!Name` reads this workbook's name, never a sheet's.
+- A reference into another workbook, `[1]Data!A1`, `'[1]Jan:Mar'!A1`, or `[1]!Name`, reads the cells
+  the file stores for that link, as Excel does while the other workbook is closed; the other
+  workbook is never opened. A cell that is not stored is blank where the file's own formulas refer
+  to it and the last refresh succeeded, since Excel leaves blank cells out. Any other cell or name
+  that is not stored, or a table there, makes the formula unavailable. As in Excel, such a
+  reference is `#VALUE!` in `OFFSET`, `COUNTBLANK`, the database functions, and `COUNTIF`, `SUMIF`,
+  and the other functions with criteria; `#REF!` in `INDIRECT` text and at both ends of a range
+  operator; and `#N/A` in `CELL`, `FORMULATEXT`, `ISFORMULA`, `SHEET`, and `SHEETS`.
 
 ### Text and logical values
 

@@ -963,7 +963,7 @@ fn conditional_extreme(
     if args.len() < 3 || args.len().is_multiple_of(2) {
         return Value::Error(ErrorKind::Value);
     }
-    let value_range = match engine.resolve_rect_expr(context, &args[0]) {
+    let value_range = match engine.resolve_worksheet_rect_expr(context, &args[0]) {
         Ok(rect) => rect,
         Err(kind) => return Value::Error(kind),
     };
@@ -1091,7 +1091,7 @@ fn parse_pairs(
 ) -> Result<Vec<(Rect, CompiledCriteria)>, ErrorKind> {
     let mut result = Vec::new();
     for pair in args.chunks_exact(2) {
-        let rect = engine.resolve_rect_expr(context, &pair[0])?;
+        let rect = engine.resolve_worksheet_rect_expr(context, &pair[0])?;
         if rect.height() != value_range.height() || rect.width() != value_range.width() {
             return Err(ErrorKind::Value);
         }

@@ -339,7 +339,7 @@ fn count_blank(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr]) -> 
     if args.len() != 1 {
         return Value::Error(ErrorKind::Value);
     }
-    let rect = match engine.resolve_rect_expr(context, &args[0]) {
+    let rect = match engine.resolve_worksheet_rect_expr(context, &args[0]) {
         Ok(rect) => rect,
         Err(kind) => return Value::Error(kind),
     };
@@ -644,11 +644,11 @@ fn parse_conditional_arguments(
         if args.len() < 2 || args.len() > 3 {
             return Err(ErrorKind::Value);
         }
-        let criteria_range = engine.resolve_rect_expr(context, &args[0])?;
+        let criteria_range = engine.resolve_worksheet_rect_expr(context, &args[0])?;
         // An omitted sum range is the criteria range already resolved, not a second resolution
         // of its expression.
         let value_anchor = match args.get(2) {
-            Some(sum_range) => engine.resolve_rect_expr(context, sum_range)?,
+            Some(sum_range) => engine.resolve_worksheet_rect_expr(context, sum_range)?,
             None => criteria_range,
         };
         let value_range = value_anchor
@@ -672,10 +672,10 @@ fn parse_conditional_arguments(
             unreachable!("single-criteria operations return above")
         }
     };
-    let value_range = engine.resolve_rect_expr(context, value_expr)?;
+    let value_range = engine.resolve_worksheet_rect_expr(context, value_expr)?;
     let mut criteria = Vec::new();
     for pair in pairs.chunks_exact(2) {
-        let range = engine.resolve_rect_expr(context, &pair[0])?;
+        let range = engine.resolve_worksheet_rect_expr(context, &pair[0])?;
         if range.height() != value_range.height() || range.width() != value_range.width() {
             return Err(ErrorKind::Value);
         }

@@ -11,8 +11,8 @@ use super::{
     CompiledWorkbook, Engine, EvalContext, EvaluationBudget, VolatileFormulas,
     collect_column_extents, collect_workbook_layout, public_to_internal,
 };
+use crate::calculation::external_books::parse_workbook_formula;
 use crate::calculation::graph::{DependencyGraph, Schedule, schedule_cancellable};
-use crate::calculation::parser::parse_formula_for_calculation;
 use crate::calculation::pipeline::formula_volatility;
 use crate::calculation::runtime::CellId;
 use crate::calculation::value::{ErrorKind, Value};
@@ -594,7 +594,8 @@ impl<'workbook> Engine<'workbook> {
                 return Err(());
             }
             Arc::make_mut(&mut self.defined_name_asts).push(
-                parse_formula_for_calculation(
+                parse_workbook_formula(
+                    self.workbook,
                     defined_name.formula().as_str(),
                     self.options.limits(),
                 )
@@ -617,7 +618,7 @@ impl<'workbook> Engine<'workbook> {
                 let Some(text) = formula.text() else {
                     continue;
                 };
-                match parse_formula_for_calculation(text.as_str(), self.options.limits()) {
+                match parse_workbook_formula(self.workbook, text.as_str(), self.options.limits()) {
                     Ok(expr) => {
                         Arc::make_mut(&mut self.asts).insert(id, Arc::new(expr));
                     }

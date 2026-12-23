@@ -282,6 +282,11 @@ impl ParsedFormula {
     pub fn root(&self) -> &Expr {
         &self.root
     }
+
+    /// The root before the formula is calculated, which keeps arguments prepared from it.
+    pub(super) fn root_mut(&mut self) -> &mut Expr {
+        &mut self.root
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

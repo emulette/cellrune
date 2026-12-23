@@ -97,6 +97,7 @@ pub(super) struct OpenedPackage<R: Read + Seek> {
     metadata_part: Option<PartPath>,
     external_relationship_count: usize,
     has_external_links: bool,
+    external_link_parts: BTreeMap<Box<str>, PartPath>,
     has_macros: bool,
     workbook_kind: WorkbookPackageKind,
 }
@@ -148,6 +149,11 @@ impl<R: Read + Seek> OpenedPackage<R> {
 
     pub(super) const fn has_external_links(&self) -> bool {
         self.has_external_links
+    }
+
+    /// Returns the external link part of a workbook relationship.
+    pub(super) fn external_link_part(&self, relationship_id: &str) -> Option<&PartPath> {
+        self.external_link_parts.get(relationship_id)
     }
 
     pub(super) const fn has_macros(&self) -> bool {
@@ -516,6 +522,14 @@ pub(super) fn open_package<R: Read + Seek>(
     let has_external_links = workbook_relationships
         .iter()
         .any(|relationship| relationship_type::is_external_link(&relationship.kind));
+    let external_link_parts = workbook_relationships
+        .iter()
+        .filter(|relationship| relationship_type::is_external_link(&relationship.kind))
+        .filter_map(|relationship| match &relationship.target {
+            RelationshipTarget::Internal(part) => Some((relationship.id.clone(), part.clone())),
+            RelationshipTarget::External(_) => None,
+        })
+        .collect();
     let has_macros = workbook_relationships
         .iter()
         .any(|relationship| relationship_type::is_vba_project(&relationship.kind));
@@ -535,6 +549,7 @@ pub(super) fn open_package<R: Read + Seek>(
         metadata_part,
         external_relationship_count,
         has_external_links,
+        external_link_parts,
         has_macros,
         workbook_kind,
     })

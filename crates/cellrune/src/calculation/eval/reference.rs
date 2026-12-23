@@ -6,6 +6,7 @@ use super::{Engine, EvalContext};
 use crate::Sheet;
 use crate::calculation::ast::{Expr, Reference, StructuredReference};
 use crate::calculation::coerce::{to_logical, to_number, to_text};
+use crate::calculation::external_books::is_external_sheet;
 use crate::calculation::functions::descriptor::{DependencyKind, DynamicReferenceKind};
 use crate::calculation::functions::kernel::{LegacyFunction, LookupFunction};
 use crate::calculation::functions::{
@@ -90,7 +91,7 @@ impl<'workbook> Engine<'workbook> {
         row_end: u32,
     ) -> RectCells<'workbook> {
         RectCells {
-            sheet: self.workbook.sheets().get(rect.sheet),
+            sheet: self.workbook.calculation_sheet(rect.sheet),
             rows: rect.row_start..=row_end.min(rect.row_end),
             columns: rect.col_start..=rect.col_end,
             cells: None,
@@ -408,6 +409,20 @@ impl Engine<'_> {
             }
             _ => false,
         })
+    }
+
+    /// Resolves an argument Excel reads only from an open workbook, such as the criteria range of
+    /// `SUMIF`: a reference to a linked workbook gives `#VALUE!`.
+    pub(in crate::calculation) fn resolve_worksheet_rect_expr(
+        &self,
+        context: EvalContext<'_>,
+        expr: &Expr,
+    ) -> Result<Rect, ErrorKind> {
+        let rect = self.resolve_rect_expr(context, expr)?;
+        if is_external_sheet(rect.sheet) {
+            return Err(ErrorKind::Value);
+        }
+        Ok(rect)
     }
 
     pub fn resolve_rect_expr(
@@ -753,6 +768,9 @@ impl Engine<'_> {
             return Err(ErrorKind::Ref);
         }
         let base = span.into_rect().map_err(|_| ErrorKind::Ref)?;
+        if is_external_sheet(base.sheet) {
+            return Err(ErrorKind::Value);
+        }
         let rows =
             to_number(&self.eval_scalar(context, &args[1]), self.numeric_text())?.trunc() as i64;
         let columns =
@@ -824,9 +842,18 @@ impl Engine<'_> {
     /// Every cell below it reads as blank: no formula, array result, or result kept from a
     /// previous calculation lies there.
     pub(in crate::calculation) fn populated_row_end(&self, rect: &Rect) -> u32 {
-        let stored = self.column_extents.get(rect.sheet).map_or(0, |extents| {
-            extents.row_end_within(rect.col_start, rect.col_end)
-        });
+        let external = self
+            .workbook
+            .external_books()
+            .sheet(rect.sheet)
+            .map(ColumnExtents::from_sheet);
+        let stored = self
+            .column_extents
+            .get(rect.sheet)
+            .or(external.as_ref())
+            .map_or(0, |extents| {
+                extents.row_end_within(rect.col_start, rect.col_end)
+            });
         let arrays = self
             .array_regions
             .iter()

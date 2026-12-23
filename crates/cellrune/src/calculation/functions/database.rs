@@ -133,7 +133,7 @@ fn resolve_database(
     context: EvalContext<'_>,
     expr: &Expr,
 ) -> Result<Database, ErrorKind> {
-    let rect = engine.resolve_rect_expr(context, expr)?;
+    let rect = engine.resolve_worksheet_rect_expr(context, expr)?;
     if rect.height() < 2 {
         return Err(ErrorKind::Value);
     }
@@ -157,7 +157,7 @@ fn resolve_criteria_range(
     context: EvalContext<'_>,
     expr: &Expr,
 ) -> Result<Rect, ErrorKind> {
-    let rect = engine.resolve_rect_expr(context, expr)?;
+    let rect = engine.resolve_worksheet_rect_expr(context, expr)?;
     if rect.height() < 2 {
         return Err(ErrorKind::Value);
     }

@@ -98,7 +98,8 @@ impl Engine<'_> {
                 continue;
             }
             let scope = definition.scope();
-            let parsed = crate::calculation::parser::parse_formula_for_calculation(
+            let parsed = crate::calculation::external_books::parse_workbook_formula(
+                self.workbook,
                 definition.formula().as_str(),
                 self.options.limits(),
             )

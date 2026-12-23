@@ -26,6 +26,7 @@ pub(crate) use sheet_tabs::{NonWorksheetTab, NonWorksheetTabs};
 pub(crate) use table_index::TableRangeIndex;
 use table_index::{TableColumnLocation, TableIndex, TableIndexBuildError, TableLocation};
 
+use crate::calculation::external_books::ExternalBooks;
 use crate::calculation::persistent_store::{
     PersistentRadixCursor, PersistentRadixMap, PersistentRadixValues,
 };
@@ -1395,6 +1396,7 @@ pub struct WorkbookSnapshot {
     calculation_hints: CalculationHints,
     source: WorkbookSource,
     provenance: Provenance,
+    external_books: Arc<ExternalBooks>,
     semantic_revision: u64,
     semantic_fingerprint: OnceLock<[u8; 32]>,
     analysis_cache: Arc<crate::calculation::WorkbookAnalysisCache>,
@@ -1471,6 +1473,7 @@ impl WorkbookSnapshot {
             calculation_hints: self.calculation_hints,
             source: self.source,
             provenance: self.provenance.clone(),
+            external_books: Arc::clone(&self.external_books),
             semantic_revision: self.semantic_revision,
             semantic_fingerprint: self.semantic_fingerprint.clone(),
             analysis_cache: Arc::clone(&self.analysis_cache),
@@ -1506,6 +1509,7 @@ impl WorkbookSnapshot {
             calculation_hints: CalculationHints::default(),
             source: WorkbookSource::default(),
             provenance: Provenance::new(crate::ProviderIdentity::writer(), None),
+            external_books: Arc::default(),
             semantic_revision: 0,
             semantic_fingerprint: OnceLock::new(),
             analysis_cache: Arc::default(),
@@ -1731,10 +1735,26 @@ impl WorkbookSnapshot {
             calculation_hints,
             source,
             provenance,
+            external_books: identity_base.map_or_else(Arc::default, |(previous, _)| {
+                Arc::clone(&previous.external_books)
+            }),
             semantic_revision: 0,
             semantic_fingerprint: OnceLock::new(),
             analysis_cache: Arc::default(),
         })
+    }
+
+    /// Returns the stored cells of the workbooks this one links to.
+    pub(crate) fn external_books(&self) -> &ExternalBooks {
+        &self.external_books
+    }
+
+    /// Returns the worksheet, or the stored sheet of a linked workbook, at calculation index
+    /// `index`.
+    pub(crate) fn calculation_sheet(&self, index: usize) -> Option<&Sheet> {
+        self.sheets
+            .get(index)
+            .or_else(|| self.external_books.sheet(index))
     }
 
     /// Returns sheets in workbook order.
@@ -2024,6 +2044,13 @@ impl WorkbookSnapshot {
     /// by the current ones, so a later added sheet is never given a deleted sheet's ID.
     pub(crate) fn with_highest_sheet_id(mut self, highest_sheet_id: u32) -> Self {
         self.highest_sheet_id = self.highest_sheet_id.max(highest_sheet_id);
+        self
+    }
+
+    /// Sets the stored cells of the workbooks this one links to, before anything calculates it.
+    pub(crate) fn with_external_books(mut self, external_books: Arc<ExternalBooks>) -> Self {
+        self.external_books = external_books;
+        self.semantic_fingerprint = OnceLock::new();
         self
     }
 

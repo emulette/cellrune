@@ -1,4 +1,5 @@
 use super::ast::{RefBody, Reference, StructuredColumns, StructuredItem, StructuredReference};
+use super::external_books::is_external_sheet;
 use super::limits::CalculationLimitKind;
 use super::runtime::{CellId, Rect, RectSpan, ReferenceValue, SheetSpan};
 use super::value::ErrorKind;
@@ -12,7 +13,15 @@ pub(in crate::calculation) fn resolve_reference_span(
 ) -> Result<RectSpan, ErrorKind> {
     let (start_sheet, end_sheet) = match &reference.sheet {
         Some(prefix) if prefix.external_workbook_detail().is_some() => {
-            return Err(ErrorKind::Unsupported);
+            let stored = |name: &str| {
+                workbook
+                    .external_books()
+                    .sheet_index(name)
+                    .ok_or(ErrorKind::Unsupported)
+            };
+            let start = stored(&prefix.name)?;
+            let end = prefix.end_name.as_deref().map_or(Ok(start), stored)?;
+            (start, end)
         }
         Some(prefix) => {
             let start = workbook
@@ -279,6 +288,10 @@ pub(in crate::calculation) fn range_reference_rect(
 ) -> Result<Rect, ErrorKind> {
     let start = start.bounding_rect()?;
     let end = end.bounding_rect()?;
+    // Excel joins no cells of a linked workbook it has not opened.
+    if is_external_sheet(start.sheet) && is_external_sheet(end.sheet) {
+        return Err(ErrorKind::Ref);
+    }
     if start.sheet != end.sheet {
         return Err(ErrorKind::Value);
     }
@@ -296,7 +309,7 @@ pub(in crate::calculation) fn range_reference_rect(
     })
 }
 
-fn reference_bounds(body: &RefBody) -> (u32, u32, u32, u32, bool) {
+pub(super) fn reference_bounds(body: &RefBody) -> (u32, u32, u32, u32, bool) {
     match body {
         RefBody::Cell(cell) => (cell.row, cell.column, cell.row, cell.column, false),
         RefBody::Area(start, end) => (

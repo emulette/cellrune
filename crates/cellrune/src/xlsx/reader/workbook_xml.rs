@@ -22,6 +22,8 @@ const SHEETS: &[u8] = b"sheets";
 const SHEET: &[u8] = b"sheet";
 const DEFINED_NAMES: &[u8] = b"definedNames";
 const DEFINED_NAME: &[u8] = b"definedName";
+const EXTERNAL_REFERENCES: &[u8] = b"externalReferences";
+const EXTERNAL_REFERENCE: &[u8] = b"externalReference";
 const CALCULATION_PROPERTIES: &[u8] = b"calcPr";
 
 #[derive(Debug)]
@@ -32,6 +34,8 @@ pub(super) struct WorkbookMetadata {
     pub(super) superseded_defined_names: Vec<DefinedName>,
     pub(super) date_system: DateSystem,
     pub(super) calculation_hints: CalculationHints,
+    /// Relationship IDs of the linked workbooks, in the order `[1]`, `[2]`, … name them.
+    pub(super) external_references: Vec<Option<Box<str>>>,
 }
 
 #[derive(Debug)]
@@ -54,6 +58,7 @@ struct WorkbookParseState {
     sheets: Vec<SheetMetadata>,
     relationship_ids: BTreeSet<Box<str>>,
     defined_names: DefinedNamesState,
+    external_references: Vec<Option<Box<str>>>,
 }
 
 impl Default for WorkbookParseState {
@@ -69,6 +74,7 @@ impl Default for WorkbookParseState {
             sheets: Vec::new(),
             relationship_ids: BTreeSet::new(),
             defined_names: DefinedNamesState::default(),
+            external_references: Vec::new(),
         }
     }
 }
@@ -163,6 +169,7 @@ pub(super) fn parse(
         superseded_defined_names,
         date_system: state.date_system,
         calculation_hints: state.calculation_hints,
+        external_references: state.external_references,
     })
 }
 
@@ -237,8 +244,21 @@ fn process_element(
         if empty {
             state.defined_names.finish(local_name, depth, budget)?;
         }
+    } else if depth == 3
+        && local_name == EXTERNAL_REFERENCE
+        && state.stack.get(1).map(|name| name.as_ref()) == Some(EXTERNAL_REFERENCES)
+    {
+        state
+            .external_references
+            .push(relationship_id(attributes).map(Box::from));
     }
     Ok(())
+}
+
+fn relationship_id(attributes: &XmlAttributes) -> Option<&str> {
+    attributes
+        .namespaced(DOCUMENT_RELATIONSHIPS_TRANSITIONAL, "id")
+        .or_else(|| attributes.namespaced(DOCUMENT_RELATIONSHIPS_STRICT, "id"))
 }
 
 fn parse_sheet(
@@ -247,11 +267,8 @@ fn parse_sheet(
 ) -> Result<SheetMetadata, XlsxReadError> {
     let name = required(attributes.unqualified("name"), "name", budget)?;
     let sheet_id = required(attributes.unqualified("sheetId"), "sheetId", budget)?;
-    let relationship_id = attributes
-        .namespaced(DOCUMENT_RELATIONSHIPS_TRANSITIONAL, "id")
-        .or_else(|| attributes.namespaced(DOCUMENT_RELATIONSHIPS_STRICT, "id"));
     // Excel writes an Excel 5 module sheet of a macro-enabled workbook with an empty `r:id`.
-    let relationship_id = relationship_id.ok_or_else(|| {
+    let relationship_id = relationship_id(attributes).ok_or_else(|| {
         budget
             .error(XlsxErrorCode::InvalidWorkbook)
             .with_detail(format!("{} relationship id", detail::MISSING_ATTRIBUTE))

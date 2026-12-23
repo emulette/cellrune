@@ -15,6 +15,7 @@ mod generated_workbook {
     mod grid_edit_write;
     mod hidden_outline_write;
     mod hyperlink_write;
+    mod linked_workbook;
     mod merge_write;
     mod new_cell_style_write;
     mod note_write;

@@ -1,5 +1,6 @@
 use super::super::ast::{Expr, column_label};
 use super::super::eval::{Engine, EvalContext};
+use super::super::external_books::is_external_sheet;
 use super::super::runtime::CellId;
 use super::super::value::{ErrorKind, Value};
 use super::cell_format_info::format_code;
@@ -48,6 +49,7 @@ pub(super) fn sheet(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr]
     }
     match engine.resolve_reference_value_expr(context, value) {
         Ok(reference) => match reference.single_rect() {
+            Ok(rect) if is_external_sheet(rect.sheet) => Value::Error(ErrorKind::NA),
             Ok(rect) => sheet_number(rect.sheet),
             Err(kind) => Value::Error(kind),
         },
@@ -71,6 +73,9 @@ pub(super) fn sheets(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr
             Ok(reference) => match reference.single_area_span() {
                 Ok(span) => {
                     let (first, last) = span.sheet_bounds();
+                    if is_external_sheet(first) {
+                        return Value::Error(ErrorKind::NA);
+                    }
                     engine.workbook_tab_position(last) - engine.workbook_tab_position(first) + 1
                 }
                 Err(kind) if kind.is_engine_issue() => return Value::Error(kind),
@@ -118,6 +123,7 @@ pub(super) fn cell(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr])
         .resolve_reference_value_expr(context, reference)
         .and_then(|reference| reference.single_rect())
     {
+        Ok(rect) if is_external_sheet(rect.sheet) => return Value::Error(ErrorKind::NA),
         Ok(rect) => rect,
         Err(kind) => return Value::Error(kind),
     };
@@ -167,5 +173,8 @@ fn reference_cell(
     let rect = engine
         .resolve_reference_value_expr(context, reference)?
         .single_rect()?;
+    if is_external_sheet(rect.sheet) {
+        return Err(ErrorKind::NA);
+    }
     Ok((rect.sheet, rect.row_start, rect.col_start))
 }

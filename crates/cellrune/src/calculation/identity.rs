@@ -152,6 +152,10 @@ pub(crate) fn workbook_fingerprint_cancellable(
             hash.string(tab.name().as_str());
         }
     }
+    // The stored cells of linked workbooks are appended for the same reason.
+    if !workbook.external_books().is_empty() {
+        hash.bytes(workbook.external_books().fingerprint());
+    }
     Ok(hash.finish())
 }
 
@@ -214,18 +218,18 @@ pub(crate) fn sheet_tree_node_fingerprint(depth: usize, children: &[(u8, [u8; 32
     hash.finish()
 }
 
-struct SemanticHash(Sha256);
+pub(super) struct SemanticHash(Sha256);
 
 impl SemanticHash {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self(Sha256::new())
     }
 
-    fn finish(self) -> [u8; 32] {
+    pub(super) fn finish(self) -> [u8; 32] {
         self.0.finalize().into()
     }
 
-    fn bytes(&mut self, value: &[u8]) {
+    pub(super) fn bytes(&mut self, value: &[u8]) {
         self.u64(value.len() as u64);
         self.0.update(value);
     }
@@ -234,7 +238,7 @@ impl SemanticHash {
         self.0.update(value.to_be_bytes());
     }
 
-    fn string(&mut self, value: &str) {
+    pub(super) fn string(&mut self, value: &str) {
         self.bytes(value.as_bytes());
     }
 
@@ -504,15 +508,15 @@ impl SemanticHash {
         self.u8(u8::from(value));
     }
 
-    fn usize(&mut self, value: usize) {
+    pub(super) fn usize(&mut self, value: usize) {
         self.u64(value as u64);
     }
 
-    fn u8(&mut self, value: u8) {
+    pub(super) fn u8(&mut self, value: u8) {
         self.0.update([value]);
     }
 
-    fn u32(&mut self, value: u32) {
+    pub(super) fn u32(&mut self, value: u32) {
         self.0.update(value.to_le_bytes());
     }
 

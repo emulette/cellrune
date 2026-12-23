@@ -18,6 +18,7 @@ mod display_format;
 mod error;
 mod eval;
 mod excel_digits;
+pub(crate) mod external_books;
 pub(crate) mod formula_check;
 mod formula_rebase;
 pub(crate) mod formula_references;

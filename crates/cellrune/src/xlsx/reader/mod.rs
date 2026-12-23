@@ -4,6 +4,7 @@ mod cell_value;
 pub(in crate::xlsx) mod comments;
 mod data_validation;
 mod defined_name;
+mod external_link;
 mod formula_cell;
 mod formula_reference;
 mod hyperlink;
@@ -32,6 +33,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
 use std::io::{Cursor, Read, Seek};
 use std::path::Path;
+use std::sync::Arc;
 
 use self::phonetic::PhoneticReadBudget;
 use self::shared_strings::SharedStrings;
@@ -42,13 +44,14 @@ use super::package::{
     WorkbookPackageKind, open_package,
 };
 use super::{ReadOptions, XlsxErrorCode, XlsxReadError};
+use crate::calculation::external_books::ExternalBooks;
 use crate::workbook::{
     NonWorksheetTab, NonWorksheetTabs, SheetBuilder, TableRangeIndex, WorkbookSnapshotInput,
 };
 use crate::{
-    Comment, Diagnostic, DiagnosticCode, DiagnosticSeverity, DocumentPresentation, InputHash,
-    Provenance, ProviderIdentity, Sheet, SheetId, SourceLocation, TableId, WorkbookSnapshot,
-    WorkbookSource, WorkbookSourceKind,
+    CellContent, Comment, DefinedName, Diagnostic, DiagnosticCode, DiagnosticSeverity,
+    DocumentPresentation, FormulaText, InputHash, Provenance, ProviderIdentity, Sheet, SheetId,
+    SourceLocation, TableId, WorkbookSnapshot, WorkbookSource, WorkbookSourceKind,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -339,6 +342,19 @@ pub(super) fn read_xlsx_with_identity<R: Read + Seek>(
         );
     }
 
+    let external_books = read_external_books(
+        &mut package,
+        &workbook.external_references,
+        &workbook.defined_names,
+        &sheets,
+        external_link::ExternalLinkBudget {
+            sheets: limits.max_sheets(),
+            cells: limits.max_total_cells().saturating_sub(total_cells),
+            text_bytes: limits
+                .max_total_cell_text_bytes()
+                .saturating_sub(total_cell_text_bytes),
+        },
+    );
     let provider = ProviderIdentity::new(env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"))
         .map_err(|error| XlsxReadError::new(XlsxErrorCode::InvalidWorkbook).with_cause(error))?;
     let package_summary = package.summary();
@@ -357,7 +373,8 @@ pub(super) fn read_xlsx_with_identity<R: Read + Seek>(
         XlsxReadError::new(XlsxErrorCode::InvalidWorkbook)
             .at_source(workbook_part.source_id())
             .with_cause(error)
-    })?;
+    })?
+    .with_external_books(Arc::new(external_books));
     Ok(ReadWorkbook {
         workbook,
         presentation,
@@ -370,6 +387,45 @@ pub(super) fn read_xlsx_with_identity<R: Read + Seek>(
         pivot_cache_parts: package.pivot_cache_definition_parts(),
         package_kind,
     })
+}
+
+/// Reads the stored cells of the workbooks this one links to. Calculation can do without them, so a
+/// part that does not read or exceeds what is left of the limits leaves its workbook without
+/// cells instead of failing the read.
+fn read_external_books<R: Read + Seek>(
+    package: &mut OpenedPackage<R>,
+    references: &[Option<Box<str>>],
+    defined_names: &[DefinedName],
+    sheets: &[Sheet],
+    mut remaining: external_link::ExternalLinkBudget,
+) -> ExternalBooks {
+    let limits = package.limits();
+    let books = references
+        .iter()
+        .map(|relationship_id| {
+            let part = package
+                .external_link_part(relationship_id.as_deref()?)?
+                .clone();
+            let OptionalPart::Read(bytes) = package.read_optional_part(&part) else {
+                return None;
+            };
+            external_link::parse(&bytes, &part, limits, &mut remaining).ok()
+        })
+        .map(Option::unwrap_or_default)
+        .collect();
+    let cell_formulas =
+        sheets
+            .iter()
+            .flat_map(Sheet::cells)
+            .filter_map(|cell| match cell.content() {
+                CellContent::Formula(formula) => formula.text(),
+                CellContent::Literal(_) => None,
+            });
+    let name_formulas = defined_names.iter().map(DefinedName::formula);
+    ExternalBooks::new(
+        books,
+        cell_formulas.chain(name_formulas).map(FormulaText::as_str),
+    )
 }
 
 struct SheetTableContext<'a, R: Read + Seek> {

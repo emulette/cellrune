@@ -183,6 +183,7 @@ run one with `cargo run -p cellrune --example <name> -- [arguments]`:
 ## Not supported
 
 - `.xls`, `.xlsb` and `.ods` files
-- Running macros, add-ins, external workbooks, queries or data connections
+- Running macros, add-ins, queries or data connections, and opening linked workbooks, whose stored
+  values formulas read
 - 3-D references outside the functions that accept them, data tables, and iterative calculation
 - Browser/WebAssembly builds and remote MCP
