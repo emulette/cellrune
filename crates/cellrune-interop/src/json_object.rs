@@ -36,6 +36,20 @@ where
     Option::<Object<T>>::deserialize(deserializer).map(|value| value.map(|Object(value)| value))
 }
 
+/// Reads the fields of an internally tagged variant that has none, refusing any that is given.
+///
+/// Serde applies `deny_unknown_fields` to the other variants of such an enum but passes over the
+/// fields given with a unit variant.
+pub(crate) fn deserialize_no_fields<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<(), D::Error> {
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct NoFields {}
+
+    NoFields::deserialize(deserializer).map(|NoFields {}| ())
+}
+
 /// A `T` read only from a JSON object, for use inside other containers.
 struct Object<T>(T);
 

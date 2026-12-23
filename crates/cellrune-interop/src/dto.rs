@@ -787,6 +787,7 @@ pub enum CellValueDto {
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum WritableCellValueDto {
     /// Empty cell value.
+    #[serde(deserialize_with = "crate::json_object::deserialize_no_fields")]
     Blank,
     /// Finite numeric value.
     Number {

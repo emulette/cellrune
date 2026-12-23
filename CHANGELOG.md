@@ -53,6 +53,9 @@ inventories, and measurements belong in the linked documentation rather than in 
 - In Node.js, `applyChanges`, `writeValues`, and the `deleteSheet` change reject unknown fields with
   `interop.input.invalid`, as `applyChangesV2` does for other changes: remove fields that are not
   part of the change.
+- A `value` given with the kind `blank` is refused as an unknown field in Python, MCP, and edits
+  read from JSON by `cellrune-interop`, where it was ignored: leave it out, or give the kind the
+  value has.
 
 ### Removed
 
@@ -173,6 +176,7 @@ inventories, and measurements belong in the linked documentation rather than in 
   it up.
 - Rows added to a table read the row they are on in a calculated column whose formula uses cell
   references such as `B6*2`, instead of repeating the references of the first data row.
+- The Python type stubs export `CommentReply`, as the package does.
 
 ## [0.2.2] - 2026-12-01
 

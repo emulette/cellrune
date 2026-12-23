@@ -6,6 +6,7 @@ from cellrune import (
     CapabilityPage,
     CellFormatPage,
     CommentPage,
+    CommentReply,
     HyperlinkPage,
     DiagnosticPage,
     DefinedNamePage,
@@ -190,6 +191,9 @@ def check() -> None:
     notes: CommentPage = reopened.comments("Sheet1", offset=0)
     for note in notes["entries"]:
         note["text"].upper()
+        replies: list[CommentReply] = note.get("replies", [])
+        for reply in replies:
+            reply["text"].upper()
     validations: DataValidationPage = reopened.data_validations("Sheet1", limit=10)
     for rule in validations["entries"]:
         rule["ranges"][0].upper()

@@ -1264,6 +1264,7 @@ def assert_range_values() -> None:
         for cell in (
             {"kind": "number", "value": float("nan")},
             {"kind": "number", "value": 1, "extra": 0},
+            {"kind": "blank", "value": 1},
             {"kind": "logical", "value": 1},
         ):
             assert_error(
