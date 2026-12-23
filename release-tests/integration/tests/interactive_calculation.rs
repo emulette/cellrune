@@ -2344,57 +2344,6 @@ fn stale_and_cancelled_jobs_never_replace_current_results() {
 }
 
 #[test]
-fn lookups_over_arrays_stop_soon_after_cancellation() {
-    // Each formula searches a computed array, which reads no cell, once per lookup value; run to
-    // the end they take seconds even in a release build. XMATCH charges its scan as function work,
-    // so the work limit is lifted for it to run until cancelled.
-    let options = CalculationOptions::default().with_limits(
-        CalculationLimits::default()
-            .with_max_function_iterations(u64::MAX)
-            .expect("positive function iteration limit"),
-    );
-    for text in [
-        "SUM(IFERROR(MATCH(SEQUENCE(30000),SEQUENCE(30000),0),0))",
-        "SUM(IFERROR(MATCH(SEQUENCE(30000)+0.5,SEQUENCE(30000),1),0))",
-        "SUM(IFERROR(LOOKUP(SEQUENCE(30000),SEQUENCE(30000)),0))",
-        "SUM(IFERROR(VLOOKUP(SEQUENCE(30000),SEQUENCE(30000),1,FALSE),0))",
-        "SUM(IFERROR(VLOOKUP(SEQUENCE(30000)+0.5,SEQUENCE(30000),1,TRUE),0))",
-        "SUM(IFERROR(HLOOKUP(SEQUENCE(1,30000),SEQUENCE(1,30000),1,FALSE),0))",
-        "SUM(IFERROR(HLOOKUP(SEQUENCE(1,30000)+0.5,SEQUENCE(1,30000),1,TRUE),0))",
-        "SUM(IFERROR(XMATCH(SEQUENCE(30000),SEQUENCE(30000)),0))",
-        "SUM(IFERROR(XMATCH(SEQUENCE(30000)+0.5,SEQUENCE(30000),-1),0))",
-    ] {
-        let mut session = WorkbookCalculationSession::create();
-        session
-            .apply_changes(
-                0,
-                EditBatch::new([WorkbookChange::set_cell_formula(
-                    SheetId::new(1).expect("constant sheet ID"),
-                    address("A1"),
-                    formula(text),
-                )]),
-            )
-            .expect("lookup workbook");
-        let token = CancellationToken::new();
-        let prepared = session
-            .prepare_recalculation(RecalculationMode::Full, options, token.clone())
-            .expect("prepared lookup calculation");
-        let canceller = std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_millis(100));
-            token.cancel();
-            std::time::Instant::now()
-        });
-        let error = prepared.run().expect_err("cancelled lookup stops");
-        let after_cancellation = canceller.join().expect("canceller thread").elapsed();
-        assert_eq!(error.code(), SessionErrorCode::Cancelled, "{text}");
-        assert!(
-            after_cancellation < std::time::Duration::from_secs(2),
-            "{text} ran {after_cancellation:?} past cancellation",
-        );
-    }
-}
-
-#[test]
 fn a_deadline_cancels_a_calculation_that_runs_past_it() {
     let mut session = WorkbookCalculationSession::create();
     session
@@ -5476,6 +5425,37 @@ fn a_volatile_input_change_under_dynamic_references_recalculates_their_readers()
             session.workbook(),
             CalculationOptions::default().with_random_seed(2),
         ),
+    );
+}
+
+#[test]
+fn cells_and_results_iterate_in_row_major_order_across_distant_columns() {
+    let sheet_id = SheetId::new(1).expect("constant sheet ID");
+    let mut session = WorkbookCalculationSession::create();
+    session
+        .apply_changes(
+            0,
+            EditBatch::new([
+                WorkbookChange::set_cell_formula(sheet_id, address("IW1"), formula("1+1")),
+                WorkbookChange::set_cell_formula(sheet_id, address("A2"), formula("2+2")),
+            ]),
+        )
+        .expect("sparse workbook");
+    let expected = [address("IW1"), address("A2")];
+    assert_eq!(
+        session.workbook().sheets()[0]
+            .cells()
+            .map(|cell| cell.address())
+            .collect::<Vec<_>>(),
+        expected
+    );
+    let calculation = calculate_workbook(session.workbook(), CalculationOptions::default());
+    assert_eq!(
+        calculation
+            .cells()
+            .map(|(cell, _)| cell.address())
+            .collect::<Vec<_>>(),
+        expected
     );
 }
 

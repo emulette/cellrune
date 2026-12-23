@@ -1,7 +1,10 @@
 "use strict";
 
 const assert = require("node:assert/strict");
+const { readFileSync } = require("node:fs");
+const path = require("node:path");
 const { CellRuneError, Workbook } = require("..");
+const { ERROR } = require("../lib/errors.js");
 const native = require("../native.js");
 
 function isInvalidInput(error) {
@@ -19,7 +22,31 @@ function isNativeClosed(error) {
   );
 }
 
+/** The codes in the tables under the `## {section}` heading of `docs/ERROR_CODES.md`. */
+function documentedCodes(section) {
+  const document = readFileSync(
+    path.join(__dirname, "../../../docs/ERROR_CODES.md"),
+    "utf8",
+  );
+  const body = document.split(/^## /mu).find((part) => part.startsWith(section));
+  return [...body.matchAll(/^\| `([^`]+)`/gmu)].map((match) => match[1]);
+}
+
+function testErrorCodesAreDocumented() {
+  const interop = new Set(documentedCodes("Interop"));
+  const own = Object.values(ERROR)
+    .map(([code]) => code)
+    .filter((code) => !interop.has(code));
+  // The native binding reports the serialization fallback itself.
+  assert.deepEqual(
+    documentedCodes("Node.js binding").sort(),
+    [...own, "interop.error.serialization"].sort(),
+  );
+}
+
 async function main() {
+  testErrorCodesAreDocumented();
+
   const workbook = Workbook.create();
   for (const options of [null, "options", 1, [], new Date(), new Map()]) {
     assert.throws(

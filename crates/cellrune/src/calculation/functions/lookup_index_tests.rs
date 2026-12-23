@@ -461,3 +461,60 @@ fn an_expanding_range_searched_twice_per_row_keeps_scanning() {
     let engine = Engine::evaluate(draft.workbook(), CalculationOptions::default());
     assert!(engine.lookup_index_cache().borrow().indexes.is_empty());
 }
+
+#[test]
+fn scans_of_computed_arrays_poll_cancellation_as_they_go() {
+    // Each formula searches a computed array, which reads no cell, once per lookup value. Every
+    // value is past the array's last, so each search scans all of it.
+    const LOOKUPS: u32 = 256;
+    const ARRAY_LENGTH: u32 = 4_096;
+    const SCANNED_VALUES_BETWEEN_POLLS: u32 = 256;
+    let scan_polls = LOOKUPS * (ARRAY_LENGTH / SCANNED_VALUES_BETWEEN_POLLS);
+    let options = CalculationOptions::default().with_limits(
+        CalculationLimits::default()
+            .with_max_function_iterations(u64::MAX)
+            .expect("positive function iteration limit"),
+    );
+    let count_polls = |formula: String, stop: u32| {
+        let draft = workbook(&[formula]);
+        let polls = std::cell::Cell::new(0_u32);
+        let result = calculate_and_compile(draft.workbook(), options, || {
+            polls.set(polls.get() + 1);
+            polls.get() >= stop
+        });
+        (result.is_ok(), polls.get())
+    };
+    // Building the two arrays polls too.
+    let (_, building_polls) = count_polls(
+        "SUM(IFERROR(SEQUENCE(256)+4096,0),SEQUENCE(4096))".to_owned(),
+        u32::MAX,
+    );
+    for call in [
+        "MATCH(SEQUENCE(256)+4096,SEQUENCE(4096),0)",
+        "MATCH(SEQUENCE(256)+4096,SEQUENCE(4096),1)",
+        "LOOKUP(SEQUENCE(256)+4096,SEQUENCE(4096))",
+        "VLOOKUP(SEQUENCE(256)+4096,SEQUENCE(4096),1,FALSE)",
+        "VLOOKUP(SEQUENCE(256)+4096,SEQUENCE(4096),1,TRUE)",
+        "HLOOKUP(SEQUENCE(1,256)+4096,SEQUENCE(1,4096),1,FALSE)",
+        "HLOOKUP(SEQUENCE(1,256)+4096,SEQUENCE(1,4096),1,TRUE)",
+        "XMATCH(SEQUENCE(256)+4096,SEQUENCE(4096))",
+        "XMATCH(SEQUENCE(256)+4096,SEQUENCE(4096),-1)",
+    ] {
+        let formula = format!("SUM(IFERROR({call},0))");
+        let (completed, polls) = count_polls(formula.clone(), u32::MAX);
+        assert!(completed, "{call}");
+        assert!(
+            polls >= building_polls + scan_polls / 2,
+            "{call} polled {polls} times, {building_polls} of them while building its arrays"
+        );
+
+        let stop = polls - scan_polls / 4;
+        let (completed, polled) = count_polls(formula, stop);
+        assert!(!completed, "{call} ignored its cancellation");
+        assert!(
+            polled < stop + 100,
+            "{call} went on for {} polls after its cancellation",
+            polled - stop
+        );
+    }
+}
