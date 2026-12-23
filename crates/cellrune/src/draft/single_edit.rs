@@ -34,8 +34,8 @@ impl WorkbookDraft {
     ///
     /// Returns [`ValidationError::UnknownSheetId`] for a missing sheet,
     /// [`ValidationError::SemanticRevisionExhausted`] if the revision cannot advance, or an error
-    /// [`WorkbookChange::SetCellFormula`] names for a table header, annotated text, or part of an
-    /// array formula.
+    /// [`WorkbookChange::SetCellFormula`] names for a table header, annotated text, part of an
+    /// array formula, or a formula that does not parse.
     pub fn set_cell_formula(
         &mut self,
         sheet_id: SheetId,
@@ -220,7 +220,9 @@ impl WorkbookDraft {
     ///
     /// # Errors
     ///
-    /// Returns [`ValidationError::DefinedNameUnknownSheet`] for an invalid scope or
+    /// Returns [`ValidationError::DefinedNameUnknownSheet`] for an invalid scope,
+    /// [`ValidationError::DefinedNameSyntaxInvalid`] for a name Excel does not accept,
+    /// [`ValidationError::FormulaSyntaxInvalid`] for a formula that does not parse, or
     /// [`ValidationError::SemanticRevisionExhausted`] if the revision cannot advance.
     pub fn set_defined_name(&mut self, defined_name: DefinedName) -> Result<(), ValidationError> {
         self.apply_changes(EditBatch::new([WorkbookChange::set_defined_name(

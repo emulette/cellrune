@@ -1773,7 +1773,7 @@ async function main() {
   });
   assert.equal(
     workbook.inspectDefinedName("InvalidValue").result.reason,
-    "parse_error",
+    "invalid_reference",
   );
   assert.equal(
     workbook.inspectDefinedName("CallableValue").result.reason,

@@ -10,7 +10,7 @@ use super::formula_storage::storage_formula_text;
 use super::functions::{is_supported_function, normalize_name};
 use super::lambda::OPTIONAL_PARAMETER_PREFIX;
 use super::limits::CalculationLimitKind;
-use super::parser::{ParseError, parse_formula_with_limits};
+use super::parser::{ParseError, parse_formula_for_calculation, parse_formula_with_limits};
 use super::syntax::NodeSpanTree;
 use crate::{DefinedNameScope, SheetId, ValidationError, WorkbookSnapshot};
 
@@ -131,6 +131,24 @@ impl FormulaParseError {
     /// Returns the exceeded limit, for [`FormulaParseErrorCode::ResourceLimitExceeded`].
     pub const fn limit(&self) -> Option<CalculationLimitKind> {
         self.limit
+    }
+}
+
+/// Refuses `text`, a formula without its leading `=`, when an edit enters it and no limits would
+/// let it calculate. One that only exceeds the default parse limits is accepted, since a
+/// calculation may raise them.
+///
+/// # Errors
+///
+/// Returns [`ValidationError::FormulaSyntaxInvalid`].
+pub(crate) fn validate_entered_formula(text: &str) -> Result<(), ValidationError> {
+    match parse_formula_for_calculation(text, CalculationLimits::default()) {
+        Err(error) if error.limit.is_none() => Err(ValidationError::FormulaSyntaxInvalid {
+            parse_code: FormulaParseErrorCode::from_parse_error(&error),
+            start: error.span.start,
+            end: error.span.end,
+        }),
+        _ => Ok(()),
     }
 }
 

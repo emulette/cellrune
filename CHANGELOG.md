@@ -30,6 +30,10 @@ inventories, and measurements belong in the linked documentation rather than in 
   non-Latin scripts, and commas and literals anywhere between digit placeholders.
 - A 3-D reference is `#REF!`, as in Excel, instead of `#VALUE!` where one value is needed: for an
   operator, as such an argument, or alone.
+- Setting a cell formula or a defined name to a formula that does not parse fails with
+  `validation.formula_syntax_invalid` (`ValidationError::FormulaSyntaxInvalid`), as Excel refuses
+  it, instead of storing it; formulas read from a file are kept, and `check_formula` tells
+  beforehand whether a formula parses.
 
 ### Fixed
 

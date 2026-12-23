@@ -95,7 +95,7 @@
     {
       "name": "InvalidValue",
       "scope_sheet": null,
-      "formula": "=SUM(",
+      "formula": "=MissingSheet!A1",
       "hidden": false
     },
     {

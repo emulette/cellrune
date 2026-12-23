@@ -38,6 +38,7 @@ use super::widen_edit::{align_filter_database_name, widen_sheet_auto_filter, wid
 use super::{
     BatchExecutionError, EditBatch, EditReceipt, TableMaterializationBudget, WorkbookChange,
 };
+use crate::calculation::formula_check::validate_entered_formula;
 use crate::calculation::formula_rewrite::{
     FormulaRewriteBudget, FormulaRewriteError, FormulaRewriteLimits,
 };
@@ -309,6 +310,7 @@ impl WorkbookDraft {
                     if presentation.has_cell_annotation(*sheet_id, *address) {
                         return Err(annotated_text_replacement_required(*sheet_id, *address).into());
                     }
+                    validate_entered_formula(formula.as_str())?;
                     let formula = FormulaCell::new(
                         FormulaDialect::ExcelA1,
                         formula.clone(),
@@ -348,6 +350,7 @@ impl WorkbookDraft {
                     if presentation.has_cell_annotation(*sheet_id, *address) {
                         return Err(annotated_text_replacement_required(*sheet_id, *address).into());
                     }
+                    validate_entered_formula(formula.as_str())?;
                     let formula = FormulaCell::new(
                         FormulaDialect::ExcelA1,
                         formula.clone(),
@@ -767,6 +770,10 @@ impl WorkbookDraft {
                             && candidate.lookup_key() == defined_name.lookup_key()
                     }) {
                         if existing != defined_name {
+                            // A formula the name was read with may stay as it is.
+                            if existing.formula() != defined_name.formula() {
+                                validate_entered_formula(defined_name.formula().as_str())?;
+                            }
                             *existing = defined_name.clone();
                             workbook_changed = true;
                             cell_formulas_changed = true;
@@ -776,6 +783,7 @@ impl WorkbookDraft {
                     } else {
                         // A name already defined keeps the spelling it was read with.
                         defined_name.validate_edit_syntax()?;
+                        validate_entered_formula(defined_name.formula().as_str())?;
                         defined_names.push(defined_name.clone());
                         workbook_changed = true;
                         cell_formulas_changed = true;

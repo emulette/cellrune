@@ -18,7 +18,7 @@ mod display_format;
 mod error;
 mod eval;
 mod excel_digits;
-mod formula_check;
+pub(crate) mod formula_check;
 mod formula_rebase;
 pub(crate) mod formula_references;
 pub(crate) mod formula_rewrite;

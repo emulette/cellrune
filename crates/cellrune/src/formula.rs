@@ -37,7 +37,8 @@ impl FormulaText {
     /// LAMBDA argument gains `_xleta.`, `B1#` becomes `_xlfn.ANCHORARRAY(B1)`, `@operand` becomes
     /// `_xlfn.SINGLE(operand)`, and a trim reference such as `A1:.B9` becomes
     /// `_xlfn.TRIMRANGE(A1:B9,2,2)`. Existing prefixes and every other character, including numeric
-    /// literals and whitespace, are kept as entered, as is text that does not parse.
+    /// literals and whitespace, are kept as entered, as is text that does not parse, which an edit
+    /// refuses with [`ValidationError::FormulaSyntaxInvalid`].
     ///
     /// # Errors
     ///

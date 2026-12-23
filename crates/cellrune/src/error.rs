@@ -1,6 +1,8 @@
 use std::error::Error;
 use std::fmt;
 
+use crate::FormulaParseErrorCode;
+
 const MESSAGE_ROW_OUT_OF_RANGE: &str = "row is outside the supported Excel range";
 const MESSAGE_COLUMN_OUT_OF_RANGE: &str = "column is outside the supported Excel range";
 const MESSAGE_CELL_ADDRESS_INVALID: &str = "cell address is not valid A1 notation";
@@ -126,6 +128,7 @@ const MESSAGE_SHEET_AUTO_FILTER_OVERLAPS_TABLE: &str =
 const MESSAGE_COLUMN_WIDENING_RANGE_INVALID: &str =
     "a widened range must keep the current rows and contain the current range";
 const MESSAGE_COLUMN_WIDENING_OVERLAP: &str = "widened columns must not overlap a merged range, legacy array formula, or declared spill range";
+const MESSAGE_FORMULA_SYNTAX_INVALID: &str = "an entered formula cannot be parsed";
 const MESSAGE_FORMULA_REWRITE_PARSE_FAILED: &str =
     "a formula the edit must rewrite could not be parsed for typed rewriting";
 const MESSAGE_STRUCTURAL_EDIT_EMPTY: &str = "a row or column insertion must insert at least one";
@@ -334,6 +337,8 @@ pub enum ValidationErrorCode {
     ColumnWideningRangeInvalid,
     /// Widened columns overlap a merged range, legacy array formula, or declared spill range.
     ColumnWideningOverlap,
+    /// A formula an edit enters cannot be parsed.
+    FormulaSyntaxInvalid,
     /// A target-related formula could not be parsed for typed rewriting.
     FormulaRewriteParseFailed,
     /// A table range overlaps a merged range or legacy array formula.
@@ -493,6 +498,7 @@ impl ValidationErrorCode {
             Self::SheetAutoFilterOverlapsTable => "validation.sheet_auto_filter_overlaps_table",
             Self::ColumnWideningRangeInvalid => "validation.column_widening_range_invalid",
             Self::ColumnWideningOverlap => "validation.column_widening_overlap",
+            Self::FormulaSyntaxInvalid => "validation.formula_syntax_invalid",
             Self::FormulaRewriteParseFailed => "validation.formula_rewrite_parse_failed",
             Self::TableRangeOverlap => "validation.table_range_overlap",
             Self::TableRangeInvalid => "validation.table_range_invalid",
@@ -908,6 +914,16 @@ pub enum ValidationError {
         /// One-based left column of the overlapped range.
         column: u32,
     },
+    /// A formula an edit enters in a cell or a defined name cannot be parsed. A formula read from a
+    /// file is kept, and is an error when it is calculated.
+    FormulaSyntaxInvalid {
+        /// Why the formula does not parse.
+        parse_code: FormulaParseErrorCode,
+        /// Start byte of the parser error in the formula without its leading `=`.
+        start: usize,
+        /// End byte of the parser error.
+        end: usize,
+    },
     /// A formula related to a rename could not be parsed for typed rewriting.
     FormulaRewriteParseFailed {
         /// Stable parser error code.
@@ -1220,6 +1236,7 @@ impl ValidationError {
             }
             Self::ColumnWideningRangeInvalid => ValidationErrorCode::ColumnWideningRangeInvalid,
             Self::ColumnWideningOverlap { .. } => ValidationErrorCode::ColumnWideningOverlap,
+            Self::FormulaSyntaxInvalid { .. } => ValidationErrorCode::FormulaSyntaxInvalid,
             Self::FormulaRewriteParseFailed { .. } => {
                 ValidationErrorCode::FormulaRewriteParseFailed
             }
@@ -1568,6 +1585,15 @@ impl fmt::Display for ValidationError {
             } => write!(
                 formatter,
                 "{MESSAGE_COLUMN_WIDENING_OVERLAP}: sheet {sheet_id}, row {row}, column {column}"
+            ),
+            Self::FormulaSyntaxInvalid {
+                parse_code,
+                start,
+                end,
+            } => write!(
+                formatter,
+                "{MESSAGE_FORMULA_SYNTAX_INVALID}: {} at {start}..{end}",
+                parse_code.as_str()
             ),
             Self::FormulaRewriteParseFailed {
                 parse_code,

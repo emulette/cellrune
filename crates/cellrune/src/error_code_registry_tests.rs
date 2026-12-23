@@ -186,6 +186,7 @@ fn registry() -> Vec<Vec<&'static str>> {
             SheetAutoFilterOverlapsTable,
             ColumnWideningRangeInvalid,
             ColumnWideningOverlap,
+            FormulaSyntaxInvalid,
             FormulaRewriteParseFailed,
             TableRangeOverlap,
             TableRangeInvalid,

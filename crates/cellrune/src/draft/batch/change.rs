@@ -53,7 +53,8 @@ pub enum WorkbookChange {
     /// Sets a normal formula with no trusted saved result.
     ///
     /// Fails on a table's header cell, on text with phonetics, and on part of a legacy array
-    /// formula, with the errors of [`Self::SetCellValue`].
+    /// formula, with the errors of [`Self::SetCellValue`], and for a formula that does not parse
+    /// with [`crate::ValidationError::FormulaSyntaxInvalid`].
     SetCellFormula {
         /// Target sheet.
         sheet_id: SheetId,
@@ -206,7 +207,8 @@ pub enum WorkbookChange {
     /// A new name fails with [`crate::ValidationError::DefinedNameSyntaxInvalid`] unless it starts
     /// with a letter, underscore, or backslash, holds no other ASCII characters than letters,
     /// digits, `.`, `_`, `\`, and `?`, and does not read as a cell reference, a logical value, or
-    /// another expression. Built-in `_xlnm.` names are accepted.
+    /// another expression. Built-in `_xlnm.` names are accepted. A formula that does not parse
+    /// fails with [`crate::ValidationError::FormulaSyntaxInvalid`], unless the name already has it.
     SetDefinedName {
         /// Complete validated name definition.
         defined_name: DefinedName,

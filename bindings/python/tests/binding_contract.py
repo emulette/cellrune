@@ -1773,7 +1773,10 @@ def main() -> None:
             "target_kind": "reference",
             "target_text": "A1",
         }
-        assert workbook.inspect_defined_name("InvalidValue")["result"]["reason"] == "parse_error"
+        assert (
+            workbook.inspect_defined_name("InvalidValue")["result"]["reason"]
+            == "invalid_reference"
+        )
         assert (
             workbook.inspect_defined_name("CallableValue")["result"]["reason"]
             == "non_reference_expression"

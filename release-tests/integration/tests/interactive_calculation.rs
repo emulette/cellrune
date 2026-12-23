@@ -1788,7 +1788,7 @@ fn incremental_results_report_capability_issues_as_a_full_calculation_does() {
         .expect("initial calculation");
 
     // A value edit dirties the formula with the undefined name; formula edits add an unknown
-    // function, a parse failure, and a cycle through an undefined name.
+    // function, a formula nested too deeply to parse, and a cycle through an undefined name.
     let edits = [
         vec![WorkbookChange::set_cell_value(
             sheet_id,
@@ -1797,7 +1797,11 @@ fn incremental_results_report_capability_issues_as_a_full_calculation_does() {
         )],
         vec![
             WorkbookChange::set_cell_formula(sheet_id, address("C1"), formula("FOOBAR(A1)")),
-            WorkbookChange::set_cell_formula(sheet_id, address("D1"), formula("SUM((")),
+            WorkbookChange::set_cell_formula(
+                sheet_id,
+                address("D1"),
+                formula(&nested_too_deeply("A1")),
+            ),
             WorkbookChange::set_cell_formula(sheet_id, address("E1"), formula("SUM(E1:E3)+NB")),
         ],
     ];
@@ -1831,7 +1835,7 @@ fn incremental_results_report_capability_issues_as_a_full_calculation_does() {
     };
     assert_eq!(issue("B1"), CalculationIssueCode::UnsupportedName);
     assert_eq!(issue("C1"), CalculationIssueCode::UnsupportedFunction);
-    assert_eq!(issue("D1"), CalculationIssueCode::ParseError);
+    assert_eq!(issue("D1"), CalculationIssueCode::ResourceLimitExceeded);
     assert_eq!(issue("E1"), CalculationIssueCode::UnsupportedName);
 }
 
@@ -3957,6 +3961,11 @@ fn random_structural_edit_sequences_match_a_fresh_full_calculation() {
     random_edit_sequences(EditProfile::Dynamic, 1..=8, true);
 }
 
+/// A formula no default limit lets parse, which an edit accepts because the limits can be raised.
+fn nested_too_deeply(operand: &str) -> String {
+    format!("{}{operand}{}", "(".repeat(300), ")".repeat(300))
+}
+
 /// Which formulas a generated edit sequence writes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum EditProfile {
@@ -4224,7 +4233,7 @@ impl EditGenerator {
                     13 => format!("SUM(NA)+COUNT(NA)*{a}"),
                     14 => format!("FOOBAR({a})"),
                     15 => format!("IF({a}>4,{b},FOOBAR())"),
-                    16 => format!("SUM(({a}"),
+                    16 => nested_too_deeply(&a),
                     17 => format!("ISFORMULA({a})+N({b})"),
                     18 => format!("{a}-1"),
                     19 => format!("OFFSET({a},{},0)", random.below(3)),

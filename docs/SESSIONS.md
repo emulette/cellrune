@@ -244,7 +244,7 @@ does not.
 | Kind | Fields | Rev. | Notes |
 | --- | --- | --- | --- |
 | `set_value` | `sheet`, `address`, `value` | yes | `blank` clears the cell. Text in a table's header cell renames the column |
-| `set_formula` | `sheet`, `address`, `formula`, `dynamic_range`?, `dynamic_array`? | yes | `formula` starts with `=`. `dynamic_range` is the range a dynamic array spills into; `dynamic_array: true` marks one whose range is unknown |
+| `set_formula` | `sheet`, `address`, `formula`, `dynamic_range`?, `dynamic_array`? | yes | `formula` starts with `=` and parses, or the call fails with `validation.formula_syntax_invalid`. `dynamic_range` is the range a dynamic array spills into; `dynamic_array: true` marks one whose range is unknown |
 | `clear_cell` | `sheet`, `address` | yes | |
 | `set_number_format` | `sheet`, `address`, `id`, `code`?, `format_kind` | yes | The cell must exist. `format_kind` is a `number_format` `kind` |
 | `add_sheet` | `name` | yes | Added last |

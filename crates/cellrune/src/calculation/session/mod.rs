@@ -1989,8 +1989,12 @@ mod tests {
                 ),
             ),
             (
-                "a formula that fails to parse",
-                WorkbookChange::set_cell_formula(sheet, address("C3"), formula("SUM(B1:B5")),
+                "a formula nested too deeply to parse",
+                WorkbookChange::set_cell_formula(
+                    sheet,
+                    address("C3"),
+                    formula(&format!("{}B1{}", "(".repeat(300), ")".repeat(300))),
+                ),
             ),
             (
                 "a formula that parses again",

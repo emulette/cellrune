@@ -164,7 +164,7 @@ fn shared_binding_corpus_preserves_scope_geometry_and_classification() {
     assert!(matches!(
         inspect(&session, "InvalidValue", None),
         DefinedNameInspectionResultDto::Invalid { ref reason, .. }
-            if *reason == DefinedNameInvalidReasonDto::ParseError
+            if *reason == DefinedNameInvalidReasonDto::InvalidReference
     ));
     assert!(matches!(
         inspect(&session, "CallableValue", None),

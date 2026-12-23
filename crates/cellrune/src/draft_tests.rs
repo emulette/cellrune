@@ -3,14 +3,14 @@ use std::collections::BTreeSet;
 use super::WorkbookDraft;
 use crate::{
     ApplyChangesError, CalculationHints, CalculationOptions, CellAddress, CellContent, CellRange,
-    CellValue, DateSystem, EditBatch, FiniteNumber, FormulaCell, FormulaDialect, FormulaMetadata,
-    FormulaText, FrozenPane, NumberFormat, OpenOptions, PhoneticRun, PhoneticTextRange,
-    PhoneticWriteOptions, Provenance, RecalculationWriteOptions, RecalculationWritePolicy, Row,
-    SavedResult, SessionErrorCode, SessionLimits, Sheet, SheetId, SheetName, SheetVisibility,
-    Table, TableColumn, TableColumnId, TableColumnName, TableFormula, TableId, TableName,
-    TotalsRowFunction, ValidationError, WorkbookCalculationSession, WorkbookChange,
-    WorkbookSnapshot, WorkbookSource, calculate_workbook, open_xlsx_document_bytes,
-    write_xlsx_draft_bytes,
+    CellValue, DateSystem, DefinedName, DefinedNameScope, EditBatch, FiniteNumber, FormulaCell,
+    FormulaDialect, FormulaMetadata, FormulaText, FrozenPane, NumberFormat, OpenOptions,
+    PhoneticRun, PhoneticTextRange, PhoneticWriteOptions, Provenance, RecalculationWriteOptions,
+    RecalculationWritePolicy, Row, SavedResult, SessionErrorCode, SessionLimits, Sheet, SheetId,
+    SheetName, SheetVisibility, Table, TableColumn, TableColumnId, TableColumnName, TableFormula,
+    TableId, TableName, TotalsRowFunction, ValidationError, ValidationErrorCode,
+    WorkbookCalculationSession, WorkbookChange, WorkbookSnapshot, WorkbookSource,
+    calculate_workbook, open_xlsx_document_bytes, write_xlsx_draft_bytes,
 };
 
 fn address(value: &str) -> CellAddress {
@@ -1008,18 +1008,73 @@ fn table_authoring_fails_closed_for_unsupported_multirow_materialization() {
     ));
 }
 
+fn draft_with(sheets: Vec<Sheet>, defined_names: Vec<DefinedName>) -> WorkbookDraft {
+    let workbook = WorkbookSnapshot::new_with_metadata(
+        sheets,
+        defined_names,
+        Vec::new(),
+        DateSystem::Excel1900,
+        CalculationHints::default(),
+        WorkbookSource::default(),
+        Provenance::new(crate::ProviderIdentity::writer(), None),
+    )
+    .expect("snapshot");
+    WorkbookDraft::from_snapshot_for_test(workbook)
+}
+
+#[test]
+fn edits_refuse_formulas_that_do_not_parse() {
+    let text = |text: &str| FormulaText::from_user_input(text).expect("formula text");
+    let name = |formula, hidden| {
+        DefinedName::new("Total", DefinedNameScope::Workbook, formula, hidden)
+            .expect("defined name")
+    };
+    let sheet_id = SheetId::new(1).expect("sheet ID");
+    let mut draft = WorkbookDraft::new();
+    for change in [
+        WorkbookChange::set_cell_formula(sheet_id, address("A1"), text("=SUM(A2")),
+        WorkbookChange::set_cell_dynamic_formula(sheet_id, address("A1"), text("=1+"), None)
+            .expect("change"),
+        WorkbookChange::set_defined_name(name(text("=A1 B1)"), false)),
+    ] {
+        let batch = EditBatch::new([
+            WorkbookChange::set_cell_value(sheet_id, address("B1"), CellValue::Logical(true)),
+            change.clone(),
+        ]);
+        let error = draft.apply_changes(batch).expect_err("refused formula");
+        assert_eq!(
+            error.code(),
+            ValidationErrorCode::FormulaSyntaxInvalid,
+            "{change:?}"
+        );
+        assert_eq!(draft.semantic_revision(), 0, "{change:?}");
+    }
+
+    // A calculation may raise the limit this formula exceeds.
+    let nested = format!("={}1{}", "(".repeat(300), ")".repeat(300));
+    draft
+        .set_cell_formula(sheet_id, address("A1"), text(&nested))
+        .expect("formula past the default limits");
+
+    // A name keeps the formula it was read with when only its visibility changes.
+    let mut read = draft_with(
+        draft.workbook().sheets().to_vec(),
+        vec![name(text("=SUM("), false)],
+    );
+    read.set_defined_name(name(text("=SUM("), true))
+        .expect("the formula stays as read");
+}
+
 #[test]
 fn related_malformed_formula_aborts_table_rename_atomically() {
-    let mut draft = table_draft();
+    let mut sheets = table_draft().workbook().sheets().to_vec();
+    sheets[0].upsert_cell(
+        address("E1"),
+        CellContent::Formula(formula("SUM(Sales[[Amount])")),
+        NumberFormat::default(),
+    );
+    let mut draft = draft_with(sheets, Vec::new());
     let table_id = TableId::new(1).expect("table ID");
-    let sheet_id = SheetId::new(1).expect("sheet ID");
-    draft
-        .set_cell_formula(
-            sheet_id,
-            address("E1"),
-            FormulaText::from_xlsx("SUM(Sales[[Amount])").expect("stored formula"),
-        )
-        .expect("seed malformed formula");
     let revision = draft.semantic_revision();
     let fingerprint = draft.workbook().fingerprint();
     let error = draft
