@@ -392,15 +392,15 @@ fn defined_name_holds_array(engine: &Engine<'_>, context: EvalContext<'_>, expr:
     }
 }
 
-/// `#VALUE!` where a function that rejects ranges receives a range of several cells in a value
-/// argument; see `FunctionDescriptor::rejects_ranges`.
+/// `#VALUE!` where an Analysis ToolPak function receives a range of several cells in a value
+/// argument; see `FunctionDescriptor::in_analysis_toolpak`.
 pub(super) fn range_argument_error(
     engine: &Engine<'_>,
     context: EvalContext<'_>,
     descriptor: FunctionDescriptor,
     args: &[Expr],
 ) -> Option<ErrorKind> {
-    if !descriptor.rejects_ranges() {
+    if !descriptor.is_analysis_toolpak() {
         return None;
     }
     value_arguments(descriptor, args)

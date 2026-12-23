@@ -178,7 +178,7 @@ pub(super) struct FunctionDescriptor {
     official: bool,
     builtin_callable: Option<BuiltinCallable>,
     aggregate_callable: Option<AggregateCallableCapability>,
-    rejects_ranges: bool,
+    is_analysis_toolpak: bool,
 }
 
 impl FunctionDescriptor {
@@ -203,7 +203,7 @@ impl FunctionDescriptor {
             official: true,
             builtin_callable: None,
             aggregate_callable: None,
-            rejects_ranges: false,
+            is_analysis_toolpak: false,
         }
     }
 
@@ -283,8 +283,8 @@ impl FunctionDescriptor {
     /// Marks a function from Excel's Analysis ToolPak, which returns `#VALUE!` for a range of
     /// several cells in a value argument rather than intersecting or lifting it (Mac Excel 16.114
     /// `EOMONTH(A1:A3,0)` in any formula), while it lifts a computed array.
-    const fn rejecting_ranges(mut self) -> Self {
-        self.rejects_ranges = true;
+    const fn in_analysis_toolpak(mut self) -> Self {
+        self.is_analysis_toolpak = true;
         self
     }
 
@@ -382,8 +382,8 @@ impl FunctionDescriptor {
         }
     }
 
-    pub(super) const fn rejects_ranges(self) -> bool {
-        self.rejects_ranges
+    pub(super) const fn is_analysis_toolpak(self) -> bool {
+        self.is_analysis_toolpak
     }
 
     pub(super) const fn sheet_span_policy(self) -> SheetSpanPolicy {
@@ -651,16 +651,16 @@ const DESCRIPTORS: &[FunctionDescriptor] = &[
     function!(Log, "LOG", Math),
     function!(Log10, "LOG10", Math),
     function!(Mod, "MOD", Math),
-    function!(MRound, "MROUND", Math).rejecting_ranges(),
+    function!(MRound, "MROUND", Math).in_analysis_toolpak(),
     function!(Odd, "ODD", Math),
     function!(Pi, "PI", Math),
     function!(Power, "POWER", Math),
-    function!(Quotient, "QUOTIENT", Math).rejecting_ranges(),
+    function!(Quotient, "QUOTIENT", Math).in_analysis_toolpak(),
     function!(Rand, "RAND", Math)
         .with_volatility(Volatility::Random)
         .with_minimum_version(CompatibilityVersion::V0_1_26),
     function!(RandBetween, "RANDBETWEEN", Math)
-        .rejecting_ranges()
+        .in_analysis_toolpak()
         .with_volatility(Volatility::Random)
         .with_minimum_version(CompatibilityVersion::V0_1_26),
     function!(Round, "ROUND", Math),
@@ -669,7 +669,7 @@ const DESCRIPTORS: &[FunctionDescriptor] = &[
     function!(SeriesSum, "SERIESSUM", Math),
     function!(Sign, "SIGN", Math),
     function!(Sqrt, "SQRT", Math),
-    function!(SqrtPi, "SQRTPI", Math).rejecting_ranges(),
+    function!(SqrtPi, "SQRTPI", Math).in_analysis_toolpak(),
     function!(Trunc, "TRUNC", Math),
     function!(Arabic, "ARABIC", Roman).with_minimum_version(CompatibilityVersion::V0_1_11),
     function!(Roman, "ROMAN", Roman).with_minimum_version(CompatibilityVersion::V0_1_11),
@@ -699,7 +699,7 @@ const DESCRIPTORS: &[FunctionDescriptor] = &[
     function!(Combin, "COMBIN", Combinatorics),
     function!(Combina, "COMBINA", Combinatorics),
     function!(Fact, "FACT", Combinatorics),
-    function!(FactDouble, "FACTDOUBLE", Combinatorics).rejecting_ranges(),
+    function!(FactDouble, "FACTDOUBLE", Combinatorics).in_analysis_toolpak(),
     function!(Gcd, "GCD", Combinatorics),
     function!(Lcm, "LCM", Combinatorics),
     function!(Multinomial, "MULTINOMIAL", Combinatorics),
@@ -710,58 +710,58 @@ const DESCRIPTORS: &[FunctionDescriptor] = &[
     function!(SumX2Py2, "SUMX2PY2", SumOfSquares),
     function!(SumXMy2, "SUMXMY2", SumOfSquares),
     function!(BesselI, "BESSELI", Engineering)
-        .rejecting_ranges()
+        .in_analysis_toolpak()
         .with_minimum_version(CompatibilityVersion::V0_1_14),
     function!(BesselJ, "BESSELJ", Engineering)
-        .rejecting_ranges()
+        .in_analysis_toolpak()
         .with_minimum_version(CompatibilityVersion::V0_1_14),
     function!(BesselK, "BESSELK", Engineering)
-        .rejecting_ranges()
+        .in_analysis_toolpak()
         .with_minimum_version(CompatibilityVersion::V0_1_14),
     function!(BesselY, "BESSELY", Engineering)
-        .rejecting_ranges()
+        .in_analysis_toolpak()
         .with_minimum_version(CompatibilityVersion::V0_1_14),
-    function!(Bin2Dec, "BIN2DEC", Engineering).rejecting_ranges(),
-    function!(Bin2Hex, "BIN2HEX", Engineering).rejecting_ranges(),
-    function!(Bin2Oct, "BIN2OCT", Engineering).rejecting_ranges(),
+    function!(Bin2Dec, "BIN2DEC", Engineering).in_analysis_toolpak(),
+    function!(Bin2Hex, "BIN2HEX", Engineering).in_analysis_toolpak(),
+    function!(Bin2Oct, "BIN2OCT", Engineering).in_analysis_toolpak(),
     function!(BitAnd, "BITAND", Engineering),
     function!(BitLShift, "BITLSHIFT", Engineering),
     function!(BitOr, "BITOR", Engineering),
     function!(BitRShift, "BITRSHIFT", Engineering),
     function!(BitXor, "BITXOR", Engineering),
-    function!(Dec2Bin, "DEC2BIN", Engineering).rejecting_ranges(),
-    function!(Dec2Hex, "DEC2HEX", Engineering).rejecting_ranges(),
-    function!(Dec2Oct, "DEC2OCT", Engineering).rejecting_ranges(),
-    function!(Delta, "DELTA", Engineering).rejecting_ranges(),
-    function!(Erf, "ERF", Engineering).rejecting_ranges(),
-    function!(ErfPrecise, "ERF.PRECISE", Engineering).rejecting_ranges(),
-    function!(Erfc, "ERFC", Engineering).rejecting_ranges(),
-    function!(ErfcPrecise, "ERFC.PRECISE", Engineering).rejecting_ranges(),
-    function!(GeStep, "GESTEP", Engineering).rejecting_ranges(),
-    function!(Hex2Bin, "HEX2BIN", Engineering).rejecting_ranges(),
-    function!(Hex2Dec, "HEX2DEC", Engineering).rejecting_ranges(),
-    function!(Hex2Oct, "HEX2OCT", Engineering).rejecting_ranges(),
-    function!(Oct2Bin, "OCT2BIN", Engineering).rejecting_ranges(),
-    function!(Oct2Dec, "OCT2DEC", Engineering).rejecting_ranges(),
-    function!(Oct2Hex, "OCT2HEX", Engineering).rejecting_ranges(),
+    function!(Dec2Bin, "DEC2BIN", Engineering).in_analysis_toolpak(),
+    function!(Dec2Hex, "DEC2HEX", Engineering).in_analysis_toolpak(),
+    function!(Dec2Oct, "DEC2OCT", Engineering).in_analysis_toolpak(),
+    function!(Delta, "DELTA", Engineering).in_analysis_toolpak(),
+    function!(Erf, "ERF", Engineering).in_analysis_toolpak(),
+    function!(ErfPrecise, "ERF.PRECISE", Engineering).in_analysis_toolpak(),
+    function!(Erfc, "ERFC", Engineering).in_analysis_toolpak(),
+    function!(ErfcPrecise, "ERFC.PRECISE", Engineering).in_analysis_toolpak(),
+    function!(GeStep, "GESTEP", Engineering).in_analysis_toolpak(),
+    function!(Hex2Bin, "HEX2BIN", Engineering).in_analysis_toolpak(),
+    function!(Hex2Dec, "HEX2DEC", Engineering).in_analysis_toolpak(),
+    function!(Hex2Oct, "HEX2OCT", Engineering).in_analysis_toolpak(),
+    function!(Oct2Bin, "OCT2BIN", Engineering).in_analysis_toolpak(),
+    function!(Oct2Dec, "OCT2DEC", Engineering).in_analysis_toolpak(),
+    function!(Oct2Hex, "OCT2HEX", Engineering).in_analysis_toolpak(),
     function!(Convert, "CONVERT", Engineering)
-        .rejecting_ranges()
+        .in_analysis_toolpak()
         .with_minimum_version(CompatibilityVersion::V0_1_14),
     function!(Complex, "COMPLEX", Engineering)
-        .rejecting_ranges()
+        .in_analysis_toolpak()
         .with_minimum_version(CompatibilityVersion::V0_1_14),
     function!(ImAbs, "IMABS", Engineering)
-        .rejecting_ranges()
+        .in_analysis_toolpak()
         .with_minimum_version(CompatibilityVersion::V0_1_14),
     function!(ImArgument, "IMARGUMENT", Engineering)
-        .rejecting_ranges()
+        .in_analysis_toolpak()
         .with_minimum_version(CompatibilityVersion::V0_1_14),
     function!(ImConjugate, "IMCONJUGATE", Engineering)
         .with_minimum_version(CompatibilityVersion::V0_1_14),
     function!(ImDiv, "IMDIV", Engineering).with_minimum_version(CompatibilityVersion::V0_1_14),
     function!(ImExp, "IMEXP", Engineering).with_minimum_version(CompatibilityVersion::V0_1_14),
     function!(ImImaginary, "IMAGINARY", Engineering)
-        .rejecting_ranges()
+        .in_analysis_toolpak()
         .with_minimum_version(CompatibilityVersion::V0_1_14),
     function!(ImLn, "IMLN", Engineering).with_minimum_version(CompatibilityVersion::V0_1_14),
     function!(ImLog10, "IMLOG10", Engineering).with_minimum_version(CompatibilityVersion::V0_1_22),
@@ -770,7 +770,7 @@ const DESCRIPTORS: &[FunctionDescriptor] = &[
     function!(ImProduct, "IMPRODUCT", Engineering)
         .with_minimum_version(CompatibilityVersion::V0_1_14),
     function!(ImReal, "IMREAL", Engineering)
-        .rejecting_ranges()
+        .in_analysis_toolpak()
         .with_minimum_version(CompatibilityVersion::V0_1_14),
     function!(ImSqrt, "IMSQRT", Engineering).with_minimum_version(CompatibilityVersion::V0_1_14),
     function!(ImSub, "IMSUB", Engineering).with_minimum_version(CompatibilityVersion::V0_1_14),
@@ -854,7 +854,7 @@ const DESCRIPTORS: &[FunctionDescriptor] = &[
     function!(IsBlank, "ISBLANK", Information),
     function!(IsErr, "ISERR", Information),
     function!(IsError, "ISERROR", Information),
-    function!(IsEven, "ISEVEN", Information).rejecting_ranges(),
+    function!(IsEven, "ISEVEN", Information).in_analysis_toolpak(),
     function!(IsFormula, "ISFORMULA", Information)
         .with_dependency_kind(DependencyKind::ReferenceMetadataOnly(
             ReferenceMetadataKind::FormulaPredicate,
@@ -865,7 +865,7 @@ const DESCRIPTORS: &[FunctionDescriptor] = &[
     function!(IsNa, "ISNA", Information),
     function!(IsNonText, "ISNONTEXT", Information),
     function!(IsNumber, "ISNUMBER", Information),
-    function!(IsOdd, "ISODD", Information).rejecting_ranges(),
+    function!(IsOdd, "ISODD", Information).in_analysis_toolpak(),
     function!(IsRef, "ISREF", Information)
         .with_dependency_kind(DependencyKind::ReferenceMetadataOnly(
             ReferenceMetadataKind::Predicate,
@@ -943,23 +943,23 @@ const DESCRIPTORS: &[FunctionDescriptor] = &[
     function!(DateValue, "DATEVALUE", Date).with_minimum_version(CompatibilityVersion::V0_1_16),
     function!(DateDif, "DATEDIF", Date),
     function!(Day, "DAY", Date),
-    function!(EDate, "EDATE", Date).rejecting_ranges(),
-    function!(Eomonth, "EOMONTH", Date).rejecting_ranges(),
+    function!(EDate, "EDATE", Date).in_analysis_toolpak(),
+    function!(Eomonth, "EOMONTH", Date).in_analysis_toolpak(),
     function!(Month, "MONTH", Date),
-    function!(NetworkDays, "NETWORKDAYS", Date).rejecting_ranges(),
+    function!(NetworkDays, "NETWORKDAYS", Date).in_analysis_toolpak(),
     function!(NetworkDaysIntl, "NETWORKDAYS.INTL", Date)
-        .rejecting_ranges()
+        .in_analysis_toolpak()
         .with_minimum_version(CompatibilityVersion::V0_1_16),
     function!(Now, "NOW", Date).with_volatility(Volatility::Now),
     function!(Today, "TODAY", Date).with_volatility(Volatility::Today),
     function!(TimeValue, "TIMEVALUE", Date).with_minimum_version(CompatibilityVersion::V0_1_16),
     function!(Weekday, "WEEKDAY", Date),
-    function!(Workday, "WORKDAY", Date).rejecting_ranges(),
+    function!(Workday, "WORKDAY", Date).in_analysis_toolpak(),
     function!(WorkdayIntl, "WORKDAY.INTL", Date)
-        .rejecting_ranges()
+        .in_analysis_toolpak()
         .with_minimum_version(CompatibilityVersion::V0_1_16),
     function!(Year, "YEAR", Date),
-    function!(YearFrac, "YEARFRAC", Date).rejecting_ranges(),
+    function!(YearFrac, "YEARFRAC", Date).in_analysis_toolpak(),
     function!(Days, "DAYS", DateAdditional),
     function!(Days360, "DAYS360", DateAdditional),
     function!(Hour, "HOUR", DateAdditional),
@@ -967,7 +967,7 @@ const DESCRIPTORS: &[FunctionDescriptor] = &[
     function!(Minute, "MINUTE", DateAdditional),
     function!(Second, "SECOND", DateAdditional),
     function!(Time, "TIME", DateAdditional),
-    function!(WeekNum, "WEEKNUM", DateAdditional).rejecting_ranges(),
+    function!(WeekNum, "WEEKNUM", DateAdditional).in_analysis_toolpak(),
     function!(ByCol, "BYCOL", Dynamic)
         .with_array_evaluator(ArrayEvaluator::Dynamic(DynamicArrayFunction::ByCol)),
     function!(ByRow, "BYROW", Dynamic)
@@ -1278,20 +1278,20 @@ const DESCRIPTORS: &[FunctionDescriptor] = &[
     function!(Sln, "SLN", Financial),
     function!(Syd, "SYD", Financial),
     function!(Xirr, "XIRR", Financial),
-    function!(DollarDe, "DOLLARDE", FinancialAdditional).rejecting_ranges(),
-    function!(DollarFr, "DOLLARFR", FinancialAdditional).rejecting_ranges(),
-    function!(Effect, "EFFECT", FinancialAdditional).rejecting_ranges(),
-    function!(FvSchedule, "FVSCHEDULE", FinancialAdditional).rejecting_ranges(),
+    function!(DollarDe, "DOLLARDE", FinancialAdditional).in_analysis_toolpak(),
+    function!(DollarFr, "DOLLARFR", FinancialAdditional).in_analysis_toolpak(),
+    function!(Effect, "EFFECT", FinancialAdditional).in_analysis_toolpak(),
+    function!(FvSchedule, "FVSCHEDULE", FinancialAdditional).in_analysis_toolpak(),
     function!(IsPmt, "ISPMT", FinancialAdditional),
     function!(Mirr, "MIRR", FinancialAdditional),
     function!(Nominal, "NOMINAL", FinancialAdditional),
     function!(PDuration, "PDURATION", FinancialAdditional),
     function!(Rri, "RRI", FinancialAdditional),
     function!(AmorDegrc, "AMORDEGRC", FinancialAdditional)
-        .rejecting_ranges()
+        .in_analysis_toolpak()
         .with_minimum_version(CompatibilityVersion::V0_1_27),
     function!(AmorLinc, "AMORLINC", FinancialAdditional)
-        .rejecting_ranges()
+        .in_analysis_toolpak()
         .with_minimum_version(CompatibilityVersion::V0_1_27),
     function!(CumIpmt, "CUMIPMT", FinancialAdditional)
         .with_minimum_version(CompatibilityVersion::V0_1_27),
@@ -1299,82 +1299,82 @@ const DESCRIPTORS: &[FunctionDescriptor] = &[
         .with_minimum_version(CompatibilityVersion::V0_1_27),
     function!(Vdb, "VDB", FinancialAdditional).with_minimum_version(CompatibilityVersion::V0_1_27),
     function!(Accrint, "ACCRINT", FixedIncome)
-        .rejecting_ranges()
+        .in_analysis_toolpak()
         .with_minimum_version(CompatibilityVersion::V0_1_15),
     function!(Accrintm, "ACCRINTM", FixedIncome)
-        .rejecting_ranges()
+        .in_analysis_toolpak()
         .with_minimum_version(CompatibilityVersion::V0_1_15),
     function!(CoupDayBs, "COUPDAYBS", FixedIncome)
-        .rejecting_ranges()
+        .in_analysis_toolpak()
         .with_minimum_version(CompatibilityVersion::V0_1_15),
     function!(CoupDays, "COUPDAYS", FixedIncome)
-        .rejecting_ranges()
+        .in_analysis_toolpak()
         .with_minimum_version(CompatibilityVersion::V0_1_15),
     function!(CoupDaysNc, "COUPDAYSNC", FixedIncome)
-        .rejecting_ranges()
+        .in_analysis_toolpak()
         .with_minimum_version(CompatibilityVersion::V0_1_15),
     function!(CoupNcd, "COUPNCD", FixedIncome)
-        .rejecting_ranges()
+        .in_analysis_toolpak()
         .with_minimum_version(CompatibilityVersion::V0_1_15),
     function!(CoupNum, "COUPNUM", FixedIncome)
-        .rejecting_ranges()
+        .in_analysis_toolpak()
         .with_minimum_version(CompatibilityVersion::V0_1_15),
     function!(CoupPcd, "COUPPCD", FixedIncome)
-        .rejecting_ranges()
+        .in_analysis_toolpak()
         .with_minimum_version(CompatibilityVersion::V0_1_15),
     function!(Disc, "DISC", FixedIncome)
-        .rejecting_ranges()
+        .in_analysis_toolpak()
         .with_minimum_version(CompatibilityVersion::V0_1_15),
     function!(Duration, "DURATION", FixedIncome)
-        .rejecting_ranges()
+        .in_analysis_toolpak()
         .with_minimum_version(CompatibilityVersion::V0_1_15),
     function!(IntRate, "INTRATE", FixedIncome)
-        .rejecting_ranges()
+        .in_analysis_toolpak()
         .with_minimum_version(CompatibilityVersion::V0_1_15),
     function!(MDuration, "MDURATION", FixedIncome)
-        .rejecting_ranges()
+        .in_analysis_toolpak()
         .with_minimum_version(CompatibilityVersion::V0_1_15),
     function!(OddFPrice, "ODDFPRICE", FixedIncome)
-        .rejecting_ranges()
+        .in_analysis_toolpak()
         .with_minimum_version(CompatibilityVersion::V0_1_15),
     function!(OddFYield, "ODDFYIELD", FixedIncome)
-        .rejecting_ranges()
+        .in_analysis_toolpak()
         .with_minimum_version(CompatibilityVersion::V0_1_15),
     function!(OddLPrice, "ODDLPRICE", FixedIncome)
-        .rejecting_ranges()
+        .in_analysis_toolpak()
         .with_minimum_version(CompatibilityVersion::V0_1_15),
     function!(OddLYield, "ODDLYIELD", FixedIncome)
-        .rejecting_ranges()
+        .in_analysis_toolpak()
         .with_minimum_version(CompatibilityVersion::V0_1_15),
     function!(Price, "PRICE", FixedIncome)
-        .rejecting_ranges()
+        .in_analysis_toolpak()
         .with_minimum_version(CompatibilityVersion::V0_1_15),
     function!(PriceDisc, "PRICEDISC", FixedIncome)
-        .rejecting_ranges()
+        .in_analysis_toolpak()
         .with_minimum_version(CompatibilityVersion::V0_1_15),
     function!(PriceMat, "PRICEMAT", FixedIncome)
-        .rejecting_ranges()
+        .in_analysis_toolpak()
         .with_minimum_version(CompatibilityVersion::V0_1_15),
     function!(Received, "RECEIVED", FixedIncome)
-        .rejecting_ranges()
+        .in_analysis_toolpak()
         .with_minimum_version(CompatibilityVersion::V0_1_15),
     function!(TbillEq, "TBILLEQ", FixedIncome)
-        .rejecting_ranges()
+        .in_analysis_toolpak()
         .with_minimum_version(CompatibilityVersion::V0_1_15),
     function!(TbillPrice, "TBILLPRICE", FixedIncome)
-        .rejecting_ranges()
+        .in_analysis_toolpak()
         .with_minimum_version(CompatibilityVersion::V0_1_15),
     function!(TbillYield, "TBILLYIELD", FixedIncome)
-        .rejecting_ranges()
+        .in_analysis_toolpak()
         .with_minimum_version(CompatibilityVersion::V0_1_15),
     function!(Yield, "YIELD", FixedIncome)
-        .rejecting_ranges()
+        .in_analysis_toolpak()
         .with_minimum_version(CompatibilityVersion::V0_1_15),
     function!(YieldDisc, "YIELDDISC", FixedIncome)
-        .rejecting_ranges()
+        .in_analysis_toolpak()
         .with_minimum_version(CompatibilityVersion::V0_1_15),
     function!(YieldMat, "YIELDMAT", FixedIncome)
-        .rejecting_ranges()
+        .in_analysis_toolpak()
         .with_minimum_version(CompatibilityVersion::V0_1_15),
     function!(Areas, "AREAS", Areas)
         .with_dependency_kind(DependencyKind::ReferenceMetadataOnly(
