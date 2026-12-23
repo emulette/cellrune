@@ -131,7 +131,7 @@ fn month_index(date: Date) -> i64 {
     i64::from(date.year) * 12 + i64::from(date.month) - 1
 }
 
-fn period_days(
+pub(super) fn period_days(
     previous: Date,
     next: Date,
     basis: DayCountBasis,

@@ -45,8 +45,18 @@ fn pmt(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr]) -> Value {
         Err(kind) => return Value::Error(kind),
     };
     financial_value(payment(
-        values[0], values[1], values[2], values[3], values[4],
+        values[0],
+        values[1],
+        values[2],
+        values[3],
+        payment_timing(values[4]),
     ))
+}
+
+/// The `type` argument of the time-value functions: any number but 0 puts payments at the start of
+/// their periods (Windows Excel 16.0.20326).
+fn payment_timing(payment_type: f64) -> f64 {
+    if payment_type == 0.0 { 0.0 } else { 1.0 }
 }
 
 fn fv(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr]) -> Value {
@@ -57,8 +67,16 @@ fn fv(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr]) -> Value {
         Ok(values) => values,
         Err(kind) => return Value::Error(kind),
     };
-    let (rate, periods, payment, present, payment_type) =
-        (values[0], values[1], values[2], values[3], values[4]);
+    let (rate, periods, payment, present, payment_type) = (
+        values[0],
+        values[1],
+        values[2],
+        values[3],
+        payment_timing(values[4]),
+    );
+    if rate == -1.0 && periods <= 0.0 {
+        return Value::Error(zero_growth_error(periods));
+    }
     let result = if rate == 0.0 {
         -(present + payment * periods)
     } else {
@@ -66,6 +84,16 @@ fn fv(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr]) -> Value {
         -(present * power + payment * (1.0 + rate * payment_type) * (power - 1.0) / rate)
     };
     financial_value(result)
+}
+
+/// The error of dividing by zero growth, at a rate of -1, over `periods`: Excel does not define 0 to
+/// the power of 0.
+fn zero_growth_error(periods: f64) -> ErrorKind {
+    if periods == 0.0 {
+        ErrorKind::Num
+    } else {
+        ErrorKind::Div0
+    }
 }
 
 fn pv(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr]) -> Value {
@@ -76,8 +104,16 @@ fn pv(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr]) -> Value {
         Ok(values) => values,
         Err(kind) => return Value::Error(kind),
     };
-    let (rate, periods, payment, future, payment_type) =
-        (values[0], values[1], values[2], values[3], values[4]);
+    let (rate, periods, payment, future, payment_type) = (
+        values[0],
+        values[1],
+        values[2],
+        values[3],
+        payment_timing(values[4]),
+    );
+    if rate == -1.0 {
+        return Value::Error(zero_growth_error(periods));
+    }
     let result = if rate == 0.0 {
         -future - payment * periods
     } else {
@@ -95,9 +131,20 @@ fn nper(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr]) -> Value {
         Ok(values) => values,
         Err(kind) => return Value::Error(kind),
     };
-    let (rate, payment, present, future, payment_type) =
-        (values[0], values[1], values[2], values[3], values[4]);
+    let (rate, payment, present, future, payment_type) = (
+        values[0],
+        values[1],
+        values[2],
+        values[3],
+        payment_timing(values[4]),
+    );
+    if rate <= -1.0 {
+        return Value::Error(ErrorKind::Num);
+    }
     let result = if rate == 0.0 {
+        if payment == 0.0 {
+            return Value::Error(ErrorKind::Div0);
+        }
         -(present + future) / payment
     } else {
         let adjusted_payment = payment * (1.0 + rate * payment_type) / rate;
@@ -122,14 +169,17 @@ fn period_arguments(
     if args.len() < 4 || args.len() > 6 {
         return Err(ErrorKind::Value);
     }
-    scalar_arguments(engine, context, args, 6)
+    let mut values = scalar_arguments(engine, context, args, 6)?;
+    values[5] = payment_timing(values[5]);
+    Ok(values)
 }
 
 fn interest_payment(values: &[f64]) -> Value {
     let (rate, period, periods, present, future, payment_type) = (
         values[0], values[1], values[2], values[3], values[4], values[5],
     );
-    if period < 1.0 || period > periods || periods <= 0.0 {
+    // Excel takes a fraction of a period past the last one.
+    if period < 1.0 || period >= periods + 1.0 || periods <= 0.0 {
         return Value::Error(ErrorKind::Num);
     }
     if rate == 0.0 || (payment_type != 0.0 && period == 1.0) {
@@ -142,14 +192,11 @@ fn interest_payment(values: &[f64]) -> Value {
     let balance = if payment_type == 0.0 {
         let power = (1.0 + rate).powf(period - 1.0);
         present * power + payment * (power - 1.0) / rate
-    } else if payment_type == 1.0 {
+    } else {
         // A payment at the start of a period pays the interest of the period before it, on the
         // balance left after the payment before, as LibreOffice's `ScGetIpmt` reads it.
         let power = (1.0 + rate).powf(period - 2.0);
         present * power + payment * (1.0 + rate) * (power - 1.0) / rate + payment
-    } else {
-        let power = (1.0 + rate).powf(period - 1.0);
-        present * power + payment * (1.0 + rate) * (power - 1.0) / rate
     };
     financial_value(-balance * rate)
 }
@@ -378,7 +425,7 @@ fn rate(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr]) -> Value {
         values[1],
         values[2],
         values[3],
-        values[4],
+        payment_timing(values[4]),
         if args.len() == 6 { values[5] } else { 0.1 },
     );
     solve_newton(engine, SolverFunction::Rate, 1, guess, |rate| {
@@ -422,16 +469,16 @@ fn depreciation(
         Err(kind) => return Value::Error(kind),
     };
     let (cost, salvage, life) = (values[0], values[1], values[2]);
-    if !sum_of_years && life == 0.0 {
-        return Value::Error(ErrorKind::Div0);
-    }
-    if life <= 0.0 {
-        return Value::Error(ErrorKind::Num);
-    }
     let result = if sum_of_years {
         let period = values[3];
+        if life <= 0.0 || period <= 0.0 || period > life {
+            return Value::Error(ErrorKind::Num);
+        }
         (cost - salvage) * (life - period + 1.0) * 2.0 / (life * (life + 1.0))
     } else {
+        if life == 0.0 {
+            return Value::Error(ErrorKind::Div0);
+        }
         (cost - salvage) / life
     };
     financial_value(result)
@@ -451,26 +498,40 @@ fn db(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr]) -> Value {
     } else {
         12.0
     };
-    if cost <= 0.0 || salvage < 0.0 || life <= 0.0 || period < 1.0 || months <= 0.0 {
+    if cost < 0.0
+        || salvage < 0.0
+        || life <= 0.0
+        || period <= 0.0
+        || !(1.0..=12.0).contains(&months)
+    {
         return Value::Error(ErrorKind::Num);
     }
+    // A first year shorter than 12 months leaves the rest of it for a year after the life.
+    let (life_years, year) = (life.trunc(), period.trunc());
+    let last_year = if months < 12.0 {
+        life_years + 1.0
+    } else {
+        life_years
+    };
+    if year > last_year {
+        return Value::Error(ErrorKind::Num);
+    }
+    if cost == 0.0 {
+        return Value::Number(0.0);
+    }
     let rate = ((1.0 - (salvage / cost).powf(1.0 / life)) * 1000.0).round() / 1000.0;
-    let mut book = cost;
-    let mut depreciation = 0.0;
-    let periods = period.trunc() as u64;
-    if let Err(kind) = engine.ensure_function_iterations(periods) {
+    let (life_years, year) = (life_years as u64, year as u64);
+    if let Err(kind) = engine.ensure_function_iterations(year) {
         return Value::Error(kind);
     }
-    let life_periods = life.trunc() as u64;
-    for current in 1..=periods {
-        depreciation = if current == 1 {
-            cost * rate * months / 12.0
-        } else if current == life_periods.saturating_add(1) {
-            book * rate * (12.0 - months) / 12.0
-        } else {
-            book * rate
-        };
+    let mut depreciation = cost * rate * months / 12.0;
+    let mut book = cost - depreciation;
+    for _ in 2..=year.min(life_years) {
+        depreciation = book * rate;
         book -= depreciation;
+    }
+    if year > life_years {
+        depreciation = book * rate * (12.0 - months) / 12.0;
     }
     financial_value(depreciation)
 }
@@ -506,8 +567,11 @@ fn ddb(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr]) -> Value {
     financial_value((book * rate).min(book - salvage).max(0.0))
 }
 
+/// The payment of a loan, which is not a number at a rate of -1 or below, as in Excel.
 fn payment(rate: f64, periods: f64, present: f64, future: f64, payment_type: f64) -> f64 {
-    if rate == 0.0 {
+    if rate <= -1.0 {
+        f64::NAN
+    } else if rate == 0.0 {
         -(present + future) / periods
     } else {
         let power = (1.0 + rate).powf(periods);

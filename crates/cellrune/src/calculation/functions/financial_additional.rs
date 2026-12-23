@@ -440,7 +440,7 @@ fn mirr(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr]) -> Value {
             future_positive += value * (1.0 + reinvest_rate).powi((periods - period - 1) as i32);
         }
     }
-    if present_negative == 0.0 || future_positive == 0.0 {
+    if present_negative == 0.0 {
         return Value::Error(ErrorKind::Div0);
     }
     financial_value((-future_positive / present_negative).powf(1.0 / (periods - 1) as f64) - 1.0)

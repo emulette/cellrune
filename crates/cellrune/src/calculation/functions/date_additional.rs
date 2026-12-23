@@ -119,19 +119,22 @@ fn time(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr]) -> Value {
     let mut components = [0_i64; 3];
     for (target, expr) in components.iter_mut().zip(args) {
         *target = match required_number(engine, context, expr) {
-            Ok(number) if (0.0..=32_767.0).contains(&number) => number.trunc() as i64,
+            Ok(number) if number.floor() <= f64::from(i16::MAX) => {
+                // Excel keeps the low 16 bits of a number below -32,768.
+                i64::from(number.floor() as i32 as i16)
+            }
             Ok(_) => return Value::Error(ErrorKind::Num),
             Err(kind) => return Value::Error(kind),
         };
     }
-    let Some(seconds) = components[0]
-        .checked_mul(3_600)
-        .and_then(|value| value.checked_add(components[1] * 60))
-        .and_then(|value| value.checked_add(components[2]))
-    else {
+    let [hours, minutes, seconds] = components;
+    let seconds = hours * 3_600 + minutes * 60 + seconds;
+    if seconds < 0 {
         return Value::Error(ErrorKind::Num);
-    };
-    Value::Number(seconds.rem_euclid(86_400) as f64 / 86_400.0)
+    }
+    // The fraction of the unreduced sum keeps the residue Excel shows past one day.
+    let days = seconds as f64 / 86_400.0;
+    Value::Number(days - days.floor())
 }
 
 fn iso_week_num(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr]) -> Value {

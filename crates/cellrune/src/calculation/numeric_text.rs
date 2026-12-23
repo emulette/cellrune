@@ -99,7 +99,7 @@ impl NumericText {
 
     /// Whether Excel may read `text`, which [`Self::number`] leaves unread, as a number: text that
     /// holds a digit and nothing but the characters of numbers, dates, and times (`1/2`, `12:99`,
-    /// `1,0000`, `2:30 p`), month names (`Jan 2, 2024`, `15-Jan-2024`), or a currency symbol of
+    /// `1,0000`, `2:30 p`), month names (`Jan 2`), or a currency symbol of
     /// another locale (`€5`). Excel reads those as numbers (`TEXT("1/2","mm-dd")` is `01-02`, Mac
     /// Excel 16.114) while it keeps `Jan`, `abc`, and `2024년 1월 15일` as text, so a caller that
     /// would show such text as written reports it as unsupported instead.
@@ -144,7 +144,7 @@ impl NumericText {
     ///
     /// A date is a four-digit year, month, and day (`2024-01-15`, `2024/1/5`), or where the locale
     /// writes the month first, a month, day, and two- or four-digit year (`1/15/2024`); `-` and
-    /// `/` separate its parts. A two-digit year below 30 is in the 2000s, otherwise in the 1900s.
+    /// `/` separate its parts. It may also name its month in English, as [`month_name_date`] reads. A two-digit year below 30 is in the 2000s, otherwise in the 1900s.
     /// A time is hours and minutes with optional seconds and fraction (`14:30:15.5`), read to the
     /// millisecond, or hours alone before `AM` or `PM`; `AM` and `PM` follow a space and take
     /// hours up to 12, and hours without them may pass 24 (`25:00`). A time may follow a date
@@ -156,6 +156,13 @@ impl NumericText {
     fn read_date_time(self, text: &str) -> Option<f64> {
         if let Some(time) = time_of_day(text) {
             return Some(time);
+        }
+        if let Some((year, month, day, rest)) = month_name_date(text) {
+            let serial = self.serial(year, month, day)?;
+            return match rest.trim_start_matches(' ') {
+                "" => Some(serial),
+                time => Some(serial + time_of_day(time)?),
+            };
         }
         let (date, time) = text.split_once(' ').map_or((text, None), |(date, time)| {
             (date, Some(time.trim_start_matches(' ')))
@@ -176,21 +183,96 @@ impl NumericText {
         let (year, month, day) = if first.len() == 4 {
             (digits(first, 4)?, digits(second, 2)?, digits(third, 2)?)
         } else if self.locale.writes_month_first() {
-            let year = match third.len() {
-                4 => digits(third, 4)?,
-                1 | 2 => two_digit_year(digits(third, 2)?),
-                _ => return None,
-            };
-            (year, digits(first, 2)?, digits(second, 2)?)
+            (year(third)?, digits(first, 2)?, digits(second, 2)?)
         } else {
             return None;
         };
+        self.serial(year, month, day)
+    }
+
+    fn serial(self, year: u32, month: u32, day: u32) -> Option<f64> {
         let year = i32::try_from(year).ok()?;
         if !calendar_date_exists(year, month, day) {
             return None;
         }
         serial_from_calendar_date(year, month, day, self.date_system)
     }
+}
+
+/// The year, month, and day of a date written with an English month name, and the text after it, which
+/// is empty or begins with a space: `22-May-2011`, `22 May 11`, `May 22, 2011`, or `May 2011`, the
+/// first of the month (Windows Excel 16.0.20326). Any three or more first letters name a month, and
+/// spaces with at most one `-` or `/` separate the parts.
+///
+/// A date without a year (`22 May`, `May 22`) depends on the current date and is `None`.
+fn month_name_date(text: &str) -> Option<(u32, u32, u32, &str)> {
+    let (first, rest) = split_digits(text);
+    let rest = if first.is_empty() {
+        rest
+    } else {
+        skip_separator(rest)
+    };
+    let letters = rest
+        .find(|character: char| !character.is_ascii_alphabetic())
+        .unwrap_or(rest.len());
+    let (name, rest) = rest.split_at(letters);
+    let month = month_number(name)?;
+    let (number, rest) = split_digits(skip_separator(rest));
+    let (year, day, rest) = if !first.is_empty() {
+        (year(number)?, digits(first, 2)?, rest)
+    } else if let Some(after) = rest.strip_prefix(", ") {
+        let (last, rest) = split_digits(after.trim_start_matches(' '));
+        (year(last)?, digits(number, 2)?, rest)
+    } else {
+        // `May 11` is a day of the current year, while `May 32` can only be 1932.
+        if number.len() < 4 && (1..=31).contains(&digits(number, 2)?) {
+            return None;
+        }
+        (year(number)?, 1, rest)
+    };
+    (rest.is_empty() || rest.starts_with(' ')).then_some((year, month, day, rest))
+}
+
+/// The digits `text` begins with and the rest of it.
+fn split_digits(text: &str) -> (&str, &str) {
+    let end = text
+        .find(|character: char| !character.is_ascii_digit())
+        .unwrap_or(text.len());
+    text.split_at(end)
+}
+
+/// `text` after spaces with at most one `-` or `/` among them.
+fn skip_separator(text: &str) -> &str {
+    let text = text.trim_start_matches(' ');
+    text.strip_prefix(['-', '/'])
+        .map_or(text, |rest| rest.trim_start_matches(' '))
+}
+
+/// The number of the month whose English name begins with the three or more letters of `name`.
+fn month_number(name: &str) -> Option<u32> {
+    const MONTHS: [&str; 12] = [
+        "january",
+        "february",
+        "march",
+        "april",
+        "may",
+        "june",
+        "july",
+        "august",
+        "september",
+        "october",
+        "november",
+        "december",
+    ];
+    if name.len() < 3 {
+        return None;
+    }
+    let index = MONTHS.iter().position(|month| {
+        month
+            .get(..name.len())
+            .is_some_and(|start| start.eq_ignore_ascii_case(name))
+    })?;
+    Some(index as u32 + 1)
 }
 
 /// A number with its sign, currency symbol, percent sign, and parentheses, as Mac Excel 16.114
@@ -420,6 +502,15 @@ fn is_digits(text: &str) -> bool {
     !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit())
 }
 
+/// The year of four digits, or of one or two.
+fn year(text: &str) -> Option<u32> {
+    match text.len() {
+        4 => digits(text, 4),
+        1 | 2 => digits(text, 2).map(two_digit_year),
+        _ => None,
+    }
+}
+
 /// The year a two-digit year stands for: below 30 in the 2000s, otherwise in the 1900s.
 const fn two_digit_year(year: u32) -> u32 {
     if year < 30 {
@@ -633,6 +724,64 @@ mod tests {
         let system_1904 = NumericText::new(Locale::EnUs, DateSystem::Excel1904);
         assert_eq!(system_1904.number("1904-01-02"), Some(1.0));
         assert_eq!(system_1904.number("1903-12-31"), None);
+    }
+
+    #[test]
+    fn reads_dates_naming_their_month_as_excel_does() {
+        // Windows Excel 16.0.20326.
+        for (text, expected) in [
+            ("22-MAY-2011", 40_685.0),
+            ("22 May 11", 40_685.0),
+            ("22May2011", 40_685.0),
+            ("22  -  May/2011", 40_685.0),
+            ("May 22, 2011", 40_685.0),
+            ("May-22,  2011", 40_685.0),
+            ("11-May-22", 44_692.0),
+            ("May 5, 1", 37_016.0),
+            ("May 2011", 40_664.0),
+            ("may/2011", 40_664.0),
+            ("May 32", 11_810.0),
+            ("May 0", 36_647.0),
+            ("Janua 5, 2020", 43_835.0),
+            ("5-Sept-2020", 44_079.0),
+            ("29-Feb-1900", 60.0),
+            ("22 May 2011 12:30", 40_685.0 + 45_000.0 / 86_400.0),
+            ("May 22, 2011 2:30 PM", 40_685.0 + 52_200.0 / 86_400.0),
+            ("May 2011 2 PM", 40_664.0 + 14.0 / 24.0),
+        ] {
+            assert_eq!(US.number(text), Some(expected), "{text:?}");
+            assert_eq!(KOREA.number(text), Some(expected), "{text:?}");
+        }
+        for text in [
+            "May",
+            "May 22 2011",
+            "May 22,2011",
+            "May 22 , 2011",
+            "May, 2011",
+            "22 May, 2011",
+            "2011-May-22",
+            "2011 May",
+            "022 May 2011",
+            "22 May 011",
+            "May 100",
+            "Ma 5, 2020",
+            "Mayo 2011",
+            "May. 22, 2011",
+            "22.May.2011",
+            "Sun, 22 May 2011",
+            "30 Feb 2020",
+            "31-Dec-1899",
+            "May 2011-22",
+            "May 2011 5",
+            "May--2011",
+            "-22 May 2011",
+            // Excel takes the current year.
+            "22-May",
+            "May 22",
+            "May-11",
+        ] {
+            assert_eq!(US.number(text), None, "{text:?}");
+        }
     }
 
     #[test]

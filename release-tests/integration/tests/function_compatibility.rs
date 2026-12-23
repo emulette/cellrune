@@ -105,7 +105,8 @@ fn straight_line_zero_life_keeps_its_own_error_contract() {
         assert_eq!(result(formula, None), error(ExcelError::DivisionByZero));
     }
     assert_eq!(result("SLN(100,10,2.5)", None), number(36.0));
-    assert_eq!(result("SLN(100,10,-1)", None), error(ExcelError::Number));
+    // Windows Excel 16.0.20326.
+    assert_eq!(result("SLN(100,10,-1)", None), number(-90.0));
     assert_eq!(
         result("SLN(100,#REF!,0)", None),
         error(ExcelError::Reference)
@@ -204,8 +205,10 @@ fn calendar_functions_reject_invalid_holidays_instead_of_ignoring_them() {
     for (function, arguments) in [
         ("NETWORKDAYS", "DATE(2026,1,1),DATE(2026,1,2)"),
         ("WORKDAY", "DATE(2026,1,1),1"),
+        ("NETWORKDAYS.INTL", "DATE(2026,1,1),DATE(2026,1,2),1"),
+        ("WORKDAY.INTL", "DATE(2026,1,1),1,1"),
     ] {
-        for holiday in ["\"bad\"", "{\"bad\"}", "A1", "A1:A2"] {
+        for holiday in ["\"bad\"", "{\"bad\"}", "A1", "A1:A2", "TRUE", "{TRUE}"] {
             let formula = format!("{function}({arguments},{holiday})");
             assert_eq!(
                 result(&formula, Some(CellValue::Text("bad".into()))),
@@ -221,7 +224,7 @@ fn calendar_functions_reject_invalid_holidays_instead_of_ignoring_them() {
 }
 
 #[test]
-fn holiday_serials_preserve_date_systems_deduplication_and_intl_contracts() {
+fn holiday_serials_preserve_date_systems_and_deduplication() {
     for (system, holiday) in [
         (DateSystem::Excel1900, 46024),
         (DateSystem::Excel1904, 44562),
@@ -251,10 +254,6 @@ fn holiday_serials_preserve_date_systems_deduplication_and_intl_contracts() {
                 2.0,
             ),
             ("NETWORKDAYS(DATE(2026,1,1),DATE(2026,1,2),A1:A2)", 2.0),
-            (
-                "NETWORKDAYS.INTL(DATE(2026,1,1),DATE(2026,1,2),1,{TRUE,\"bad\"})",
-                2.0,
-            ),
         ] {
             assert_eq!(
                 result_in_system(formula, None, system),
@@ -281,14 +280,6 @@ fn holiday_serials_preserve_date_systems_deduplication_and_intl_contracts() {
                 error(ExcelError::Value)
             );
         }
-        assert_eq!(
-            result_in_system(
-                "NETWORKDAYS(DATE(2026,1,1),DATE(2026,1,2),TRUE)",
-                None,
-                system
-            ),
-            number(2.0)
-        );
     }
 }
 

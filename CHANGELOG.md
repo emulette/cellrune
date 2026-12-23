@@ -55,6 +55,22 @@ inventories, and measurements belong in the linked documentation rather than in 
 - The criterion `"="` counts blank cells only and `"<>"` counts empty text, `"*"` matches empty
   text, and a criterion that is a blank cell is 0, in `COUNTIF(S)`, `SUMIF(S)`, `AVERAGEIF(S)`,
   `MAXIFS`, and `MINIFS`; the database functions follow the first three.
+- `PMT`, `PV`, `FV`, `NPER`, `RATE`, `IPMT`, and `PPMT` take any `type` other than 0 as 1.
+- `PMT`, `IPMT`, `PPMT`, and `NPER` give `#NUM!` for a rate of -1 or below, `PV` gives `#DIV/0!` at
+  -1, and `IPMT` and `PPMT` accept a fraction of a period past the last one.
+- `DB` gives `#NUM!` for a period past the life or a `month` above 12, and `SYD` for a period of 0
+  or below or past the life; `DB` accepts a cost of 0 and a period between 0 and 1, and `SLN` a
+  negative life.
+- `MIRR` of cash flows that are all 0 or negative is -1 instead of `#DIV/0!`.
+- `WORKDAY.INTL` and `NETWORKDAYS.INTL` read text holidays as dates instead of ignoring them, and a
+  logical value among the holidays is `#VALUE!` in all four workday functions.
+- `ACCRINT` follows Excel for a `calc_method` of `FALSE`, for settlements before the first interest
+  date, and in the day counts of partial coupon periods.
+- `TIME` accepts negative parts whose sum is not negative.
+- `MOD` gives `#NUM!` for a quotient of 1.1259E12 or more and the exact remainder below it, so
+  `MOD(1,0.1)` is 0.1 as in Excel instead of 0.
+- Text dates that name their month, such as `22-May-2011`, `May 22, 2011`, and `May 2011`, read as
+  numbers.
 
 ## [0.2.2] - 2026-12-01
 

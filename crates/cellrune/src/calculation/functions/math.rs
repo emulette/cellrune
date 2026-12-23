@@ -138,12 +138,27 @@ fn excel_sign(number: f64) -> f64 {
     if number == 0.0 { 0.0 } else { number.signum() }
 }
 
+/// The quotient from which `MOD` is `#NUM!` (Windows Excel 16.0.20326).
+const MOD_QUOTIENT_LIMIT: f64 = 1.1259e12;
+
+/// The exact remainder with the divisor's sign. One that rounds to the divisor itself is 0, as Excel
+/// gives for `MOD(-1E-17,1)`.
 fn excel_mod(number: f64, divisor: f64) -> Result<f64, ErrorKind> {
     if divisor == 0.0 {
-        Err(ErrorKind::Div0)
-    } else {
-        Ok(number - divisor * (number / divisor).floor())
+        return Err(ErrorKind::Div0);
     }
+    if (number / divisor).abs() >= MOD_QUOTIENT_LIMIT {
+        return Err(ErrorKind::Num);
+    }
+    let mut remainder = number % divisor;
+    if remainder != 0.0 && (remainder < 0.0) != (divisor < 0.0) {
+        remainder += divisor;
+    }
+    Ok(if remainder == 0.0 || remainder == divisor {
+        0.0
+    } else {
+        remainder
+    })
 }
 
 fn round(

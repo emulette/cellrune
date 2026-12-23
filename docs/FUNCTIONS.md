@@ -122,12 +122,14 @@ and `TIMEVALUE`. It may be:
   percent sign before or after it, or in parentheses, which make it negative (`(5%)`), but not with
   both a currency symbol and a percent sign or both a sign and parentheses;
 - a date: `2024-01-15` or `2024/1/5`, and under English (United States) `1/15/2024` or `1/15/24`. A
-  two-digit year below 30 is in the 2000s, otherwise in the 1900s;
+  two-digit year below 30 is in the 2000s, otherwise in the 1900s. The month may also be its English
+  name, or three or more first letters of it: `22-May-2011`, `22 May 11`, `May 22, 2011`, or
+  `May 2011`, the first of the month;
 - a time: `14:30:15.5`, `2:30 PM`, `2 PM`, or `25:00`; or a date followed by a time.
 
 Digits past the fifteenth read as zeros. Other text is not a number, including forms Excel reads
-from the current date (`1/2`), month names, minutes or seconds past 59, and whitespace other than
-spaces.
+from the current date (`1/2`, `22 May`), a time before a date, minutes or seconds past 59, and
+whitespace other than spaces.
 
 ## Statistics
 
@@ -343,6 +345,11 @@ These cover `ACCRINT`, `ACCRINTM`, `COUPDAYBS`, `COUPDAYS`, `COUPDAYSNC`, `COUPN
 - The basis is US 30/360 (0), Actual/Actual (1), Actual/360 (2), Actual/365 (3), or European
   30/360 (4). Coupon dates count back from maturity by 12 / frequency months and keep month-end
   dates at month ends.
+- `ACCRINT` with a `calc_method` of `FALSE` leaves out the whole coupon periods between the first
+  coupon after the issue date and the one before the first interest date, and is negative when the
+  settlement comes before the latter. Where the first interest date is the 28th to the 30th and
+  coupon dates counted from it reach the end of February, the result may differ from Excel's by the
+  interest of about a day.
 - `ACCRINTM` with three arguments has no `par` and returns 0; an explicitly empty fourth argument
   (`ACCRINTM(issue,settlement,rate,)`) uses a `par` of 1000.
 - `TBILLEQ`, `TBILLPRICE`, and `TBILLYIELD` need the settlement before the maturity: equal dates
@@ -435,7 +442,7 @@ values format as text (`TEXT("abc","0")` is `abc`, `TEXT(TRUE,"0")` is `TRUE`).
 
 Text that Excel may read as a number in a form CellRune does not read is unavailable instead of
 shown as written. This is text that holds a digit and otherwise only spaces, `,.:/-+%()`, currency
-symbols, an exponent, `AM` or `PM`, and English month names: `"1/2"`, `"Jan 2, 2024"`, `"12:99"`,
+symbols, an exponent, `AM` or `PM`, and English month names: `"1/2"`, `"Jan 2"`, `"12:99"`,
 `"€5"`, and also `"010-1234-5678"`, which Excel keeps.
 
 ### Sections
@@ -587,14 +594,10 @@ the 1900 system only.
 The weekend of the `.INTL` functions is a code from 1 through 7 or 11 through 17, or seven `0` and
 `1` characters starting with Monday.
 
-| Holidays | `WORKDAY`, `NETWORKDAYS` | `WORKDAY.INTL`, `NETWORKDAYS.INTL` |
-| --- | --- | --- |
-| Text | read as a number, dates such as `2026-01-02` included; other text is `#VALUE!` | ignored |
-| Blank and logical values | ignored | ignored |
-| Errors | returned | returned |
-
-Fractional serials are truncated and repeated holidays count once. That the `.INTL` functions
-ignore text has not been checked against Excel for every kind of input.
+The holidays of `WORKDAY`, `NETWORKDAYS`, `WORKDAY.INTL`, and `NETWORKDAYS.INTL` are numbers or text
+that [reads as a number](#text-read-as-a-number), dates such as `2026-01-02` included. Other text,
+empty text, and logical values are `#VALUE!`; blank cells are ignored, and errors returned.
+Fractional serials are truncated and repeated holidays count once.
 
 ## Engineering
 

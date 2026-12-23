@@ -463,12 +463,7 @@ fn workday(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr]) -> Valu
         Ok(days) => days,
         Err(kind) => return Value::Error(kind),
     };
-    let holidays = match holiday_serials(
-        engine,
-        context,
-        args.get(2),
-        HolidayTextPolicy::NumericSerial,
-    ) {
+    let holidays = match holiday_serials(engine, context, args.get(2)) {
         Ok(holidays) => holidays,
         Err(kind) => return Value::Error(kind),
     };
@@ -494,12 +489,7 @@ fn networkdays(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr]) -> 
         Ok(serial) => serial,
         Err(kind) => return Value::Error(kind),
     };
-    let holidays = match holiday_serials(
-        engine,
-        context,
-        args.get(2),
-        HolidayTextPolicy::NumericSerial,
-    ) {
+    let holidays = match holiday_serials(engine, context, args.get(2)) {
         Ok(holidays) => holidays,
         Err(kind) => return Value::Error(kind),
     };
@@ -522,7 +512,7 @@ fn workday_intl(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr]) ->
         Ok(mask) => mask,
         Err(kind) => return Value::Error(kind),
     };
-    let holidays = match holiday_serials(engine, context, args.get(3), HolidayTextPolicy::Ignore) {
+    let holidays = match holiday_serials(engine, context, args.get(3)) {
         Ok(holidays) => holidays,
         Err(kind) => return Value::Error(kind),
     };
@@ -545,7 +535,7 @@ fn networkdays_intl(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr]
         Ok(mask) => mask,
         Err(kind) => return Value::Error(kind),
     };
-    let holidays = match holiday_serials(engine, context, args.get(3), HolidayTextPolicy::Ignore) {
+    let holidays = match holiday_serials(engine, context, args.get(3)) {
         Ok(holidays) => holidays,
         Err(kind) => return Value::Error(kind),
     };
@@ -642,17 +632,10 @@ fn networkdays_from_parts(
     Value::Number(count as f64 * sign)
 }
 
-#[derive(Clone, Copy)]
-enum HolidayTextPolicy {
-    NumericSerial,
-    Ignore,
-}
-
 fn holiday_serials(
     engine: &Engine<'_>,
     context: EvalContext<'_>,
     expr: Option<&Expr>,
-    text_policy: HolidayTextPolicy,
 ) -> Result<BTreeSet<i64>, ErrorKind> {
     let Some(expr) = expr else {
         return Ok(BTreeSet::new());
@@ -672,13 +655,14 @@ fn holiday_serials(
                 holidays.insert(date_serial_from_number(number, engine.date_system())?);
             }
             Value::Error(kind) => return Err(kind),
-            Value::Text(_) if matches!(text_policy, HolidayTextPolicy::NumericSerial) => {
+            Value::Text(_) => {
                 holidays.insert(date_serial_from_number(
                     to_number(&item.value, engine.numeric_text())?,
                     engine.date_system(),
                 )?);
             }
-            Value::Blank | Value::Text(_) | Value::Logical(_) => {}
+            Value::Logical(_) => return Err(ErrorKind::Value),
+            Value::Blank => {}
         }
     }
     Ok(holidays)

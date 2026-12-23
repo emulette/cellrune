@@ -496,3 +496,199 @@ fn criteria_tell_blank_cells_from_empty_text() {
         ],
     );
 }
+
+#[test]
+fn time_value_functions_take_any_payment_type_but_zero_as_one() {
+    let mut cases = Vec::new();
+    for payment_type in ["1", "2", "0.5", "-1"] {
+        for (formula, expected) in [
+            ("PMT(0.1,5,1000,0,", "-239.81589163158674"),
+            ("PV(0.1,5,-100,50,", "385.94047848197187"),
+            ("FV(0.1,5,-100,50,", "591.0355000000006"),
+            ("NPER(0.1,-300,1000,0,", "3.787773208260684"),
+            ("RATE(5,-300,1000,0,", "0.2567933694012542"),
+            ("IPMT(0.1,2,5,1000,0,", "-76.01841083684134"),
+            ("PPMT(0.1,2,5,1000,0,", "-163.7974807947454"),
+        ] {
+            cases.push((format!("{formula}{payment_type})"), expected));
+        }
+    }
+    let cases = cases
+        .iter()
+        .map(|(formula, expected)| (formula.as_str(), *expected))
+        .collect::<Vec<_>>();
+    assert_results(&[], &cases);
+}
+
+#[test]
+fn time_value_functions_at_the_edges_of_rate_and_period() {
+    assert_results(
+        &[],
+        &[
+            ("PMT(-1,5,1000)", "#NUM!"),
+            ("PMT(-2,5,1000)", "#NUM!"),
+            ("IPMT(-1.5,2,5,1000)", "#NUM!"),
+            ("PPMT(-1.5,2,5,1000)", "#NUM!"),
+            ("PV(-1,5,1000)", "#DIV/0!"),
+            ("PV(-1,0,1000)", "#NUM!"),
+            ("FV(-1,5,1000)", "-1000"),
+            ("FV(-1,0,1000)", "#NUM!"),
+            ("FV(-1,-3,1000)", "#DIV/0!"),
+            ("NPER(-1,-111,1000,50)", "#NUM!"),
+            ("NPER(0,0,1000)", "#DIV/0!"),
+            // A fraction of a period past the last one counts.
+            ("IPMT(0.1,5.6,5,1000,50)", "-5.361126752891201"),
+            ("PPMT(0.1,5.6,5,1000,50)", "-266.6262280815915"),
+            ("IPMT(0.1,6,5,1000,50)", "#NUM!"),
+            ("PPMT(0.1,0.99,5,1000,50)", "#NUM!"),
+        ],
+    );
+}
+
+#[test]
+fn depreciation_ends_with_the_life() {
+    assert_results(
+        &[],
+        &[
+            ("DB(1000,100,5,0.5)", "369"),
+            ("DB(1000,100,5,5)", "58.498375128849"),
+            ("DB(1000,100,5,6)", "#NUM!"),
+            // A first year of fewer than 12 months leaves a part for a sixth.
+            ("DB(1000,100,5,6.9,7)", "19.12774995098511"),
+            ("DB(1000,100,5,7,7)", "#NUM!"),
+            ("DB(1000,100,5.5,6,12)", "#NUM!"),
+            ("DB(1000,100,0.5,1,7)", "174.28125"),
+            ("DB(1000,100,5,1,13)", "#NUM!"),
+            ("DB(1000,100,5,1,0.5)", "#NUM!"),
+            ("DB(0,100,5,1)", "0"),
+            ("SYD(1000,100,5,0)", "#NUM!"),
+            ("SYD(1000,100,5,0.5)", "330"),
+            ("SYD(1000,100,5,5)", "60"),
+            ("SYD(1000,100,5,5.4)", "#NUM!"),
+        ],
+    );
+}
+
+#[test]
+fn mirr_without_positive_cash_flows_loses_everything() {
+    assert_results(
+        &[],
+        &[
+            ("MIRR({-100,0},0.1,0.1)", "-1"),
+            ("MIRR({-100,-50,-20},0.1,0.1)", "-1"),
+            ("MIRR({-100},0.1,0.1)", "#DIV/0!"),
+            ("MIRR({100,0},0.1,0.1)", "#DIV/0!"),
+            ("MIRR({0,0},0.1,0.1)", "#DIV/0!"),
+        ],
+    );
+}
+
+#[test]
+fn holidays_are_dates_or_text_that_reads_as_one() {
+    assert_results(
+        &[("A1", "'43833"), ("A2", "'Jan 3, 2020"), ("A3", "=\"\"")],
+        &[
+            ("WORKDAY.INTL(43831,3,1,A1)", "43837"),
+            ("WORKDAY(43831,3,A1:A2)", "43837"),
+            ("NETWORKDAYS.INTL(43831,43840,1,A2)", "7"),
+            ("NETWORKDAYS.INTL(43831,43840,1,{\"2020-01-03\"})", "7"),
+            ("NETWORKDAYS(43831,43840,A3)", "#VALUE!"),
+            ("NETWORKDAYS(43831,43840,A4:A5)", "8"),
+        ],
+    );
+}
+
+#[test]
+fn accrued_interest_runs_from_the_coupon_date_before_the_first_interest_date() {
+    // Issue, first interest date, settlement, rate, par, frequency, basis, calc_method.
+    assert_results(
+        &[],
+        &[
+            ("ACCRINT(45292,45474,45658,0.1,1000,2,0,FALSE)", "100"),
+            (
+                "ACCRINT(45291,45474,45658,0.1,1000,2,0,FALSE)",
+                "100.27777777777777",
+            ),
+            ("ACCRINT(45017,45292,45200,0.1,1000,2,0,FALSE)", "50"),
+            // A settlement before that coupon date takes away interest.
+            ("ACCRINT(43150,44286,43202,0.1,1000,4,2,FALSE)", "-265"),
+            (
+                "ACCRINT(43055,43638,43171,0.1,1000,4,1,FALSE)",
+                "-92.01206402293359",
+            ),
+            // A whole coupon period after the issue date adds nothing.
+            ("ACCRINT(43013,43743,44839,0.1,1000,1,0,FALSE)", "400"),
+            ("ACCRINT(43013,43743,44839,0.1,1000,1,0,TRUE)", "500"),
+            (
+                "ACCRINT(43169,44047,43382,0.1,1000,4,1,TRUE)",
+                "59.74291646311675",
+            ),
+            (
+                "ACCRINT(43843,43999,44547,0.1,1000,2,2,TRUE)",
+                "194.16666666666666",
+            ),
+            (
+                "ACCRINT(45402,45387,45752,0.1,1000,4,2,TRUE)",
+                "96.11111111111111",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn time_adds_negative_parts_and_rounds_down() {
+    assert_results(
+        &[],
+        &[
+            ("TIME(1,-30,0)", "0.020833333333333332"),
+            ("TIME(1,0,-0.5)", "0.041655092592592591"),
+            ("TIME(0,-1,59)", "#NUM!"),
+            ("TIME(0,-1,60)", "0"),
+            ("TIME(32767,0,0)", "0.29166666666674246"),
+            ("TIME(0,32768,0)", "#NUM!"),
+            ("TIME(-40000,30,0)", "0.020833333333257542"),
+        ],
+    );
+}
+
+#[test]
+fn mod_is_exact_up_to_its_largest_quotient() {
+    assert_results(
+        &[],
+        &[
+            ("MOD(1E17,3)", "#NUM!"),
+            ("MOD(1125899999999,1)", "0"),
+            ("MOD(1125900000000,1)", "#NUM!"),
+            ("MOD(-1125900000000,-1)", "#NUM!"),
+            ("MOD(3377699999997,3)", "0"),
+            ("MOD(5,1E-300)", "#NUM!"),
+            ("MOD(1,0.1)", "0.09999999999999995"),
+            ("MOD(-0.3,0.1)", "2.7755575615628914E-17"),
+            ("MOD(1E300,1E290)", "9.999999077692673E+289"),
+            ("MOD(-1E-17,1)", "0"),
+            ("MOD(-3,2)", "1"),
+            ("MOD(3,-2)", "-1"),
+        ],
+    );
+}
+
+#[test]
+fn text_dates_may_name_their_month() {
+    assert_results(
+        &[
+            ("A1", "'22-May-2011"),
+            ("A2", "40685"),
+            ("A3", "'May 22, 2011"),
+        ],
+        &[
+            ("DATEVALUE(\"22-MAY-2011\")", "40685"),
+            ("DATEVALUE(\"May 2011\")", "40664"),
+            ("MONTH(\"May 5, 2020\")", "5"),
+            ("\"22 May 2011 12:30\"+0", "40685.520833333336"),
+            ("TEXT(\"22-May-2011\",\"yyyy-mm-dd\")", "'2011-05-22"),
+            ("COUNTIF(A1:A3,40685)", "3"),
+            ("COUNTIF(A1:A3,\"22 May 2011\")", "3"),
+            ("COUNTIF(A1:A3,\">=22-May-2011\")", "1"),
+        ],
+    );
+}
