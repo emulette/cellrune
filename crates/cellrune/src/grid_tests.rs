@@ -97,6 +97,18 @@ fn deleted_rows_shrink_ranges_and_remove_the_ones_they_cover() {
             "{before}"
         );
     }
+    // Excel 16.0.20326: only a merge moves away from the end of the sheet.
+    for (rule, after) in [
+        (RangeRule::Reference, "A3:A1048576"),
+        (RangeRule::Format, "A3:A1048576"),
+        (RangeRule::Cells, "A3:A1048574"),
+    ] {
+        assert_eq!(
+            mapped(edit, "A5:A1048576", rule).as_deref(),
+            Some(after),
+            "{rule:?}"
+        );
+    }
 }
 
 #[test]

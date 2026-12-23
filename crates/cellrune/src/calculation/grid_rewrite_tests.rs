@@ -87,6 +87,10 @@ fn deleted_rows_turn_references_into_ref_errors_and_shrink_ranges() {
             ("SUM(3:4)+SUM(2:5)", "SUM(#REF!)+SUM(2:3)"),
             ("A6+1", "A4+1"),
             ("SUM('S1'!A3:'S1'!A4)", "SUM('S1'!#REF!)"),
+            // Excel 16.0.20326: an area that reaches the last row still does.
+            ("SUM(A6:B1048576)", "SUM(A4:B1048576)"),
+            ("SUM(6:1048576)", "SUM(4:1048576)"),
+            ("A1048576", "A1048574"),
         ],
     );
     check(

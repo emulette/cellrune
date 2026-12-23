@@ -972,7 +972,7 @@ impl Table {
         if self.reorders_data(edit) {
             return Some(self.clone());
         }
-        let range = edit.map_range(self.range, RangeRule::Reference)?;
+        let range = edit.map_range(self.range, RangeRule::Cells)?;
         let spans = |table: CellRange| {
             let top = table.start().row().get();
             let bottom = table
@@ -996,7 +996,7 @@ impl Table {
                     crate::CellAddress::new(crate::Row::new(bottom).ok()?, filter.end().column()),
                 ));
             }
-            edit.map_range(filter, RangeRule::Reference)
+            edit.map_range(filter, RangeRule::Cells)
         };
         let column_shift =
             i64::from(range.start().column().get()) - i64::from(self.range.start().column().get());

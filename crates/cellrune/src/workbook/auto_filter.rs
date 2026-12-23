@@ -73,7 +73,7 @@ impl SheetAutoFilter {
     /// Returns this filter after a structural edit, or `None` when the edit deletes its range.
     /// Each filter column follows its column, and a deleted column's filter goes with it.
     pub(crate) fn grid_mapped(&self, edit: GridEdit) -> Option<Self> {
-        let range = edit.map_range(self.range, RangeRule::Reference)?;
+        let range = edit.map_range(self.range, RangeRule::Cells)?;
         if edit.line_axis() != Some(GridAxis::Columns) {
             return Some(Self {
                 range,

@@ -297,8 +297,7 @@ fn patch_related_part(
                 .flatten()
                 .and_then(|reference| parse_range(&reference));
             let unchanged = location.is_some_and(|range| {
-                !edit.overwrites(range)
-                    && edit.map_range(range, RangeRule::Reference) == Some(range)
+                !edit.overwrites(range) && edit.map_range(range, RangeRule::Cells) == Some(range)
             });
             if !unchanged {
                 return Err(unrewritable(part, DETAIL_MOVED_PIVOT_TABLE, part.as_str()));
@@ -497,7 +496,7 @@ fn moved_corners(edit: GridEdit, from: Corner, to: Corner) -> (Corner, Corner) {
         return (moved_from, moved_to);
     }
     let Some((start, end)) =
-        edit.map_interval(lines(from).0 + 1, lines(to).0 + 1, RangeRule::Reference)
+        edit.map_interval(lines(from).0 + 1, lines(to).0 + 1, RangeRule::Cells)
     else {
         return (moved_from, moved_to);
     };

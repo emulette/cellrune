@@ -144,6 +144,9 @@ inventories, and measurements belong in the linked documentation rather than in 
 - `_xHHHH_` escapes in formulas and in the names of sheets, defined names, tables, and columns are
   read and written as Excel does, as are those in data validations and hyperlinks, so
   `LEN("a_x000D_b")` saved by Excel is 9.
+- Deleting rows or columns leaves the end of a reference, data validation, conditional format, or
+  hyperlink that reaches the last row or column of the sheet there, as Excel does, instead of moving
+  it up.
 
 ## [0.2.2] - 2026-12-01
 

@@ -499,7 +499,7 @@ impl Pass<'_> {
             if self.edit.overwrites(range) {
                 continue;
             }
-            let Some(moved) = self.edit.map_range(range, RangeRule::Reference) else {
+            let Some(moved) = self.edit.map_range(range, RangeRule::Cells) else {
                 continue;
             };
             if moved.height() == 1 && moved.width() == 1 {
@@ -692,7 +692,7 @@ impl Pass<'_> {
             return Ok(true);
         };
         let range = self.range(&reference)?;
-        let Some(moved) = self.edit.map_range(range, RangeRule::Reference) else {
+        let Some(moved) = self.edit.map_range(range, RangeRule::Cells) else {
             return Ok(false);
         };
         filter.set_attribute("ref", Some(&range_text(moved)), self.source)?;
@@ -740,7 +740,7 @@ impl Pass<'_> {
         };
         let Some(moved) = self
             .edit
-            .map_range(self.range(&reference)?, RangeRule::Reference)
+            .map_range(self.range(&reference)?, RangeRule::Cells)
         else {
             return Ok(false);
         };
@@ -756,7 +756,7 @@ impl Pass<'_> {
             {
                 let Some(moved) = self
                     .edit
-                    .map_range(self.range(&reference)?, RangeRule::Reference)
+                    .map_range(self.range(&reference)?, RangeRule::Cells)
                 else {
                     continue;
                 };
@@ -930,7 +930,7 @@ impl Pass<'_> {
                         continue;
                     };
                     let ranges = self.anchored_ranges(&sparkline, true)?;
-                    let moved = self.edit.map_ranges(&ranges, RangeRule::Reference);
+                    let moved = self.edit.map_ranges(&ranges, RangeRule::Cells);
                     if moved.is_empty() {
                         continue;
                     }

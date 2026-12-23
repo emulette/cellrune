@@ -39,14 +39,19 @@ impl GridAxis {
     }
 }
 
-/// How a range treats lines inserted right after it.
+/// How a range treats lines inserted right after it, and a deletion before its end when it reaches
+/// the end of the sheet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RangeRule {
-    /// Formula references, merges, tables, hyperlinks, and filters grow only when lines are
-    /// inserted strictly inside them.
+    /// Merges, tables, and filters grow only when lines are inserted strictly inside them, and
+    /// their ends always move with the cells there.
+    Cells,
+    /// Formula references and hyperlinks grow as merges do, but one that reaches the last line of
+    /// the sheet still reaches it after a deletion, as Excel 16.0.20326 leaves it.
     Reference,
-    /// Conditional formats and data validations also grow over lines inserted right after their
-    /// last line, which inherit the formatting of the line before them.
+    /// Conditional formats and data validations reach the last line as references do, and also grow
+    /// over lines inserted right after their last line, which inherit the formatting of the line
+    /// before them.
     Format,
 }
 
@@ -280,7 +285,7 @@ impl GridEdit {
                 let end = if grows { end + count } else { end };
                 Some((start, end.min(axis.max())))
             }
-            Self::Delete { first, last, .. } => {
+            Self::Delete { axis, first, last } => {
                 if start >= first && end <= last {
                     return None;
                 }
@@ -292,7 +297,7 @@ impl GridEdit {
                 } else {
                     start - count
                 };
-                let end = if end < first {
+                let end = if end < first || (end == axis.max() && rule != RangeRule::Cells) {
                     end
                 } else if end <= last {
                     first - 1

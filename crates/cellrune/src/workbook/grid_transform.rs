@@ -15,7 +15,7 @@ pub(crate) fn grid_mapped_merges(merged: &[CellRange], edit: GridEdit) -> Vec<Ce
     let mut mapped = merged
         .iter()
         .filter(|range| !edit.overwrites(**range))
-        .filter_map(|range| edit.map_range(*range, RangeRule::Reference))
+        .filter_map(|range| edit.map_range(*range, RangeRule::Cells))
         .filter(|range| range.height() > 1 || range.width() > 1)
         .collect::<Vec<_>>();
     mapped.sort_by_key(|range| (range.start(), range.end()));
@@ -280,7 +280,7 @@ pub(crate) fn grid_metadata(
     address: CellAddress,
 ) -> FormulaMetadata {
     let range_at = |range: CellRange| {
-        edit.map_range(range, RangeRule::Reference)
+        edit.map_range(range, RangeRule::Cells)
             .filter(|mapped| mapped.start() == address)
             .or_else(|| translated(range, address))
     };
@@ -293,7 +293,7 @@ pub(crate) fn grid_metadata(
         } => FormulaMetadata::Shared {
             group_index: *group_index,
             role: SharedFormulaRole::Anchor,
-            range: range.and_then(|range| edit.map_range(range, RangeRule::Reference)),
+            range: range.and_then(|range| edit.map_range(range, RangeRule::Cells)),
         },
         FormulaMetadata::Shared {
             group_index,
