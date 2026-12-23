@@ -74,6 +74,7 @@ pub(in crate::calculation) fn lambda_scope_value(
     };
     ScopeValue::Callable(CallableValue::Lambda(std::sync::Arc::new(LambdaClosure {
         parameters: definition.parameters().to_vec(),
+        required_arguments: definition.required_arguments(),
         body: definition.body().clone(),
         captured: if defined_name.is_some() {
             Vec::new()
@@ -130,7 +131,9 @@ pub(in crate::calculation) fn callable_accepts_argument_count(
     argument_count: usize,
 ) -> bool {
     match callable {
-        CallableValue::Lambda(closure) => closure.parameters.len() == argument_count,
+        CallableValue::Lambda(closure) => {
+            (closure.required_arguments..=closure.parameters.len()).contains(&argument_count)
+        }
         CallableValue::Builtin(callable) => {
             super::builtin_callable_accepts(*callable, argument_count)
         }
@@ -179,7 +182,7 @@ pub(in crate::calculation) fn invoke_lambda_values(
     closure: &LambdaClosure,
     values: Vec<ScopeValue>,
 ) -> ScopeValue {
-    if closure.parameters.len() != values.len() {
+    if !(closure.required_arguments..=closure.parameters.len()).contains(&values.len()) {
         return ScopeValue::Scalar(ScalarEvaluation::new(Value::Error(ErrorKind::Value)));
     }
     if let Some(kind) = values.iter().find_map(|value| match value {
@@ -201,7 +204,11 @@ pub(in crate::calculation) fn invoke_lambda_values(
             .parameters
             .iter()
             .cloned()
-            .zip(values)
+            .zip(
+                values
+                    .into_iter()
+                    .chain(std::iter::repeat(ScopeValue::Missing)),
+            )
             .map(|(name, value)| ScopeEntry::new(name, value)),
     );
     if context.is_cancelled() {

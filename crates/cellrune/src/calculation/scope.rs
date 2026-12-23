@@ -90,6 +90,8 @@ pub(super) enum CallableValue {
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct LambdaClosure {
     pub(super) parameters: Vec<String>,
+    /// The fewest arguments a call takes; the parameters after them are optional.
+    pub(super) required_arguments: usize,
     pub(super) body: super::ast::Expr,
     pub(super) captured: Vec<ScopeEntry>,
     pub(super) lookup_scope: Option<DefinedNameScope>,

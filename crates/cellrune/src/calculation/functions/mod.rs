@@ -697,14 +697,14 @@ pub(in crate::calculation) enum CallableShadow {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::calculation) enum CallableArity {
-    Exact(usize),
+    Between { fewest: usize, most: usize },
     Builtin(BuiltinCallable),
 }
 
 impl CallableArity {
     fn accepts(self, argument_count: usize) -> bool {
         match self {
-            Self::Exact(expected) => expected == argument_count,
+            Self::Between { fewest, most } => (fewest..=most).contains(&argument_count),
             Self::Builtin(callable) => builtin_callable_accepts(callable, argument_count),
         }
     }
@@ -763,9 +763,10 @@ pub(in crate::calculation) fn classify_callable_value<E>(
             match function_evaluator(name) {
                 Some(Evaluator::Dynamic(DynamicFunction::Lambda)) => Ok(definition_from_args(args)
                     .map_or(CallableShadow::DefinitelyNonCallable, |definition| {
-                        CallableShadow::Callable(CallableArity::Exact(
-                            definition.parameters().len(),
-                        ))
+                        CallableShadow::Callable(CallableArity::Between {
+                            fewest: definition.required_arguments(),
+                            most: definition.parameters().len(),
+                        })
                     })),
                 Some(Evaluator::Dynamic(DynamicFunction::Let))
                     if function_arguments_are_reachable(name, args, max_let_bindings) =>

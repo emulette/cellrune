@@ -224,15 +224,33 @@ fn conflicts_with_r1c1_reference(name: &str) -> bool {
     row_is_valid && column_is_valid
 }
 
+/// The spelling an optional parameter, `[y]`, has in stored text and in parsed formulas where
+/// `LAMBDA` declares it. Its uses are spelled as those of the other locals.
+pub(super) const OPTIONAL_PARAMETER_PREFIX: &str = "_xlop.";
+
+/// The name an optional parameter declares, or none for a required one.
+pub(super) fn optional_parameter(name: &str) -> Option<&str> {
+    let (prefix, declared) = name.split_at_checked(OPTIONAL_PARAMETER_PREFIX.len())?;
+    prefix
+        .eq_ignore_ascii_case(OPTIONAL_PARAMETER_PREFIX)
+        .then_some(declared)
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct LambdaDefinition<'formula> {
     parameters: Vec<String>,
+    required_arguments: usize,
     body: &'formula Expr,
 }
 
 impl<'formula> LambdaDefinition<'formula> {
     pub(super) fn parameters(&self) -> &[String] {
         &self.parameters
+    }
+
+    /// The fewest arguments a call takes: those up to the last required parameter.
+    pub(super) const fn required_arguments(&self) -> usize {
+        self.required_arguments
     }
 
     pub(super) const fn body(&self) -> &'formula Expr {
@@ -260,9 +278,17 @@ pub(super) fn definition_from_args(args: &[Expr]) -> Option<LambdaDefinition<'_>
     }
     let mut seen = BTreeSet::new();
     let mut parameters = Vec::with_capacity(raw_parameters.len());
-    for parameter in raw_parameters {
+    let mut required_arguments = 0;
+    for (index, parameter) in raw_parameters.iter().enumerate() {
         let Expr::Name(name) = parameter else {
             return None;
+        };
+        let name = match optional_parameter(name) {
+            Some(name) => name,
+            None => {
+                required_arguments = index + 1;
+                name
+            }
         };
         let canonical = validate_local_name(name, LocalNamePolicy::Lambda)?.into_string();
         if !seen.insert(canonical.clone()) {
@@ -270,7 +296,11 @@ pub(super) fn definition_from_args(args: &[Expr]) -> Option<LambdaDefinition<'_>
         }
         parameters.push(canonical);
     }
-    Some(LambdaDefinition { parameters, body })
+    Some(LambdaDefinition {
+        parameters,
+        required_arguments,
+        body,
+    })
 }
 
 fn is_lambda_function(name: &str) -> bool {

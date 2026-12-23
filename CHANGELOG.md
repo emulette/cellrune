@@ -117,6 +117,8 @@ inventories, and measurements belong in the linked documentation rather than in 
   one.
 - `LET` takes names shaped like cells, so `LET(A1,1,A1+1)` is 2 instead of `#VALUE!`, and a name or
   parameter shaped like a column is that name in a range such as `a:b`, not the column.
+- `LAMBDA` takes optional parameters, written `[y]` and stored as `_xlop.y`, instead of returning
+  `#VALUE!`.
 
 ## [0.2.2] - 2026-12-01
 

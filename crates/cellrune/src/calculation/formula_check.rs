@@ -8,13 +8,11 @@ use super::error::{ERROR_PARSE_RESOURCE_LIMIT, ParseErrorCode};
 use super::formula_rewrite::push_children;
 use super::formula_storage::storage_formula_text;
 use super::functions::{is_supported_function, normalize_name};
+use super::lambda::OPTIONAL_PARAMETER_PREFIX;
 use super::limits::CalculationLimitKind;
 use super::parser::{ParseError, parse_formula_with_limits};
 use super::syntax::NodeSpanTree;
 use crate::{DefinedNameScope, SheetId, ValidationError, WorkbookSnapshot};
-
-/// The spelling locals of `LET` and `LAMBDA` carry in stored formula text.
-const LOCAL_PREFIX: &str = "_xlpm.";
 
 /// Why a formula does not parse.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -401,8 +399,13 @@ fn qualifier(prefix: &SheetPrefix) -> (Option<String>, Option<String>) {
 }
 
 fn is_local(name: &str) -> bool {
-    name.get(..LOCAL_PREFIX.len())
-        .is_some_and(|prefix| prefix.eq_ignore_ascii_case(LOCAL_PREFIX))
+    // Stored text spells a local `_xlpm.x`, and `_xlop.x` where LAMBDA declares it optional.
+    ["_xlpm.", OPTIONAL_PARAMETER_PREFIX]
+        .iter()
+        .any(|spelling| {
+            name.get(..spelling.len())
+                .is_some_and(|prefix| prefix.eq_ignore_ascii_case(spelling))
+        })
 }
 
 /// Returns the called name as written where a call's span begins.
@@ -518,7 +521,7 @@ mod tests {
     #[test]
     fn locals_are_not_references_and_other_workbooks_are_external() {
         assert_eq!(
-            references("=LET(x,A1,LAMBDA(y,x+y)(2))+[Book.xlsx]Data!A1+Missing"),
+            references("=LET(x,A1,LAMBDA(y,[z],x+y+z)(2))+[Book.xlsx]Data!A1+Missing"),
             [
                 (
                     FormulaReferenceKind::Area,

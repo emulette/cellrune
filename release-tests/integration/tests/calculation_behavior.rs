@@ -1324,6 +1324,50 @@ fn lambda_invoke_and_iteration_helpers_share_the_callable_kernel() {
 }
 
 #[test]
+fn optional_lambda_parameters_may_be_left_out() {
+    let formulas = [
+        ("LAMBDA(x,[y],IF(ISOMITTED(y),9,y))(1)", Some(9.0)),
+        ("LAMBDA(x,[y],IF(ISOMITTED(y),9,y))(1,)", Some(9.0)),
+        ("LAMBDA(x,[y],IF(ISOMITTED(y),9,y))(1,2)", Some(2.0)),
+        (
+            "_xlfn.LAMBDA(_xlpm.x,_xlop.y,IF(_xlfn.ISOMITTED(_xlpm.y),9,_xlpm.y))(1)",
+            Some(9.0),
+        ),
+        ("LAMBDA([x],[y],ISOMITTED(x)+ISOMITTED(y))()", Some(2.0)),
+        ("LET(f,LAMBDA(x,[y],x+ISOMITTED(y)),f(3))", Some(4.0)),
+        ("Add(3)+Add(3,4)", Some(11.0)),
+        (
+            "SUM(MAP({1,2},LAMBDA(x,[y],x+10*ISOMITTED(y))))",
+            Some(23.0),
+        ),
+        ("LAMBDA(x,[y],x)()", None),
+        ("LAMBDA(x,[y],x)(1,2,3)", None),
+        ("LAMBDA(x,[X],x)(1)", None),
+    ];
+    let cells = (1_u32..)
+        .zip(&formulas)
+        .map(|(column, (formula, _))| (1, column, *formula))
+        .collect::<Vec<_>>();
+    let workbook = workbook_with_formulas_and_names(
+        &cells,
+        &[("Add", "LAMBDA(x,[y],IF(ISOMITTED(y),x+1,x+y))")],
+    );
+    assert!(scan_formula_capabilities(&workbook).is_supported());
+    let calculation = calculate_workbook(&workbook, CalculationOptions::default());
+    for (column, (formula, expected)) in (1_u32..).zip(formulas) {
+        let expected = match expected {
+            Some(number) => CellValue::number(number).expect("finite"),
+            None => CellValue::Error(ExcelError::Value),
+        };
+        assert_eq!(
+            calculation.cell(cell_id(column)),
+            Some(&CalculationCellResult::Value(expected)),
+            "{formula}",
+        );
+    }
+}
+
+#[test]
 fn builtin_aggregates_use_the_shared_typed_callable_kernel() {
     let workbook = workbook_with_formulas(&[
         (1, 1, "SUM(BYROW({1,2;3,4},SUM))"),

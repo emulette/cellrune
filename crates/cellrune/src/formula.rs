@@ -33,11 +33,11 @@ impl FormulaText {
     /// stores.
     ///
     /// Future functions gain `_xlfn.` (`_xlfn._xlws.` for FILTER and SORT), LET and LAMBDA locals
-    /// gain `_xlpm.`, a function passed as a LAMBDA argument gains `_xleta.`, `B1#` becomes
-    /// `_xlfn.ANCHORARRAY(B1)`, `@operand` becomes `_xlfn.SINGLE(operand)`, and a trim reference
-    /// such as `A1:.B9` becomes `_xlfn.TRIMRANGE(A1:B9,2,2)`. Existing prefixes
-    /// and every other character, including numeric literals and whitespace, are kept as entered,
-    /// as is text that does not parse.
+    /// gain `_xlpm.`, an optional LAMBDA parameter `[y]` becomes `_xlop.y`, a function passed as a
+    /// LAMBDA argument gains `_xleta.`, `B1#` becomes `_xlfn.ANCHORARRAY(B1)`, `@operand` becomes
+    /// `_xlfn.SINGLE(operand)`, and a trim reference such as `A1:.B9` becomes
+    /// `_xlfn.TRIMRANGE(A1:B9,2,2)`. Existing prefixes and every other character, including numeric
+    /// literals and whitespace, are kept as entered, as is text that does not parse.
     ///
     /// # Errors
     ///

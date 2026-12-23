@@ -295,7 +295,10 @@ enum ReferenceSelectionMode {
 fn callable_shadow_from_scope_value(value: &ScopeValue) -> CallableShadow {
     match value {
         ScopeValue::Callable(CallableValue::Lambda(closure)) => {
-            CallableShadow::Callable(CallableArity::Exact(closure.parameters.len()))
+            CallableShadow::Callable(CallableArity::Between {
+                fewest: closure.required_arguments,
+                most: closure.parameters.len(),
+            })
         }
         ScopeValue::Callable(CallableValue::Builtin(callable)) => {
             CallableShadow::Callable(CallableArity::Builtin(*callable))
@@ -377,7 +380,10 @@ impl Engine<'_> {
                 if let Some(value) = context.binding(name) {
                     return match value {
                         ScopeValue::Callable(CallableValue::Lambda(closure)) => {
-                            CallableShadow::Callable(CallableArity::Exact(closure.parameters.len()))
+                            CallableShadow::Callable(CallableArity::Between {
+                                fewest: closure.required_arguments,
+                                most: closure.parameters.len(),
+                            })
                         }
                         ScopeValue::Callable(CallableValue::Builtin(callable)) => {
                             CallableShadow::Callable(CallableArity::Builtin(*callable))

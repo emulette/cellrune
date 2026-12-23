@@ -342,13 +342,13 @@ fn resolve_aggregate(
         return Err(ErrorKind::Value);
     };
     let argument_count = match &callable {
-        CallableValue::Lambda(closure) if matches!(closure.parameters.len(), 1 | 2) => {
-            closure.parameters.len()
-        }
         CallableValue::Builtin(callable) => builtin_aggregate_capability(*callable)
             .map(|capability| capability.argument_count())
             .ok_or(ErrorKind::Value)?,
-        CallableValue::Lambda(_) => return Err(ErrorKind::Value),
+        CallableValue::Lambda(_) => [2, 1]
+            .into_iter()
+            .find(|&count| dynamic::callable_accepts_argument_count(&callable, count))
+            .ok_or(ErrorKind::Value)?,
     };
     Ok(AggregateCallable {
         callable,

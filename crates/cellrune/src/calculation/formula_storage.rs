@@ -1,8 +1,9 @@
 //! Excel storage spelling for authored formula text.
 //!
 //! Excel saves some authored syntax in a different spelling: future functions carry `_xlfn.`
-//! (`_xlfn._xlws.` for FILTER and SORT), LET and LAMBDA locals carry `_xlpm.`, a function passed
-//! as a LAMBDA argument carries `_xleta.`, `B1#` becomes `_xlfn.ANCHORARRAY(B1)`, and `@operand`
+//! (`_xlfn._xlws.` for FILTER and SORT), LET and LAMBDA locals carry `_xlpm.`, an optional
+//! parameter `[y]` is declared as `_xlop.y`, a function passed as a LAMBDA argument carries
+//! `_xleta.`, `B1#` becomes `_xlfn.ANCHORARRAY(B1)`, and `@operand`
 //! becomes `_xlfn.SINGLE(operand)`, and a trim reference such as `A1:.B9` becomes
 //! `_xlfn.TRIMRANGE(A1:B9,2,2)`. The parser locates those spots and only that spelling is
 //! inserted, so numeric literals, whitespace, and every other character stay as authored.
@@ -17,7 +18,7 @@ use super::functions::{
     DynamicFunction, Evaluator, function_evaluator, future_function_prefix,
     storage_builtin_callable,
 };
-use super::lambda::is_local_name;
+use super::lambda::{OPTIONAL_PARAMETER_PREFIX, is_local_name, optional_parameter};
 use super::parser::{TRIM_RANGE, parse_formula_with_limits};
 use super::scope::canonical_local_name;
 use super::syntax::{NodeSpanTree, SourceSpan};
@@ -209,13 +210,28 @@ impl StoragePlanner<'_> {
         for (index, (arg, node)) in args.iter().zip(nodes).enumerate() {
             match arg {
                 Expr::Name(name) if index < body => {
-                    self.prefix_local(name, node.span().start);
-                    self.scope.push(canonical_local_name(name));
+                    if let Some(name) = optional_parameter(name) {
+                        self.store_optional_parameter(node.span());
+                        self.scope.push(canonical_local_name(name));
+                    } else {
+                        self.prefix_local(name, node.span().start);
+                        self.scope.push(canonical_local_name(name));
+                    }
                 }
                 _ => self.visit(arg, node, node.span().start),
             }
         }
         self.scope.truncate(outer);
+    }
+
+    fn store_optional_parameter(&mut self, span: SourceSpan) {
+        if self.source[span.start..span.end].starts_with('[') {
+            self.edit(
+                SourceSpan::new(span.start, span.start + 1),
+                OPTIONAL_PARAMETER_PREFIX,
+            );
+            self.edit(SourceSpan::new(span.end - 1, span.end), "");
+        }
     }
 
     fn prefix_local(&mut self, name: &str, start: usize) {
@@ -276,6 +292,10 @@ mod tests {
                 "_xlfn.LAMBDA(_xlpm.a,_xlpm.b,SUM(_xlpm.a:_xlpm.b))(A1,B2)",
             ),
             (
+                "LAMBDA(x,[a],SUM(a:a,[a]))(1)",
+                "_xlfn.LAMBDA(_xlpm.x,_xlop.a,SUM(_xlpm.a:_xlpm.a,[a]))(1)",
+            ),
+            (
                 "_xlfn.LET(_xlpm.A1,1,_xlpm.A1+A1)",
                 "_xlfn.LET(_xlpm.A1,1,_xlpm.A1+A1)",
             ),
@@ -298,7 +318,7 @@ mod tests {
             "SUM",
             "LET(x,",
             "LET(A1,",
-            "LAMBDA(x,",
+            "LAMBDA(x,[y],",
             "BYROW(A1,",
             ":",
             " ",

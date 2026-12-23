@@ -7,7 +7,7 @@ use super::functions::{
     DynamicFunction, Evaluator, builtin_callable, function_argument_is_callable,
     function_evaluator, storage_builtin_callable,
 };
-use super::lambda::{LocalNamePolicy, validate_local_name};
+use super::lambda::{LocalNamePolicy, OPTIONAL_PARAMETER_PREFIX, validate_local_name};
 use super::lexer::{LexError, SpannedToken, Token, TrimMode, lex_spanned};
 use super::limits::SAFE_FORMULA_NESTING_DEPTH;
 use super::structured_reference::parse_structured_reference;
@@ -962,6 +962,17 @@ impl Parser<'_> {
         }
     }
 
+    /// The name the next argument of a `LAMBDA` call declares as an optional parameter, `[y]`.
+    fn at_optional_parameter(&self) -> Option<&str> {
+        let Some(Token::StructuredRef(raw)) = self.token(0) else {
+            return None;
+        };
+        let name = raw.strip_prefix('[')?.strip_suffix(']')?;
+        (self.token(1) == Some(&Token::Comma)
+            && validate_local_name(name, LocalNamePolicy::Lambda).is_some())
+        .then_some(name)
+    }
+
     fn track_name(&mut self, name: String, span: SourceSpan) -> Result<SpannedExpr, ParseError> {
         self.track_with_components(
             Expr::Name(name),
@@ -1334,6 +1345,19 @@ impl Parser<'_> {
                     match policy {
                         LocalNamePolicy::Let => awaiting_value = Some(name),
                         LocalNamePolicy::Lambda => self.reference_like_locals.push(name),
+                    }
+                    continue;
+                }
+                if policy == LocalNamePolicy::Lambda
+                    && let Some(name) = self.at_optional_parameter().map(str::to_owned)
+                {
+                    let span = self.span(0);
+                    self.cursor += 2;
+                    let declared =
+                        self.track_name(format!("{OPTIONAL_PARAMETER_PREFIX}{name}"), span)?;
+                    self.pending_items.push(declared.expr);
+                    if reads_as_cell_or_column(&name) {
+                        self.reference_like_locals.push(name);
                     }
                     continue;
                 }
