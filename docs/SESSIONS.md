@@ -353,6 +353,13 @@ one `apply_changes_v2` batch, and no changes means there was nothing to undo. It
 what they cannot bring back, each a `kind` with the `sheet` or `table_id` it belongs to, such as
 `preserved_content` for drawings on deleted rows.
 
+In MCP, edits return the receipt with `changed_cell_count`, `calculation_changed_cell_count` and an
+`inverse` of `change_count` and `unrestored_count` instead of the lists, and an `edit_id`.
+`workbook_edit_details(edit_id, section, offset, limit)` returns the lists in pages: `changed_cells`,
+`calculation_changed_cells`, `inverse_changes` and `unrestored`. A session keeps those of its last
+edit and of its last preview; an older `edit_id` fails with `mcp.edit.not_retained`. To be able to
+undo several edits, read each one's `inverse_changes` before the next edit.
+
 A receipt has an `inverse` when the batch contains at least one of these, and then it covers the
 whole batch:
 
@@ -453,6 +460,9 @@ only if you commit.
    section.
 3. `commit_preview(preview_id)` applies the edit and its calculation together and returns the edit
    receipt and the delta. `discard_preview(preview_id)` drops the preview.
+
+In MCP, the report and the commit hold the receipt and the delta without their lists, as edits and
+`workbook_recalculate` return them. A committed preview keeps its `edit_id`.
 
 | Section | Details |
 | --- | --- |

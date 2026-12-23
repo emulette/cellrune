@@ -250,6 +250,7 @@ mod tests {
                 "workbook_dependents",
                 "workbook_diagnostics",
                 "workbook_discard_preview",
+                "workbook_edit_details",
                 "workbook_evaluate_formula",
                 "workbook_export_csv",
                 "workbook_function_usage",
@@ -297,6 +298,7 @@ mod tests {
             ("function_catalog", 10_000),
             ("workbook_scan_capabilities", 10_000),
             ("workbook_changes_since", 10_000),
+            ("workbook_edit_details", 10_000),
             ("workbook_preview_changes_page", 1_000),
         ] {
             let tool = tools
@@ -369,6 +371,7 @@ mod tests {
             ("workbook_dependents", true, false, true, false),
             ("workbook_diagnostics", true, false, true, false),
             ("workbook_discard_preview", false, true, true, false),
+            ("workbook_edit_details", true, false, true, false),
             ("workbook_evaluate_formula", true, false, true, false),
             ("workbook_export_csv", true, false, true, false),
             ("workbook_function_usage", true, false, true, false),

@@ -125,10 +125,25 @@ impl WorkbookSession {
         imported: ImportedSheet,
         position: usize,
     ) -> Result<EditReceiptDto, InteropError> {
+        let prepared = self.prepare_import_sheet(expected_revision, imported, position)?;
+        self.install_changes(prepared)
+    }
+
+    /// Stages the import of [`Self::import_sheet`] without changing the live workbook session.
+    ///
+    /// # Errors
+    ///
+    /// Returns the same errors as [`Self::import_sheet`].
+    pub fn prepare_import_sheet(
+        &self,
+        expected_revision: u64,
+        imported: ImportedSheet,
+        position: usize,
+    ) -> Result<PreparedChanges, InteropError> {
         let batch = EditBatch::new([WorkbookChange::import_sheet(imported, position)]);
         let prepared = self.engine.prepare_changes(expected_revision, batch)?;
         let receipt = edit_receipt(prepared.workbook(), prepared.receipt());
-        self.install_changes(PreparedChanges { prepared, receipt })
+        Ok(PreparedChanges { prepared, receipt })
     }
 
     /// Applies an edit-schema-v2 batch, including stable-ID table authoring.

@@ -406,7 +406,7 @@ fn stdio_workflow_matches_the_rust_interop_session() {
     let tools = listed["result"]["tools"]
         .as_array()
         .expect("tool list must be an array");
-    assert_eq!(tools.len(), 36);
+    assert_eq!(tools.len(), 37);
     assert!(
         tools
             .iter()
@@ -1259,7 +1259,7 @@ fn a_sheet_imports_from_one_stdio_session_into_another() {
                "sheet": "sheet1", "position": 1}),
     ));
     assert_eq!(receipt["created_sheet_ids"], json!([2]));
-    assert!(receipt["inverse"].is_object());
+    assert_eq!(receipt["inverse"]["change_count"], 1);
     let summary = successful_tool(mcp.call_tool("workbook_summary", json!({"session_id": target})));
     assert_eq!(summary["summary"]["sheets"][1]["name"], "Sheet1 (2)");
     let page = successful_tool(mcp.call_tool(
@@ -1327,10 +1327,12 @@ fn row_insertion_is_a_stdio_change_whose_receipt_undoes_it() {
     assert_eq!(receipt["topology_changed"], true);
     assert_eq!(
         receipt["inverse"],
-        json!({
-            "changes": [{"kind": "delete_rows", "sheet": "Sheet1", "first": 1, "last": 2}],
-            "unrestored": []
-        })
+        json!({"change_count": 1, "unrestored_count": 0})
+    );
+    let inverse = inverse_changes(&mut mcp, &session_id, &receipt);
+    assert_eq!(
+        inverse,
+        json!([{"kind": "delete_rows", "sheet": "Sheet1", "first": 1, "last": 2}])
     );
     let range = successful_tool(mcp.call_tool(
         "workbook_read_range",
@@ -1342,7 +1344,7 @@ fn row_insertion_is_a_stdio_change_whose_receipt_undoes_it() {
         json!({
             "session_id": session_id,
             "expected_revision": 2,
-            "changes": receipt["inverse"]["changes"]
+            "changes": inverse
         }),
     ));
     let range = successful_tool(mcp.call_tool(
@@ -1444,18 +1446,9 @@ fn response_limit_failures_do_not_commit_session_edit_or_file_state() {
         .as_str()
         .expect("create must return a session ID")
         .to_owned();
-    let changes = (0..40)
-        .map(|index| {
-            json!({
-                "kind": "set_value",
-                "sheet": "Sheet1",
-                "address": format!("A{}", index + 1),
-                "value": {
-                    "kind": "number",
-                    "value": index
-                }
-            })
-        })
+    // The answer names the sheets a batch creates.
+    let changes = (0..1_000)
+        .map(|index| json!({"kind": "add_sheet", "name": format!("Added{index}")}))
         .collect::<Vec<_>>();
     let edit_result = mcp.call_tool(
         "workbook_apply_changes",
@@ -1534,6 +1527,97 @@ fn response_limit_failures_do_not_commit_session_edit_or_file_state() {
         resources_after, resources_before,
         "a rejected open must not retain a workbook session"
     );
+
+    let (status, _, _) = mcp.finish();
+    assert!(status.success());
+}
+
+#[test]
+fn edit_details_page_the_last_edit_and_the_last_preview() {
+    let root = TestDirectory::new("edit-details");
+    let mut mcp = McpProcess::start(&root.path, &["--max-response-bytes", "8192"]);
+    mcp.initialize();
+    let session_id = successful_tool(mcp.call_tool("workbook_create", json!({})))["session_id"]
+        .as_str()
+        .expect("create must return a session ID")
+        .to_owned();
+    let changes = (1..=100)
+        .map(|row| {
+            json!({"kind": "set_value", "sheet": "Sheet1", "address": format!("A{row}"),
+                   "value": {"kind": "number", "value": row}})
+        })
+        .collect::<Vec<_>>();
+    let edit = successful_tool(mcp.call_tool(
+        "workbook_apply_changes",
+        json!({"session_id": session_id, "expected_revision": 0, "changes": changes}),
+    ));
+    assert_eq!(edit["changed_cell_count"], 100);
+    assert!(edit.get("inverse").is_none());
+    let details = |edit: &Value, section: &str| json!({"session_id": session_id, "edit_id": edit["edit_id"], "section": section});
+    let mut position = details(&edit, "changed_cells");
+    let mut addresses = Vec::new();
+    let mut pages = 0;
+    loop {
+        let page = successful_tool(mcp.call_tool("workbook_edit_details", position.clone()));
+        assert_eq!(page["total"], 100);
+        assert!(page.get("changes").is_none());
+        addresses.extend(
+            page["cells"]
+                .as_array()
+                .expect("cells")
+                .iter()
+                .map(|cell| cell["address"].as_str().expect("address").to_owned()),
+        );
+        pages += 1;
+        if page["next_offset"].is_null() {
+            break;
+        }
+        position["offset"] = page["next_offset"].clone();
+    }
+    assert!(pages > 1, "100 cells exceed one 8192-byte response");
+    assert_eq!(
+        addresses,
+        (1..=100).map(|row| format!("A{row}")).collect::<Vec<_>>()
+    );
+
+    let preview = successful_tool(mcp.call_tool(
+        "workbook_preview_changes",
+        json!({"session_id": session_id, "expected_revision": 1,
+               "changes": [{"kind": "insert_rows", "sheet": "Sheet1", "row": 1, "count": 1}]}),
+    ));
+    let previewed = preview["report"]["edit_receipt"].clone();
+    let undo = inverse_changes(&mut mcp, &session_id, &previewed);
+    assert_eq!(undo[0]["kind"], "delete_rows");
+    successful_tool(mcp.call_tool("workbook_edit_details", details(&edit, "changed_cells")));
+
+    let committed = successful_tool(mcp.call_tool(
+        "workbook_commit_preview",
+        json!({"session_id": session_id, "preview_id": preview["preview_id"]}),
+    ));
+    assert_eq!(committed["edit"], previewed);
+    assert_eq!(inverse_changes(&mut mcp, &session_id, &previewed), undo);
+    for (request, code) in [
+        (details(&edit, "changed_cells"), "mcp.edit.not_retained"),
+        (
+            {
+                let mut request = details(&previewed, "unrestored");
+                request["offset"] = json!(1);
+                request
+            },
+            "interop.page.offset_out_of_range",
+        ),
+        (
+            {
+                let mut request = details(&previewed, "unrestored");
+                request["limit"] = json!(10_001);
+                request
+            },
+            "interop.page.limit_exceeded",
+        ),
+    ] {
+        let error = failed_tool(mcp.call_tool("workbook_edit_details", request));
+        assert_eq!(error["code"], code);
+    }
 
     let (status, _, _) = mcp.finish();
     assert!(status.success());
@@ -2176,12 +2260,13 @@ fn data_validations_are_a_bounded_stdio_page() {
     ));
     assert_eq!(edited["total"], 4);
     assert_eq!(edited["entries"][3], rule);
+    let inverse = inverse_changes(&mut mcp, &session_id, &receipt);
     successful_tool(mcp.call_tool(
         "workbook_apply_changes_v2",
         json!({
             "session_id": session_id,
             "expected_revision": revision,
-            "changes": receipt["inverse"]["changes"]
+            "changes": inverse
         }),
     ));
     let restored = successful_tool(mcp.call_tool(
@@ -2284,12 +2369,7 @@ fn surface_authoring_edits_and_limit_figures_are_stdio_visible() {
             ]
         }),
     ));
-    assert!(
-        authored["inverse"]["unrestored"]
-            .as_array()
-            .expect("unrestored")
-            .is_empty()
-    );
+    assert_eq!(authored["inverse"]["unrestored_count"], 0);
     let summary =
         successful_tool(mcp.call_tool("workbook_summary", json!({"session_id": session_id})));
     let sheets = &summary["summary"]["sheets"];
@@ -2487,6 +2567,17 @@ fn the_function_catalog_is_a_paged_sessionless_tool() {
     assert_eq!(error["code"], "interop.page.offset_out_of_range");
     let (status, _, _) = mcp.finish();
     assert!(status.success());
+}
+
+/// Reads the changes that undo `edit`, which fit one page.
+fn inverse_changes(mcp: &mut McpProcess, session_id: &str, edit: &Value) -> Value {
+    let page = successful_tool(mcp.call_tool(
+        "workbook_edit_details",
+        json!({"session_id": session_id, "edit_id": edit["edit_id"],
+               "section": "inverse_changes"}),
+    ));
+    assert_eq!(page["next_offset"], Value::Null);
+    page["changes"].clone()
 }
 
 fn successful_tool(result: Value) -> Value {

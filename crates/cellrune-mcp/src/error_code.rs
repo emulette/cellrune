@@ -35,6 +35,8 @@ pub(crate) enum McpCode {
     SessionIdExhausted,
     /// Workbook session cache is unavailable.
     SessionUnavailable,
+    /// Workbook session does not keep the details of this edit.
+    EditNotRetained,
     /// MCP response exceeds the configured byte limit.
     ResponseByteLimitExceeded,
     /// MCP response serialization failed.
@@ -69,6 +71,7 @@ impl McpCode {
             Self::SessionCacheFull => "mcp.session.cache_full",
             Self::SessionIdExhausted => "mcp.session.id_exhausted",
             Self::SessionUnavailable => "mcp.session.unavailable",
+            Self::EditNotRetained => "mcp.edit.not_retained",
             Self::ResponseByteLimitExceeded => "mcp.response.byte_limit_exceeded",
             Self::ResponseSerializationFailed => "mcp.response.serialization_failed",
             Self::WorkerFailed => "mcp.worker.failed",

@@ -404,6 +404,7 @@ These codes come from `cellrune-mcp` for configuration, filesystem roots, reside
 | `mcp.session.cache_full` | All bounded workbook session slots are busy. |
 | `mcp.session.id_exhausted` | Workbook session identifier is exhausted. |
 | `mcp.session.unavailable` | Workbook session cache is unavailable. |
+| `mcp.edit.not_retained` | Workbook session does not keep the details of this edit. |
 | `mcp.response.byte_limit_exceeded` | MCP response exceeds the configured byte limit. |
 | `mcp.response.serialization_failed` | MCP response serialization failed. |
 | `mcp.worker.failed` | Blocking workbook operation failed. |

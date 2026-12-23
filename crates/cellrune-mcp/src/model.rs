@@ -1,10 +1,14 @@
 use cellrune_interop::{
-    ArithmeticSemanticsDto, EditBatchDto, EditBatchV2Dto, EditWriteReportDto,
-    FinancialSolverSemanticsDto, LocaleProfileDto, PreviewCursorDto, TransactionDetailSectionDto,
-    WorkbookSummaryDto, WriteLimitOptionsDto, WriteReportDto,
+    ArithmeticSemanticsDto, CalculationDeltaSummaryDto, CellReferenceDto, DEFAULT_PAGE_SIZE,
+    EditBatchDto, EditBatchV2Dto, EditReceiptDto, EditWriteReportDto, FinancialSolverSemanticsDto,
+    InteropError, LocaleProfileDto, MAX_PAGE_SIZE, PreviewCursorDto, TransactionDetailSectionDto,
+    UnrestoredContentDto, WorkbookChangeV2Dto, WorkbookFingerprintDto, WorkbookSummaryDto,
+    WorkbookTransactionReceiptDto, WriteLimitOptionsDto, WriteReportDto,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+
+use crate::error::McpError;
 
 /// Empty input for creating a canonical workbook session.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
@@ -312,6 +316,39 @@ pub(crate) struct ApplyChangesV2Args {
     pub(crate) batch: EditBatchV2Dto,
 }
 
+/// Input for one page of the details of an edit.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct EditDetailsArgs {
+    /// Opaque resident workbook session identifier.
+    pub(crate) session_id: String,
+    /// `edit_id` an edit or a preview returned.
+    pub(crate) edit_id: u64,
+    /// List to read.
+    pub(crate) section: EditDetailSection,
+    /// Zero-based item offset; omitted or zero starts at the first item.
+    #[serde(default)]
+    pub(crate) offset: u64,
+    /// Page size; omitted or zero selects the server default, with a hard maximum of 10,000.
+    #[serde(default)]
+    #[schemars(range(max = 10_000))]
+    pub(crate) limit: u32,
+}
+
+/// One list of the details of an edit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum EditDetailSection {
+    /// Cells whose source content or format changed.
+    ChangedCells,
+    /// Cells whose source value or formula changed calculation semantics.
+    CalculationChangedCells,
+    /// Edit-schema-v2 changes that undo the edit when applied together, in order, as one batch.
+    InverseChanges,
+    /// Content the inverse changes cannot bring back.
+    Unrestored,
+}
+
 /// Input for one full or incremental workbook recalculation.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -591,6 +628,202 @@ impl SessionClosed {
             schema_version: cellrune_interop::INTEROP_SCHEMA_VERSION,
             session_id,
             closed: true,
+        }
+    }
+}
+
+/// One installed or previewed edit without its lists, which `workbook_edit_details` pages.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct EditSummary {
+    /// Interop schema version.
+    pub(crate) schema_version: u32,
+    /// Session-local identifier `workbook_edit_details` takes. The session keeps the details of
+    /// its last edit and of its last preview; a committed preview keeps its identifier.
+    pub(crate) edit_id: u64,
+    /// Revision checked before commit.
+    pub(crate) base_revision: u64,
+    /// Revision after the edit.
+    pub(crate) result_revision: u64,
+    /// Number of ordered operations applied.
+    pub(crate) applied_change_count: u64,
+    /// Number of cells whose source content or format changed.
+    pub(crate) changed_cell_count: u64,
+    /// Number of cells whose source value or formula changed calculation semantics.
+    pub(crate) calculation_changed_cell_count: u64,
+    /// Sheet IDs allocated by added, copied, and imported sheets.
+    pub(crate) created_sheet_ids: Vec<u32>,
+    /// Stable IDs of tables changed by the batch; given by `workbook_apply_changes_v2` only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) changed_table_ids: Option<Vec<u32>>,
+    /// Whether formula, name, or sheet topology changed.
+    pub(crate) topology_changed: bool,
+    /// Whether workbook-wide calculation interpretation changed.
+    pub(crate) calculation_metadata_changed: bool,
+    /// Size of the inverse that undoes the edit; omitted when the edit has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) inverse: Option<EditInverseSummary>,
+}
+
+/// Size of the inverse of an edit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct EditInverseSummary {
+    /// Number of changes in section `inverse_changes`.
+    pub(crate) change_count: u64,
+    /// Number of entries in section `unrestored`.
+    pub(crate) unrestored_count: u64,
+}
+
+impl EditSummary {
+    pub(crate) fn new(
+        edit_id: u64,
+        receipt: &EditReceiptDto,
+        changed_table_ids: Option<Vec<u32>>,
+    ) -> Self {
+        Self {
+            schema_version: receipt.schema_version,
+            edit_id,
+            base_revision: receipt.base_revision,
+            result_revision: receipt.result_revision,
+            applied_change_count: receipt.applied_change_count,
+            changed_cell_count: receipt.changed_cells.len() as u64,
+            calculation_changed_cell_count: receipt.calculation_changed_cells.len() as u64,
+            created_sheet_ids: receipt.created_sheet_ids.clone(),
+            changed_table_ids,
+            topology_changed: receipt.topology_changed,
+            calculation_metadata_changed: receipt.calculation_metadata_changed,
+            inverse: receipt.inverse.as_ref().map(|inverse| EditInverseSummary {
+                change_count: inverse.changes.len() as u64,
+                unrestored_count: inverse.unrestored.len() as u64,
+            }),
+        }
+    }
+}
+
+/// One page of one list of the details of an edit. Only the list of its section is present.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct EditDetailsPage {
+    /// Interop schema version.
+    pub(crate) schema_version: u32,
+    /// Identifier of the edit.
+    pub(crate) edit_id: u64,
+    /// List this page belongs to.
+    pub(crate) section: EditDetailSection,
+    /// Number of items in the list.
+    pub(crate) total: u64,
+    /// Offset of the first returned item.
+    pub(crate) offset: u64,
+    /// Offset for the next page, or `None` at the end.
+    pub(crate) next_offset: Option<u64>,
+    /// Items of sections `changed_cells` and `calculation_changed_cells`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) cells: Option<Vec<CellReferenceDto>>,
+    /// Items of section `inverse_changes`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) changes: Option<Vec<WorkbookChangeV2Dto>>,
+    /// Items of section `unrestored`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) unrestored: Option<Vec<UnrestoredContentDto>>,
+}
+
+impl EditDetailsPage {
+    /// Reads one page of `receipt`, the receipt `args` names.
+    pub(crate) fn read(
+        args: &EditDetailsArgs,
+        receipt: &EditReceiptDto,
+        limit: u32,
+    ) -> Result<Self, McpError> {
+        let inverse = receipt.inverse.as_ref();
+        let mut page = Self {
+            schema_version: receipt.schema_version,
+            edit_id: args.edit_id,
+            section: args.section,
+            total: 0,
+            offset: args.offset,
+            next_offset: None,
+            cells: None,
+            changes: None,
+            unrestored: None,
+        };
+        match args.section {
+            EditDetailSection::ChangedCells => {
+                page.cells = Some(page.take(&receipt.changed_cells, limit)?);
+            }
+            EditDetailSection::CalculationChangedCells => {
+                page.cells = Some(page.take(&receipt.calculation_changed_cells, limit)?);
+            }
+            EditDetailSection::InverseChanges => {
+                let changes = inverse.map_or(&[][..], |inverse| &inverse.changes);
+                page.changes = Some(page.take(changes, limit)?);
+            }
+            EditDetailSection::Unrestored => {
+                let unrestored = inverse.map_or(&[][..], |inverse| &inverse.unrestored);
+                page.unrestored = Some(page.take(unrestored, limit)?);
+            }
+        }
+        Ok(page)
+    }
+
+    /// Copies the page's items out of `items` and records where the next page starts.
+    fn take<T: Clone>(&mut self, items: &[T], limit: u32) -> Result<Vec<T>, McpError> {
+        let (page, next_offset) = page_slice(items, self.offset, limit)?;
+        self.total = items.len() as u64;
+        self.next_offset = next_offset;
+        Ok(page.to_vec())
+    }
+
+    pub(crate) fn item_count(&self) -> usize {
+        self.cells.as_ref().map_or(0, Vec::len)
+            + self.changes.as_ref().map_or(0, Vec::len)
+            + self.unrestored.as_ref().map_or(0, Vec::len)
+    }
+}
+
+/// Returns the items of one page and the offset of the next, under the rules of the interop
+/// session's pages.
+fn page_slice<T>(items: &[T], offset: u64, limit: u32) -> Result<(&[T], Option<u64>), McpError> {
+    let limit = match limit {
+        0 => DEFAULT_PAGE_SIZE,
+        1..=MAX_PAGE_SIZE => limit,
+        _ => return Err(InteropError::page_limit().into()),
+    };
+    let start = usize::try_from(offset)
+        .ok()
+        .filter(|start| *start <= items.len())
+        .ok_or_else(InteropError::page_offset)?;
+    let end = start.saturating_add(limit as usize).min(items.len());
+    Ok((
+        items.get(start..end).unwrap_or_default(),
+        (end < items.len()).then_some(end as u64),
+    ))
+}
+
+/// Result of committing a retained preview.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PreviewCommitted {
+    /// Interop schema version.
+    pub(crate) schema_version: u32,
+    /// The committed edit.
+    pub(crate) edit: EditSummary,
+    /// The installed calculation; `workbook_changes_since` reads its cells.
+    pub(crate) calculation_delta: CalculationDeltaSummaryDto,
+    /// Base semantic fingerprint checked before installation.
+    pub(crate) base_fingerprint: WorkbookFingerprintDto,
+    /// Semantic fingerprint after the commit.
+    pub(crate) result_fingerprint: WorkbookFingerprintDto,
+}
+
+impl PreviewCommitted {
+    pub(crate) fn new(edit_id: u64, receipt: &WorkbookTransactionReceiptDto) -> Self {
+        Self {
+            schema_version: receipt.schema_version,
+            edit: EditSummary::new(edit_id, &receipt.edit, None),
+            calculation_delta: CalculationDeltaSummaryDto::from(&receipt.calculation_delta),
+            base_fingerprint: receipt.base_fingerprint.clone(),
+            result_fingerprint: receipt.result_fingerprint.clone(),
         }
     }
 }

@@ -5,12 +5,11 @@ use cellrune_interop::{
     CommentPageDto, CompletedRecalculation, CsvReadOptionsDto, CsvWriteRequestDto,
     DataValidationPageDto, DefinedNameInspectionDto, DefinedNameInspectionRequestDto,
     DefinedNamePageDto, DiagnosticPageDto, DisplayFormatRequestDto, DisplayFormatResultDto,
-    EditReceiptDto, EditReceiptV2Dto, EditWriteOptionsDto, FinancialSolverSemanticsDto,
-    FormulaCheckDto, FormulaCheckRequestDto, FormulaEvaluationDto, FormulaEvaluationRequestDto,
-    FunctionUsageReportDto, HyperlinkPageDto, InteropError, LocaleProfileDto, PhoneticPageDto,
-    PreviewChangesDto, RangePageDto, RangeReadOptionsDto, RangeRequestDto, SheetPageRequestDto,
-    TransactionImpactPageDto, WorkbookPageRequestDto, WorkbookSession,
-    WorkbookTransactionReceiptDto, WriteOptionsDto,
+    EditWriteOptionsDto, FinancialSolverSemanticsDto, FormulaCheckDto, FormulaCheckRequestDto,
+    FormulaEvaluationDto, FormulaEvaluationRequestDto, FunctionUsageReportDto, HyperlinkPageDto,
+    InteropError, LocaleProfileDto, PhoneticPageDto, PreparedChanges, PreviewChangesDto,
+    RangePageDto, RangeReadOptionsDto, RangeRequestDto, SheetPageRequestDto,
+    TransactionImpactPageDto, WorkbookPageRequestDto, WorkbookSession, WriteOptionsDto,
 };
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::{Json, tool, tool_router};
@@ -21,13 +20,15 @@ use tokio_util::sync::CancellationToken;
 use crate::error::McpError;
 use crate::model::{
     ApplyChangesArgs, ApplyChangesV2Args, CapabilityArgs, ChangesSinceArgs, CheckFormulaArgs,
-    CreateWorkbookArgs, CsvExported, EvaluateFormulaArgs, ExportCsvArgs, ImportSheetArgs,
-    InspectDefinedNameArgs, OpenCsvArgs, OpenWorkbookArgs, PreviewChangesArgs,
-    PreviewChangesPageArgs, PreviewDiscarded, PreviewIdArgs, ReadFormatsArgs, ReadRangeArgs,
-    RecalculateArgs, SaveEditsArgs, SaveWorkbookArgs, SessionArgs, SessionClosed, SessionStarted,
-    SessionSummary, SheetPageArgs, WorkbookEditsSaved, WorkbookPageArgs, WorkbookSaved,
+    CreateWorkbookArgs, CsvExported, EditDetailsArgs, EditDetailsPage, EditSummary,
+    EvaluateFormulaArgs, ExportCsvArgs, ImportSheetArgs, InspectDefinedNameArgs, OpenCsvArgs,
+    OpenWorkbookArgs, PreviewChangesArgs, PreviewChangesPageArgs, PreviewCommitted,
+    PreviewDiscarded, PreviewIdArgs, ReadFormatsArgs, ReadRangeArgs, RecalculateArgs,
+    SaveEditsArgs, SaveWorkbookArgs, SessionArgs, SessionClosed, SessionStarted, SessionSummary,
+    SheetPageArgs, WorkbookEditsSaved, WorkbookPageArgs, WorkbookSaved,
 };
 use crate::server::{CellruneMcpServer, tool_result_size};
+use crate::session::ResidentWorkbook;
 
 #[tool_router(vis = "pub(crate)")]
 impl CellruneMcpServer {
@@ -975,7 +976,7 @@ can be calculated with the supplied deterministic TODAY/NOW serial values.",
     #[tool(
         name = "workbook_apply_changes",
         input_schema = crate::schema::mcp_schema::<ApplyChangesArgs>(),
-        output_schema = crate::schema::mcp_schema::<EditReceiptDto>(),
+        output_schema = crate::schema::mcp_schema::<EditSummary>(),
         description = "Atomically apply an ordered typed edit batch after checking \
 expected_revision. Supported changes include setting or clearing cells, formulas, and number \
 formats; adding, renaming, deleting, moving, or copying sheets; sheet visibility and autoFilters; \
@@ -984,8 +985,8 @@ a sheet turns references to it and its tables into #REF!. A copy is named like '
 later changes in the batch can use that name. insert_rows, delete_rows, insert_columns, \
 delete_columns, move_rows, move_columns, move_range, and copy_range move references with the \
 cells as Excel does. A batch with these, or with a sheet deletion, move, or copy or a defined-name \
-rename, carries an inverse in its receipt: edit-schema-v2 changes that undo the batch through \
-workbook_apply_changes_v2, and the content they cannot restore.",
+rename, has an inverse. The result holds counts and an edit_id; until the next edit, \
+workbook_edit_details reads the changed cells and the inverse with it.",
         annotations(
             title = "Apply workbook changes",
             read_only_hint = false,
@@ -998,7 +999,7 @@ workbook_apply_changes_v2, and the content they cannot restore.",
         &self,
         Parameters(args): Parameters<ApplyChangesArgs>,
         cancellation: CancellationToken,
-    ) -> Result<Json<EditReceiptDto>, McpError> {
+    ) -> Result<Json<EditSummary>, McpError> {
         let handle = self.sessions.get(&args.session_id)?;
         let workbook = handle.workbook().clone();
         let edit_cancellation = WorkbookCancellationToken::new();
@@ -1024,18 +1025,17 @@ workbook_apply_changes_v2, and the content they cannot restore.",
                 return Err(McpError::cancelled());
             }
         };
-        self.ensure_result_fits(prepared.receipt())?;
-        let receipt = workbook.install_changes(prepared)?;
+        let summary = self.install_changes(&mut workbook, prepared)?;
         drop(workbook);
         self.sessions.touch(&args.session_id)?;
-        Ok(Json(receipt))
+        Ok(Json(summary))
     }
 
     /// Copy a worksheet from one resident workbook into another.
     #[tool(
         name = "workbook_import_sheet",
         input_schema = crate::schema::mcp_schema::<ImportSheetArgs>(),
-        output_schema = crate::schema::mcp_schema::<EditReceiptDto>(),
+        output_schema = crate::schema::mcp_schema::<EditSummary>(),
         description = "Copy the worksheet sheet of the workbook source_session_id into the \
 workbook session_id at a zero-based tab position, after checking expected_revision, as Excel \
 copies a sheet into another workbook. The sheet keeps its name, or becomes 'Data (2)' when the \
@@ -1043,8 +1043,8 @@ receiving workbook has it, and its references to itself follow; its tables keep 
 unless taken; its scoped names and the workbook names that read it come too. A sheet whose \
 formulas or names read another sheet or workbook, or that holds data validations, hyperlinks, \
 comments, conditional formats, drawings, or other content the copy cannot carry, fails with \
-validation.sheet_import_unsupported naming it. Print settings are not copied. The receipt \
-carries an inverse that removes the sheet through workbook_apply_changes_v2.",
+validation.sheet_import_unsupported naming it. Print settings are not copied. The result \
+holds counts and an edit_id, as workbook_apply_changes returns them; its inverse removes the sheet.",
         annotations(
             title = "Import a sheet",
             read_only_hint = false,
@@ -1056,7 +1056,7 @@ carries an inverse that removes the sheet through workbook_apply_changes_v2.",
     async fn workbook_import_sheet(
         &self,
         Parameters(args): Parameters<ImportSheetArgs>,
-    ) -> Result<Json<EditReceiptDto>, McpError> {
+    ) -> Result<Json<EditSummary>, McpError> {
         let source = self
             .sessions
             .get(&args.source_session_id)?
@@ -1071,28 +1071,28 @@ carries an inverse that removes the sheet through workbook_apply_changes_v2.",
         } = args.clone();
         // The source is released before the target is taken, so a workbook can import from
         // itself.
-        let receipt = join_result(
+        let (mut target, prepared) = join_result(
             tokio::task::spawn_blocking(move || {
                 let imported = source.blocking_lock_owned().read_sheet_for_import(&sheet)?;
-                target.blocking_lock_owned().import_sheet(
-                    expected_revision,
-                    imported,
-                    position as usize,
-                )
+                let target = target.blocking_lock_owned();
+                let prepared =
+                    target.prepare_import_sheet(expected_revision, imported, position as usize);
+                prepared.map(|prepared| (target, prepared))
             })
             .await,
         )?;
-        self.ensure_result_fits(&receipt)?;
+        let summary = self.install_changes(&mut target, prepared)?;
+        drop(target);
         self.sessions.touch(&args.session_id)?;
         self.sessions.touch(&args.source_session_id)?;
-        Ok(Json(receipt))
+        Ok(Json(summary))
     }
 
     /// Atomically apply a v2 typed edit batch, including stable-ID table authoring.
     #[tool(
         name = "workbook_apply_changes_v2",
         input_schema = crate::schema::mcp_schema::<ApplyChangesV2Args>(),
-        output_schema = crate::schema::mcp_schema::<EditReceiptV2Dto>(),
+        output_schema = crate::schema::mcp_schema::<EditSummary>(),
         description = "Atomically apply an ordered edit-schema-v2 batch after checking \
 expected_revision. It accepts every unchanged v1 operation plus table operations: create_table \
 over a range whose first row is its header, and by stable ID rename_table, rename_table_column, \
@@ -1108,8 +1108,9 @@ merge_cells keeping the top-left value, unmerge_cells, and set_rows_hidden, whic
 formulas read, and the presentation-only set_columns_hidden, set_row_outline, \
 set_column_outline, set_hyperlink with a target or location, clear_hyperlinks, set_comment and \
 clear_comment for notes (refused on threaded comments), and set_tab_color. The summary reports \
-tab_color, hidden_columns, row_outlines, and column_outlines. changed_table_ids includes the \
-tables create_table and copy_sheet create.",
+tab_color, hidden_columns, row_outlines, and column_outlines. The result holds counts and an \
+edit_id, as workbook_apply_changes returns them, and changed_table_ids, which includes the tables \
+create_table and copy_sheet create.",
         annotations(
             title = "Apply workbook changes v2",
             read_only_hint = false,
@@ -1122,7 +1123,7 @@ tables create_table and copy_sheet create.",
         &self,
         Parameters(args): Parameters<ApplyChangesV2Args>,
         cancellation: CancellationToken,
-    ) -> Result<Json<EditReceiptV2Dto>, McpError> {
+    ) -> Result<Json<EditSummary>, McpError> {
         let handle = self.sessions.get(&args.session_id)?;
         let workbook = handle.workbook().clone();
         let edit_cancellation = WorkbookCancellationToken::new();
@@ -1148,11 +1149,53 @@ tables create_table and copy_sheet create.",
                 return Err(McpError::cancelled());
             }
         };
-        self.ensure_result_fits(prepared.receipt())?;
+        let receipt = prepared.receipt();
+        let summary = EditSummary::new(
+            workbook.edits.next_id(),
+            &receipt.receipt,
+            Some(receipt.changed_table_ids.clone()),
+        );
+        self.ensure_result_fits(&summary)?;
         let receipt = workbook.install_changes_v2(prepared)?;
+        workbook.edits.record(receipt.receipt);
         drop(workbook);
         self.sessions.touch(&args.session_id)?;
-        Ok(Json(receipt))
+        Ok(Json(summary))
+    }
+
+    /// Return one page of the details of an edit or a preview.
+    #[tool(
+        name = "workbook_edit_details",
+        input_schema = crate::schema::mcp_schema::<EditDetailsArgs>(),
+        output_schema = crate::schema::mcp_schema::<EditDetailsPage>(),
+        description = "Read one page of the details behind an edit_id that an edit or a preview \
+returned: changed_cells, calculation_changed_cells, inverse_changes, or unrestored. The page is \
+the longest prefix of the requested items that fits the server response byte limit; pass \
+next_offset back as offset until it is null. To undo an edit, read every page of inverse_changes \
+and apply all of the changes, in order, as one workbook_apply_changes_v2 batch; unrestored lists \
+what they cannot bring back. The session keeps the details of its last edit and of its last \
+preview only, and an older edit_id fails with mcp.edit.not_retained.",
+        annotations(
+            title = "Read workbook edit details",
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn workbook_edit_details(
+        &self,
+        Parameters(args): Parameters<EditDetailsArgs>,
+    ) -> Result<Json<EditDetailsPage>, McpError> {
+        let handle = self.sessions.get(&args.session_id)?;
+        let workbook = handle.workbook().lock().await;
+        let receipt = workbook.edits.receipt(args.edit_id)?;
+        let page = self.fitting_page(args.limit, EditDetailsPage::item_count, |limit| {
+            EditDetailsPage::read(&args, receipt, limit)
+        })?;
+        drop(workbook);
+        self.sessions.touch(&args.session_id)?;
+        Ok(Json(page))
     }
 
     /// Recalculate the existing workbook state through the shared CellRune session engine.
@@ -1276,8 +1319,8 @@ that recalculation and the later ones, until next_cursor is null.",
     #[tool(
         name = "workbook_preview_changes",
         input_schema = crate::schema::mcp_schema::<PreviewChangesArgs>(),
-        output_schema = crate::schema::mcp_schema::<PreviewChangesDto>(),
-        description = "Capture a revision-checked v2 edit candidate, calculate it immutably, and retain one preview in the session. The response is a complete report summary and a preview_id for paging, commit, or discard. A failed, cancelled, or oversized replacement leaves an earlier published preview unchanged.",
+        output_schema = crate::schema::mcp_schema::<PreviewChangesDto<EditSummary>>(),
+        description = "Capture a revision-checked v2 edit candidate, calculate it immutably, and retain one preview in the session. The response is a complete report summary, whose edit_receipt holds counts and an edit_id for workbook_edit_details, and a preview_id for paging, commit, or discard. A failed, cancelled, or oversized replacement leaves an earlier published preview unchanged.",
         annotations(
             title = "Preview workbook changes",
             read_only_hint = false,
@@ -1290,7 +1333,7 @@ that recalculation and the later ones, until next_cursor is null.",
         &self,
         Parameters(args): Parameters<PreviewChangesArgs>,
         cancellation: CancellationToken,
-    ) -> Result<Json<PreviewChangesDto>, McpError> {
+    ) -> Result<Json<PreviewChangesDto<EditSummary>>, McpError> {
         if cancellation.is_cancelled() {
             return Err(McpError::cancelled());
         }
@@ -1362,15 +1405,22 @@ that recalculation and the later ones, until next_cursor is null.",
                 return Err(error);
             }
         };
-        if let Err(error) = self.ensure_result_fits(completed.summary()) {
-            handle
-                .workbook()
-                .lock()
-                .await
-                .abandon_recalculation(request_id);
+        let mut workbook = handle.workbook().lock().await;
+        let summary = completed.summary();
+        let receipt =
+            EditSummary::new(workbook.edits.next_id(), &summary.report.edit_receipt, None);
+        let preview = PreviewChangesDto {
+            schema_version: summary.schema_version,
+            preview_id: summary.preview_id,
+            report: summary.report.with_edit_receipt(receipt),
+        };
+        if let Err(error) = self.ensure_result_fits(&preview) {
+            workbook.abandon_recalculation(request_id);
             return Err(error);
         }
-        let preview = handle.workbook().lock().await.publish_preview(completed)?;
+        let published = workbook.publish_preview(completed)?;
+        workbook.edits.record_preview(published.report.edit_receipt);
+        drop(workbook);
         self.sessions.touch(&session_id)?;
         Ok(Json(preview))
     }
@@ -1416,8 +1466,8 @@ that recalculation and the later ones, until next_cursor is null.",
     #[tool(
         name = "workbook_commit_preview",
         input_schema = crate::schema::mcp_schema::<PreviewIdArgs>(),
-        output_schema = crate::schema::mcp_schema::<WorkbookTransactionReceiptDto>(),
-        description = "Install one retained preview if its captured base is still current. A cancelled pre-commit attempt remains available for retry; a stale or successfully committed preview is terminal and cannot be used again.",
+        output_schema = crate::schema::mcp_schema::<PreviewCommitted>(),
+        description = "Install one retained preview if its captured base is still current. The result holds the counts of the edit and of its calculation, whose lists workbook_edit_details and workbook_changes_since read. A cancelled pre-commit attempt remains available for retry; a stale or successfully committed preview is terminal and cannot be used again.",
         annotations(
             title = "Commit workbook preview",
             read_only_hint = false,
@@ -1430,33 +1480,35 @@ that recalculation and the later ones, until next_cursor is null.",
         &self,
         Parameters(args): Parameters<PreviewIdArgs>,
         cancellation: CancellationToken,
-    ) -> Result<Json<WorkbookTransactionReceiptDto>, McpError> {
+    ) -> Result<Json<PreviewCommitted>, McpError> {
         if cancellation.is_cancelled() {
             return Err(McpError::cancelled());
         }
         let handle = self.sessions.get(&args.session_id)?;
-        let preview_receipt = handle
-            .workbook()
-            .lock()
-            .await
-            .preview_commit_receipt(args.preview_id)?;
-        self.ensure_result_fits(&preview_receipt)?;
+        {
+            let workbook = handle.workbook().lock().await;
+            self.ensure_result_fits(&PreviewCommitted::new(
+                workbook.edits.previewed_id(),
+                &workbook.preview_commit_receipt(args.preview_id)?,
+            ))?;
+        }
         let workbook = handle.workbook().clone();
         let commit_cancellation = WorkbookCancellationToken::new();
         let worker_cancellation = commit_cancellation.clone();
         let preview_id = args.preview_id;
         let mut worker = tokio::task::spawn_blocking(move || {
-            workbook
-                .blocking_lock()
-                .commit_preview_cancellable(preview_id, &worker_cancellation)
-                .map_err(McpError::from)
+            let mut workbook = workbook.blocking_lock();
+            let receipt = workbook.commit_preview_cancellable(preview_id, &worker_cancellation)?;
+            let committed = PreviewCommitted::new(workbook.edits.previewed_id(), &receipt);
+            workbook.edits.record_commit(receipt.edit);
+            Ok::<_, McpError>(committed)
         });
-        let receipt = tokio::select! {
+        let committed = tokio::select! {
             biased;
             () = cancellation.cancelled() => {
                 commit_cancellation.cancel();
                 match worker.await {
-                    Ok(Ok(receipt)) => Ok(receipt),
+                    Ok(Ok(committed)) => Ok(committed),
                     Ok(Err(error)) if error.payload().code == "session.cancelled" => {
                         Err(McpError::cancelled())
                     }
@@ -1470,7 +1522,7 @@ that recalculation and the later ones, until next_cursor is null.",
             },
         }?;
         self.sessions.touch(&args.session_id)?;
-        Ok(Json(receipt))
+        Ok(Json(committed))
     }
 
     /// Discard one retained preview without modifying its live workbook.
@@ -1672,6 +1724,20 @@ fn worker_error(error: JoinError) -> McpError {
 }
 
 impl CellruneMcpServer {
+    /// Installs a prepared edit whose summary fits a response and keeps its receipt for
+    /// `workbook_edit_details`.
+    fn install_changes(
+        &self,
+        workbook: &mut ResidentWorkbook,
+        prepared: PreparedChanges,
+    ) -> Result<EditSummary, McpError> {
+        let summary = EditSummary::new(workbook.edits.next_id(), prepared.receipt(), None);
+        self.ensure_result_fits(&summary)?;
+        let receipt = workbook.install_changes(prepared)?;
+        workbook.edits.record(receipt);
+        Ok(summary)
+    }
+
     /// Returns the page `page_for` gives for `limit`, or the longest shorter one that fits the
     /// response byte limit, so that items too large for one response still page. `items` counts
     /// what a page holds.

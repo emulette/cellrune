@@ -1,26 +1,122 @@
 use std::collections::BTreeMap;
+use std::ops::{Deref, DerefMut};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use cellrune_interop::WorkbookSession;
+use cellrune_interop::{EditReceiptDto, WorkbookSession};
 use tokio::sync::Mutex as AsyncMutex;
 
 use crate::error::McpError;
 
+/// A workbook session with the receipts whose details its clients can still read.
+#[derive(Debug)]
+pub(crate) struct ResidentWorkbook {
+    session: WorkbookSession,
+    pub(crate) edits: EditLog,
+}
+
+impl ResidentWorkbook {
+    fn new(session: WorkbookSession) -> Self {
+        Self {
+            session,
+            edits: EditLog::default(),
+        }
+    }
+}
+
+impl Deref for ResidentWorkbook {
+    type Target = WorkbookSession;
+
+    fn deref(&self) -> &WorkbookSession {
+        &self.session
+    }
+}
+
+impl DerefMut for ResidentWorkbook {
+    fn deref_mut(&mut self) -> &mut WorkbookSession {
+        &mut self.session
+    }
+}
+
+/// The complete receipts behind the last answers to an edit and to a preview. A receipt names
+/// every cell it changed, so older ones are not kept.
+#[derive(Debug, Default)]
+pub(crate) struct EditLog {
+    last_id: u64,
+    installed: Option<RetainedEdit>,
+    previewed: Option<RetainedEdit>,
+}
+
+#[derive(Debug)]
+struct RetainedEdit {
+    id: u64,
+    receipt: EditReceiptDto,
+}
+
+impl EditLog {
+    /// The ID the next recorded edit takes.
+    pub(crate) const fn next_id(&self) -> u64 {
+        self.last_id.saturating_add(1)
+    }
+
+    /// Keeps the receipt of an installed edit in place of the one before.
+    pub(crate) fn record(&mut self, receipt: EditReceiptDto) {
+        self.last_id = self.next_id();
+        self.installed = Some(RetainedEdit {
+            id: self.last_id,
+            receipt,
+        });
+    }
+
+    /// Keeps the receipt of a published preview in place of the one before.
+    pub(crate) fn record_preview(&mut self, receipt: EditReceiptDto) {
+        self.last_id = self.next_id();
+        self.previewed = Some(RetainedEdit {
+            id: self.last_id,
+            receipt,
+        });
+    }
+
+    /// The ID the edit of the published preview keeps when it is committed.
+    pub(crate) fn previewed_id(&self) -> u64 {
+        self.previewed
+            .as_ref()
+            .map_or_else(|| self.next_id(), |edit| edit.id)
+    }
+
+    /// Keeps the receipt of the committed preview under the ID the preview had.
+    pub(crate) fn record_commit(&mut self, receipt: EditReceiptDto) {
+        let id = self.previewed_id();
+        self.last_id = self.last_id.max(id);
+        self.previewed = None;
+        self.installed = Some(RetainedEdit { id, receipt });
+    }
+
+    /// Returns a retained receipt.
+    pub(crate) fn receipt(&self, id: u64) -> Result<&EditReceiptDto, McpError> {
+        [&self.installed, &self.previewed]
+            .into_iter()
+            .flatten()
+            .find(|edit| edit.id == id)
+            .map(|edit| &edit.receipt)
+            .ok_or_else(McpError::edit_not_retained)
+    }
+}
+
 #[derive(Debug, Clone)]
 pub(crate) struct SessionHandle {
-    workbook: Arc<AsyncMutex<WorkbookSession>>,
+    workbook: Arc<AsyncMutex<ResidentWorkbook>>,
 }
 
 impl SessionHandle {
-    pub(crate) fn workbook(&self) -> &Arc<AsyncMutex<WorkbookSession>> {
+    pub(crate) fn workbook(&self) -> &Arc<AsyncMutex<ResidentWorkbook>> {
         &self.workbook
     }
 }
 
 #[derive(Debug)]
 struct SessionEntry {
-    workbook: Arc<AsyncMutex<WorkbookSession>>,
+    workbook: Arc<AsyncMutex<ResidentWorkbook>>,
     last_access: Instant,
 }
 
@@ -58,7 +154,7 @@ impl PreparedSessionInsert<'_> {
             self.state.entries.remove(evicted_id);
         }
         self.state.next_id = self.next_id;
-        let workbook = Arc::new(AsyncMutex::new(self.workbook));
+        let workbook = Arc::new(AsyncMutex::new(ResidentWorkbook::new(self.workbook)));
         self.state.entries.insert(
             self.id.clone(),
             SessionEntry {

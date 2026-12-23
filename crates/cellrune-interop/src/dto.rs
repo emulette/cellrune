@@ -1111,9 +1111,11 @@ pub struct TransactionDetailCountsDto {
 }
 
 /// Complete bounded transaction summary; detail items are read separately by section.
+///
+/// `R` is the edit receipt: a transport whose responses are bounded puts a summary of it there.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct WorkbookTransactionReportDto {
+pub struct WorkbookTransactionReportDto<R = EditReceiptDto> {
     /// Core transaction report contract version.
     pub contract_version: u16,
     /// Transaction base semantic revision.
@@ -1143,7 +1145,7 @@ pub struct WorkbookTransactionReportDto {
     /// Selected candidate execution reason.
     pub candidate_decision_reason: String,
     /// Exact candidate edit receipt.
-    pub edit_receipt: EditReceiptDto,
+    pub edit_receipt: R,
     /// Whether the affected-formula detail is exact or conservative.
     pub impact_coverage: TransactionImpactCoverageDto,
     /// Directly affected formula count.
@@ -1188,6 +1190,51 @@ pub struct WorkbookTransactionReportDto {
     pub detail_counts: TransactionDetailCountsDto,
 }
 
+impl<R> WorkbookTransactionReportDto<R> {
+    /// Returns this report with `edit_receipt` in place of its own.
+    pub fn with_edit_receipt<S>(&self, edit_receipt: S) -> WorkbookTransactionReportDto<S> {
+        WorkbookTransactionReportDto {
+            contract_version: self.contract_version,
+            base_revision: self.base_revision,
+            result_revision: self.result_revision,
+            base_fingerprint: self.base_fingerprint.clone(),
+            result_fingerprint: self.result_fingerprint.clone(),
+            input_sha256: self.input_sha256.clone(),
+            calculator_provider: self.calculator_provider.clone(),
+            calculation_options: self.calculation_options.clone(),
+            base_calculation_reused: self.base_calculation_reused,
+            base_execution_mode: self.base_execution_mode.clone(),
+            base_decision_reason: self.base_decision_reason.clone(),
+            candidate_requested_mode: self.candidate_requested_mode,
+            candidate_execution_mode: self.candidate_execution_mode.clone(),
+            candidate_decision_reason: self.candidate_decision_reason.clone(),
+            edit_receipt,
+            impact_coverage: self.impact_coverage,
+            direct_affected_count: self.direct_affected_count,
+            transitive_affected_count: self.transitive_affected_count,
+            conservative_affected_count: self.conservative_affected_count,
+            base_evaluated_count: self.base_evaluated_count,
+            candidate_evaluated_count: self.candidate_evaluated_count,
+            parsed_formula_count: self.parsed_formula_count,
+            function_iteration_count: self.function_iteration_count,
+            reference_cell_count: self.reference_cell_count,
+            preview_changed_count: self.preview_changed_count,
+            preview_removed_count: self.preview_removed_count,
+            introduced_issue_count: self.introduced_issue_count,
+            resolved_issue_count: self.resolved_issue_count,
+            changed_issue_count: self.changed_issue_count,
+            install_delta_count: self.install_delta_count,
+            installed_calculation_revision: self.installed_calculation_revision,
+            installed_calculation_fingerprint: self.installed_calculation_fingerprint.clone(),
+            installed_calculation_options: self.installed_calculation_options.clone(),
+            install_delta_basis_differs_from_preview_base: self
+                .install_delta_basis_differs_from_preview_base,
+            install_delta_basis_reasons: self.install_delta_basis_reasons.clone(),
+            detail_counts: self.detail_counts.clone(),
+        }
+    }
+}
+
 /// Opaque cursor bound to one published preview and one core report section.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -1216,16 +1263,16 @@ pub struct TransactionImpactPageDto {
     pub total_count: u64,
 }
 
-/// Published retained-preview summary.
+/// Published retained-preview summary. `R` is the edit receipt of its report.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct PreviewChangesDto {
+pub struct PreviewChangesDto<R = EditReceiptDto> {
     /// Interop schema version.
     pub schema_version: u32,
     /// Opaque session-local preview identifier.
     pub preview_id: u64,
     /// Complete bounded transaction summary.
-    pub report: WorkbookTransactionReportDto,
+    pub report: WorkbookTransactionReportDto<R>,
 }
 
 /// Exact receipt returned after installing one published preview.

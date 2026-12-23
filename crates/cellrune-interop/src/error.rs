@@ -238,7 +238,8 @@ impl InteropError {
         Self::input(InteropCode::SheetNotFound, MESSAGE_SHEET_NOT_FOUND)
     }
 
-    pub(crate) fn page_limit() -> Self {
+    /// Creates the stable error for a page size over the limit, for pages a transport slices.
+    pub fn page_limit() -> Self {
         Self::input(InteropCode::PageLimitExceeded, MESSAGE_PAGE_LIMIT)
     }
 
@@ -246,7 +247,8 @@ impl InteropError {
         Self::input(InteropCode::PageByteLimitExceeded, MESSAGE_PAGE_BYTE_LIMIT)
     }
 
-    pub(crate) fn page_offset() -> Self {
+    /// Creates the stable error for an offset past the last item, for pages a transport slices.
+    pub fn page_offset() -> Self {
         Self::input(InteropCode::PageOffsetOutOfRange, MESSAGE_PAGE_OFFSET)
     }
 

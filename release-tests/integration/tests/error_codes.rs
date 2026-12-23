@@ -86,6 +86,7 @@ fn mcp_codes() -> Vec<&'static str> {
         SessionCacheFull,
         SessionIdExhausted,
         SessionUnavailable,
+        EditNotRetained,
         ResponseByteLimitExceeded,
         ResponseSerializationFailed,
         WorkerFailed,

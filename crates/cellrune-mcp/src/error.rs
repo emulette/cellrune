@@ -29,6 +29,7 @@ const MESSAGE_SESSION_BUSY: &str = "workbook session is busy";
 const MESSAGE_SESSION_CACHE_FULL: &str = "all bounded workbook session slots are busy";
 const MESSAGE_SESSION_ID_EXHAUSTED: &str = "workbook session identifier is exhausted";
 const MESSAGE_SESSION_STATE: &str = "workbook session cache is unavailable";
+const MESSAGE_EDIT_NOT_RETAINED: &str = "workbook session does not keep the details of this edit";
 const MESSAGE_RESPONSE_TOO_LARGE: &str = "MCP response exceeds the configured byte limit";
 const MESSAGE_SERIALIZATION: &str = "MCP response serialization failed";
 const MESSAGE_WORKER: &str = "blocking workbook operation failed";
@@ -274,6 +275,15 @@ impl McpError {
             McpErrorKind::Internal,
             McpCode::SessionUnavailable,
             MESSAGE_SESSION_STATE,
+            McpErrorDetails::default(),
+        )
+    }
+
+    pub(crate) fn edit_not_retained() -> Self {
+        Self::new(
+            McpErrorKind::Session,
+            McpCode::EditNotRetained,
+            MESSAGE_EDIT_NOT_RETAINED,
             McpErrorDetails::default(),
         )
     }

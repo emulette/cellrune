@@ -15,6 +15,8 @@ inventories, and measurements belong in the linked documentation rather than in 
 - Formulas that refer to another workbook, such as `[1]Data!A1` or `[1]!Name`, calculate from the
   values the file stores for that link, without opening the other workbook; a cell whose value is
   not stored stays unavailable.
+- `workbook_edit_details` of the MCP server reads the changed cells of the last edit or preview, and
+  the changes that undo it, in pages.
 
 ### Changed
 
@@ -63,6 +65,10 @@ inventories, and measurements belong in the linked documentation rather than in 
 - `--max-response-bytes` of the MCP server counts the whole result of a tool, its text copy
   included, where a response could be over twice the limit, and it takes at least 8192: raise the
   limit if a response that used to fit now fails with `mcp.response.byte_limit_exceeded`.
+- The edits of the MCP server, `workbook_apply_changes`, `workbook_apply_changes_v2`,
+  `workbook_import_sheet`, `workbook_preview_changes`, and `workbook_commit_preview`, return counts
+  and an `edit_id` instead of the changed cells and the inverse: read those with
+  `workbook_edit_details` before the next edit.
 
 ### Removed
 
@@ -189,6 +195,8 @@ inventories, and measurements belong in the linked documentation rather than in 
 - Rows added to a table read the row they are on in a calculated column whose formula uses cell
   references such as `B6*2`, instead of repeating the references of the first data row.
 - The Python type stubs export `CommentReply`, as the package does.
+- `workbook_import_sheet` of the MCP server no longer imports a sheet and then fails with
+  `mcp.response.byte_limit_exceeded`.
 
 ## [0.2.2] - 2026-12-01
 

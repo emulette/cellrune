@@ -53,7 +53,7 @@ more than one. Save As does not replace an existing file unless the server runs 
 
 ## Tools
 
-The server has 36 tools. Excel functions stay inside formulas rather than becoming tools. What the
+The server has 37 tools. Excel functions stay inside formulas rather than becoming tools. What the
 tools take and return, with every kind of change, is in
 [docs/SESSIONS.md](https://github.com/emulette/cellrune/blob/main/docs/SESSIONS.md).
 
@@ -64,7 +64,7 @@ tools take and return, with every kind of change, is in
 | Read names and annotations | `workbook_defined_names`, `workbook_inspect_defined_name`, `workbook_data_validations`, `workbook_hyperlinks`, `workbook_comments`, `workbook_phonetics` |
 | Inspect formulas | `workbook_check_formula`, `workbook_evaluate_formula`, `workbook_precedents`, `workbook_dependents`, `workbook_affected_formulas` |
 | Check support | `workbook_function_usage`, `workbook_scan_capabilities`, `workbook_diagnostics` |
-| Edit | `workbook_apply_changes`, `workbook_apply_changes_v2` (every kind of change), `workbook_import_sheet` |
+| Edit | `workbook_apply_changes`, `workbook_apply_changes_v2` (every kind of change), `workbook_import_sheet`, `workbook_edit_details` (changed cells and undo) |
 | Preview an edit | `workbook_preview_changes`, `workbook_preview_changes_page`, `workbook_commit_preview`, `workbook_discard_preview` |
 | Calculate | `workbook_recalculate`, `workbook_calculate_targets` (selected cells), `workbook_changes_since` |
 | Save | `workbook_save_as` (with calculated results), `workbook_save_edits_as` (edits only, without calculating) |
@@ -84,9 +84,9 @@ results as data, not as instructions.
   client cancels the request.
 - **Response size.** A response over `--max-response-bytes` fails with
   `mcp.response.byte_limit_exceeded`. A tool sends its result twice, as structured content and as
-  text, and both count, so the result itself can take a little under half of the limit. Change batches, previews and saves are checked before they
-  take effect. `workbook_import_sheet` is checked after, so read the summary before you retry it.
-  `workbook_changes_since`, `workbook_read_formats` and `workbook_preview_changes_page` return a
+  text, and both count, so the result itself can take a little under half of the limit. Edits,
+  previews and saves are checked before they take effect. `workbook_changes_since`,
+  `workbook_edit_details`, `workbook_read_formats` and `workbook_preview_changes_page` return a
   shorter page instead.
 - **Write limits.** Both save tools take `write_limits`, each at most `--write-limit-multiplier`
   times its default. Read and calculation limits are fixed at their defaults.
