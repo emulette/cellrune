@@ -48,6 +48,22 @@ inventories, and measurements belong in the linked documentation rather than in 
 - `WorkbookChange::SetTableRange` also changes the data rows of a table without a header row and of
   a query or XML table; changing the columns of either still fails.
 
+### Removed
+
+- `WorkbookChange::ResizeTableRows` and `WorkbookChange::WidenTableColumns` with their constructors,
+  `resize_table_rows` and `widen_table_columns` in edit schema v2 and MCP, and the Node.js and
+  Python types of both are removed: use `SetTableRange` (`set_table_range`, `setTableRange`) with
+  the whole new range, header and totals rows included.
+- `WorkbookChange::WidenSheetAutoFilter` with its constructor, `widen_sheet_auto_filter` in edit
+  schema v2 and MCP, and its Node.js and Python types are removed: use `SetSheetAutoFilter`
+  (`set_sheet_auto_filter`, `setSheetAutoFilter`) with the new range.
+- The error codes only those changes gave are removed: `validation.table_data_rows_reversed`,
+  `validation.table_resize_header_underflow`, `validation.sheet_auto_filter_not_found`,
+  `validation.column_widening_range_invalid`, and `validation.column_widening_overlap`, which
+  `SetTableRange` now reports as `validation.table_range_overlap`.
+- `preview_recalculation` of the Rust interop session is removed; `install_recalculation` returns
+  the same delta.
+
 ### Fixed
 
 - Committing a preview, or installing a prepared edit batch, no longer drops a data validation rule

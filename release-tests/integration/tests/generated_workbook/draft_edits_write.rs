@@ -256,7 +256,7 @@ fn widening_a_table_affects_the_formulas_that_refer_to_it() {
     let table_id = document.workbook().sheets()[1].tables()[0].id();
     let mut draft = WorkbookDraft::from_document(&document);
     draft
-        .apply_changes(EditBatch::new([WorkbookChange::widen_table_columns(
+        .apply_changes(EditBatch::new([WorkbookChange::set_table_range(
             table_id,
             cellrune::CellRange::new(address("B1"), address("E4")).expect("range"),
         )]))

@@ -99,11 +99,14 @@ fn replace_table(sheet: &mut Sheet, table: Table) {
 }
 
 fn widen_table(end: &str) -> WorkbookChange {
-    WorkbookChange::widen_table_columns(TableId::new(1).expect("table ID"), range("B1", end))
+    WorkbookChange::set_table_range(TableId::new(1).expect("table ID"), range("B1", end))
 }
 
-fn widen_filter(start: &str, end: &str) -> WorkbookChange {
-    WorkbookChange::widen_sheet_auto_filter(SheetId::new(1).expect("sheet ID"), range(start, end))
+fn set_filter(start: &str, end: &str) -> WorkbookChange {
+    WorkbookChange::set_sheet_auto_filter(
+        SheetId::new(1).expect("sheet ID"),
+        Some(range(start, end)),
+    )
 }
 
 fn filter_on(sheet: &mut Sheet, start: &str, end: &str) {
@@ -115,28 +118,12 @@ fn filter_on(sheet: &mut Sheet, start: &str, end: &str) {
 }
 
 #[test]
-fn column_widening_rejects_invalid_ranges_headers_and_overlaps_atomically() {
+fn new_table_columns_need_a_text_header_and_free_cells_or_nothing_changes() {
     let sheet_id = 1;
     let blocked = |sheet: &mut Sheet| {
         sheet.set_merged_ranges(vec![range("D2", "D3")]);
     };
     let cases: Vec<(WorkbookDraft, WorkbookChange, ValidationError)> = vec![
-        (
-            draft(|_| {}),
-            WorkbookChange::widen_table_columns(
-                TableId::new(1).expect("table ID"),
-                range("B1", "D4"),
-            ),
-            ValidationError::ColumnWideningRangeInvalid,
-        ),
-        (
-            draft(|_| {}),
-            WorkbookChange::widen_table_columns(
-                TableId::new(1).expect("table ID"),
-                range("C1", "D3"),
-            ),
-            ValidationError::ColumnWideningRangeInvalid,
-        ),
         (
             draft(|sheet| {
                 sheet.remove_cell_deferred(address("D1"));
@@ -228,7 +215,7 @@ fn column_widening_rejects_invalid_ranges_headers_and_overlaps_atomically() {
         (
             draft(blocked),
             widen_table("D3"),
-            ValidationError::ColumnWideningOverlap {
+            ValidationError::TableRangeOverlap {
                 sheet_id,
                 row: 2,
                 column: 4,
@@ -249,7 +236,7 @@ fn column_widening_rejects_invalid_ranges_headers_and_overlaps_atomically() {
                 );
             }),
             widen_table("D3"),
-            ValidationError::ColumnWideningOverlap {
+            ValidationError::TableRangeOverlap {
                 sheet_id,
                 row: 2,
                 column: 4,
@@ -270,7 +257,7 @@ fn column_widening_rejects_invalid_ranges_headers_and_overlaps_atomically() {
                 );
             }),
             widen_table("D3"),
-            ValidationError::ColumnWideningOverlap {
+            ValidationError::TableRangeOverlap {
                 sheet_id,
                 row: 2,
                 column: 4,
@@ -286,38 +273,11 @@ fn column_widening_rejects_invalid_ranges_headers_and_overlaps_atomically() {
         ),
         (
             draft(|sheet| filter_on(sheet, "E1", "F3")),
-            widen_filter("C1", "F3"),
+            set_filter("C1", "F3"),
             ValidationError::SheetAutoFilterOverlapsTable {
                 sheet_id,
                 table_id: 1,
             },
-        ),
-        (
-            draft(|sheet| filter_on(sheet, "E1", "F3")),
-            widen_filter("E1", "G4"),
-            ValidationError::ColumnWideningRangeInvalid,
-        ),
-        (
-            draft(|sheet| filter_on(sheet, "E1", "F3")),
-            widen_filter("E1", "E3"),
-            ValidationError::ColumnWideningRangeInvalid,
-        ),
-        (
-            draft(|sheet| {
-                filter_on(sheet, "E1", "F3");
-                sheet.set_merged_ranges(vec![range("G2", "H2")]);
-            }),
-            widen_filter("E1", "H3"),
-            ValidationError::ColumnWideningOverlap {
-                sheet_id,
-                row: 2,
-                column: 7,
-            },
-        ),
-        (
-            draft(|_| {}),
-            widen_filter("E1", "F3"),
-            ValidationError::SheetAutoFilterNotFound { sheet_id },
         ),
     ];
 
@@ -327,7 +287,7 @@ fn column_widening_rejects_invalid_ranges_headers_and_overlaps_atomically() {
         assert_eq!(
             draft
                 .apply_changes(EditBatch::new([change]))
-                .expect_err("invalid widening"),
+                .expect_err("invalid range"),
             expected
         );
         assert_eq!(draft.semantic_revision(), revision);
@@ -354,21 +314,18 @@ fn widening_a_totals_table_requires_only_an_empty_totals_cell() {
 }
 
 #[test]
-fn widening_to_the_current_range_changes_nothing() {
-    let mut draft = draft(|sheet| filter_on(sheet, "E1", "F3"));
+fn setting_the_current_table_range_changes_nothing() {
+    let mut draft = draft(|_| {});
     let revision = draft.semantic_revision();
     let receipt = draft
-        .apply_changes(EditBatch::new([
-            widen_table("C3"),
-            widen_filter("E1", "F3"),
-        ]))
-        .expect("same ranges");
+        .apply_changes(EditBatch::new([widen_table("C3")]))
+        .expect("same range");
     assert_eq!(receipt.result_revision(), revision);
     assert!(receipt.changed_table_ids().is_empty());
 }
 
 #[test]
-fn widening_a_sheet_auto_filter_moves_only_its_own_filter_database_name() {
+fn a_changed_sheet_auto_filter_moves_only_its_own_filter_database_name() {
     let mut draft = draft(|sheet| filter_on(sheet, "E1", "F3"));
     let sheet = SheetId::new(1).expect("sheet ID");
     let name = |scope, formula: &str| {
@@ -388,8 +345,8 @@ fn widening_a_sheet_auto_filter_moves_only_its_own_filter_database_name() {
         .expect("workbook-scoped look-alike");
 
     let receipt = draft
-        .apply_changes(EditBatch::new([widen_filter("E1", "H3")]))
-        .expect("widen filter");
+        .apply_changes(EditBatch::new([set_filter("E1", "H3")]))
+        .expect("change filter");
 
     assert!(receipt.topology_changed());
     let formulas = draft

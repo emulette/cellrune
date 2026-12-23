@@ -1012,8 +1012,8 @@ async function assertSurfaceAuthoring() {
   );
 
   const widened = workbook.applyChangesV2(workbook.summary().semanticRevision, [
-    { kind: "widenTableColumns", tableId: 1, range: "A1:C3" },
-    { kind: "widenSheetAutoFilter", sheet: "Filter", range: "A1:C3" },
+    { kind: "setTableRange", tableId: 1, range: "A1:C3" },
+    { kind: "setSheetAutoFilter", sheet: "Filter", range: "A1:C3" },
   ]);
   assert.deepEqual(widened.changedTableIds, [1]);
   const presentation = workbook.applyChangesV2(widened.resultRevision, [
@@ -1898,10 +1898,9 @@ async function main() {
         newName: tableContract.new_column_name,
       },
       {
-        kind: "resizeTableRows",
+        kind: "setTableRange",
         tableId: tableContract.table_id,
-        firstDataRow: tableContract.first_data_row,
-        lastDataRow: tableContract.last_data_row,
+        range: tableContract.expected_range,
       },
     ],
   );

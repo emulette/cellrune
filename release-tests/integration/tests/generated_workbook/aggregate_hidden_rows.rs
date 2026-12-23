@@ -1,7 +1,8 @@
 use cellrune::{
     CalculationCellId, CalculationCellResult, CalculationOptions, CancellationToken, CellAddress,
-    CellValue, EditBatch, ExcelError, OpenOptions, RecalculationMode, WorkbookCalculationSession,
-    WorkbookChange, WorkbookDraft, calculate_workbook, open_xlsx_document_bytes,
+    CellRange, CellValue, EditBatch, ExcelError, OpenOptions, RecalculationMode,
+    WorkbookCalculationSession, WorkbookChange, WorkbookDraft, calculate_workbook,
+    open_xlsx_document_bytes,
 };
 
 use crate::support::generated_xlsx::{
@@ -402,12 +403,12 @@ fn edits_that_move_or_resize_a_filter_recalculate_subtotal_as_a_full_calculation
                 .expect("row move")
         }),
         (&table_filter, |workbook| {
-            WorkbookChange::resize_table_rows(
-                workbook.sheets()[0].tables()[0].id(),
-                row(21),
-                row(23),
+            let table = &workbook.sheets()[0].tables()[0];
+            let end = CellAddress::from_a1("A23").expect("cell");
+            WorkbookChange::set_table_range(
+                table.id(),
+                CellRange::new(table.range().start(), end).expect("range"),
             )
-            .expect("table resize")
         }),
         (&table_filter, |workbook| {
             WorkbookChange::insert_rows(workbook.sheets()[0].id(), row(22), 1).expect("insertion")

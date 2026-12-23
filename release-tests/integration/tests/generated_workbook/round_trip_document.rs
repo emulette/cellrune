@@ -4,9 +4,9 @@ use std::io::{Cursor, Read, Write};
 use cellrune::{
     ApplyChangesError, CalculationCellId, CalculationCellResult, CalculationDecisionReason,
     CalculationExecutionMode, CalculationIssueCode, CalculationOptions, CancellationToken,
-    CellAddress, CellContent, CellValue, EditBatch, OpenOptions, ReadLimits, ReadOptions,
-    RecalculationMode, RecalculationWriteOptions, Row, SessionErrorCode, SessionLimits, SheetId,
-    SheetName, SheetVisibility, TableColumnId, TableColumnName, TableId, TableName,
+    CellAddress, CellContent, CellRange, CellValue, EditBatch, OpenOptions, ReadLimits,
+    ReadOptions, RecalculationMode, RecalculationWriteOptions, SessionErrorCode, SessionLimits,
+    SheetId, SheetName, SheetVisibility, TableColumnId, TableColumnName, TableId, TableName,
     WorkbookCalculationSession, WorkbookChange, WorkbookDraft, WorkbookSourceKind, WriteLimits,
     WriteOptions, XlsxDocumentKind, XlsxErrorCode, XlsxWriteErrorCode, calculate_workbook,
     open_xlsx_document, open_xlsx_document_bytes, open_xlsx_document_path, read_xlsx_bytes,
@@ -24,6 +24,12 @@ use crate::support::generated_xlsx::{
     generated_totals_table_fixture, generated_workbook, generated_workbook_with_comment,
     generated_workbook_with_sheet_count,
 };
+
+fn table_range(value: &str) -> CellRange {
+    let (start, end) = value.split_once(':').expect("range");
+    let address = |a1| CellAddress::from_a1(a1).expect("valid address");
+    CellRange::new(address(start), address(end)).expect("range")
+}
 
 #[test]
 fn typed_reference_formula_fixture_survives_preserved_write_and_reopen() {
@@ -244,12 +250,7 @@ fn table_authoring_forces_a_full_rebuild_that_matches_fresh_calculation() {
                     TableColumnId::new(2).expect("stable column ID"),
                     TableColumnName::new("Gross Amount").expect("valid column name"),
                 ),
-                WorkbookChange::resize_table_rows(
-                    table_id,
-                    Row::new(2).expect("first data row"),
-                    Row::new(5).expect("last data row"),
-                )
-                .expect("valid resize"),
+                WorkbookChange::set_table_range(table_id, table_range("A1:C5")),
             ]),
         )
         .expect("table authoring");
@@ -1112,12 +1113,7 @@ fn table_formulas_with_xml_references_survive_a_column_rename_and_a_resize() {
         TableColumnName::new("health").expect("column name"),
     )];
     let resize = vec![
-        WorkbookChange::resize_table_rows(
-            table,
-            Row::new(2).expect("first data row"),
-            Row::new(5).expect("last data row"),
-        )
-        .expect("valid resize"),
+        WorkbookChange::set_table_range(table, table_range("A1:D6")),
         WorkbookChange::set_cell_value(sheet, address("A5"), CellValue::number(4.0).unwrap()),
         WorkbookChange::set_cell_value(sheet, address("B5"), CellValue::Text("d".into())),
         WorkbookChange::set_cell_value(sheet, address("C5"), CellValue::number(40.0).unwrap()),
@@ -1339,12 +1335,7 @@ fn growing_a_totals_table_moves_the_totals_row_and_fills_calculated_columns() {
     let sheet = SheetId::new(1).expect("sheet");
     let address = |a1: &str| CellAddress::from_a1(a1).expect("valid address");
     let (workbook, _) = resize_totals_table(vec![
-        WorkbookChange::resize_table_rows(
-            TableId::new(1).expect("table"),
-            Row::new(2).expect("first data row"),
-            Row::new(5).expect("last data row"),
-        )
-        .expect("valid resize"),
+        WorkbookChange::set_table_range(TableId::new(1).expect("table"), table_range("A1:D6")),
         WorkbookChange::set_cell_value(sheet, address("A5"), CellValue::number(4.0).unwrap()),
         WorkbookChange::set_cell_value(sheet, address("B5"), CellValue::Text("d".into())),
         WorkbookChange::set_cell_value(sheet, address("C5"), CellValue::number(40.0).unwrap()),
@@ -1479,12 +1470,10 @@ fn annotated_text_in_a_table_header_cell_renames_its_column() {
 #[test]
 fn growing_a_totals_table_twice_clears_the_totals_row_the_draft_wrote() {
     let resize = |last_row| {
-        WorkbookChange::resize_table_rows(
+        WorkbookChange::set_table_range(
             TableId::new(1).expect("table"),
-            Row::new(2).expect("first data row"),
-            Row::new(last_row).expect("last data row"),
+            table_range(&format!("A1:D{}", last_row + 1)),
         )
-        .expect("valid resize")
     };
     // The first resize writes a totals row at row 6, which the source never had. The second
     // turns row 6 into a data row and clears those cells again.
@@ -1507,14 +1496,10 @@ fn shrinking_a_totals_table_names_its_table_in_the_new_totals_row() {
         .into_iter()
         .map(|cell| WorkbookChange::clear_cell(sheet, address(cell)))
         .collect::<Vec<_>>();
-    changes.push(
-        WorkbookChange::resize_table_rows(
-            TableId::new(1).expect("table"),
-            Row::new(2).expect("first data row"),
-            Row::new(3).expect("last data row"),
-        )
-        .expect("valid resize"),
-    );
+    changes.push(WorkbookChange::set_table_range(
+        TableId::new(1).expect("table"),
+        table_range("A1:D4"),
+    ));
     let (workbook, _) = resize_totals_table(changes);
     assert_totals_formula(&workbook, "C4", "SUBTOTAL(109,tblChar[hp])");
     assert_totals_formula(&workbook, "D4", "SUBTOTAL(109,tblChar[hp2])");

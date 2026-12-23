@@ -25,10 +25,9 @@ fn table_authoring_v2_preserves_v1_and_reopens_with_stable_ids() {
                         column_id: 2,
                         new_name: "Gross Amount".to_owned(),
                     }),
-                    WorkbookChangeV2Dto::Table(TableChangeV2Dto::ResizeTableRows {
+                    WorkbookChangeV2Dto::Table(TableChangeV2Dto::SetTableRange {
                         table_id: 1,
-                        first_data_row: 2,
-                        last_data_row: 4,
+                        range: "A1:C5".to_owned(),
                     }),
                 ],
             },

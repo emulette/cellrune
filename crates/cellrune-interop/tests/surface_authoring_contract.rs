@@ -79,18 +79,18 @@ fn frozen_panes_and_phonetics_are_read_from_the_package() {
 }
 
 #[test]
-fn widening_edits_reach_the_table_the_filter_and_the_saved_package() {
+fn range_edits_reach_the_table_the_filter_and_the_saved_package() {
     let mut session = WorkbookSession::open_bytes(&fixture()).expect("open");
     let revision = session.summary().semantic_revision;
     let receipt = session
         .apply_changes_v2(
             revision,
             batch(json!([
-                {"kind": "widen_table_columns", "table_id": 1, "range": "A1:C3"},
-                {"kind": "widen_sheet_auto_filter", "sheet": "filter", "range": "A1:C3"}
+                {"kind": "set_table_range", "table_id": 1, "range": "A1:C3"},
+                {"kind": "set_sheet_auto_filter", "sheet": "filter", "range": "A1:C3"}
             ])),
         )
-        .expect("widen");
+        .expect("ranges");
     assert_eq!(receipt.changed_table_ids, [1]);
     assert_eq!(receipt.receipt.result_revision, revision + 1);
 
@@ -103,16 +103,6 @@ fn widening_edits_reach_the_table_the_filter_and_the_saved_package() {
     check(&session);
     let (bytes, _) = session.save_edits_bytes().expect("save edits");
     check(&WorkbookSession::open_bytes(&bytes).expect("reopen"));
-
-    let error = session
-        .apply_changes_v2(
-            receipt.receipt.result_revision,
-            batch(
-                json!([{"kind": "widen_sheet_auto_filter", "sheet": "Filter", "range": "A1:B3"}]),
-            ),
-        )
-        .expect_err("narrowing is not widening");
-    assert_eq!(error.kind(), cellrune_interop::InteropErrorKind::Validation);
 }
 
 #[test]

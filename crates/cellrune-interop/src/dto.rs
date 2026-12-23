@@ -581,15 +581,6 @@ pub enum TableChangeV2Dto {
         /// New column name.
         new_name: String,
     },
-    /// Changes a table's inclusive data-body row range.
-    ResizeTableRows {
-        /// Stable workbook-local table ID.
-        table_id: u32,
-        /// First one-based data-body row.
-        first_data_row: u32,
-        /// Last one-based data-body row.
-        last_data_row: u32,
-    },
     /// Creates a table over a range whose first row is its header; the receipt reports its new
     /// stable ID.
     CreateTable {
@@ -612,23 +603,6 @@ pub enum TableChangeV2Dto {
     ConvertTableToRange {
         /// Stable workbook-local table ID.
         table_id: u32,
-    },
-    /// Widens a table by columns, naming each new column from the text in its header cell.
-    WidenTableColumns {
-        /// Stable workbook-local table ID.
-        table_id: u32,
-        /// New full table range in A1 notation, which keeps the current rows and contains the
-        /// current range.
-        range: String,
-    },
-    /// Widens a sheet-level autoFilter by columns and aligns its hidden `_xlnm._FilterDatabase`
-    /// name.
-    WidenSheetAutoFilter {
-        /// Case-insensitive sheet name.
-        sheet: String,
-        /// New filter range in A1 notation, which keeps the current rows and contains the current
-        /// range.
-        range: String,
     },
 }
 

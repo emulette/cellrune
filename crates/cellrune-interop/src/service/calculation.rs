@@ -119,23 +119,6 @@ impl WorkbookSession {
         }))
     }
 
-    /// Returns the exact delta that installing a completed request would commit.
-    ///
-    /// # Errors
-    ///
-    /// Returns a stable cancellation, stale-result, or cursor-limit error without changing the
-    /// session.
-    pub fn preview_recalculation(
-        &self,
-        completed: &CompletedRecalculation,
-    ) -> Result<CalculationDeltaDto, InteropError> {
-        self.require_active_recalculation(completed.request_id)?;
-        let delta = self.engine.preview_install(&completed.completed)?;
-        Ok(calculation_delta(&delta, &|id| {
-            self.result_cell_reference(id)
-        }))
-    }
-
     /// Calculates and installs a stateful full or incremental result delta.
     ///
     /// # Errors

@@ -1845,7 +1845,6 @@ mod tests {
         let range = |start: &str, end: &str| {
             crate::CellRange::new(address(start), address(end)).expect("table range")
         };
-        let row = |index: u32| crate::Row::new(index).expect("row");
         let value = |result: CellValue| Some(CalculationCellResult::Value(result));
         let missing = vec![value(CellValue::Error(ExcelError::Reference))];
         let total = |sum: f64| vec![value(number(sum))];
@@ -1863,12 +1862,8 @@ mod tests {
                 total(1140.0),
             ),
             (
-                WorkbookChange::resize_table_rows(table, row(2), row(5)).expect("resize"),
+                WorkbookChange::set_table_range(table, range("H1", "I5")),
                 total(140.0),
-            ),
-            (
-                WorkbookChange::resize_table_rows(table, row(2), row(6)).expect("resize"),
-                total(1140.0),
             ),
             (
                 WorkbookChange::convert_table_to_range(table),

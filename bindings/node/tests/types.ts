@@ -264,7 +264,7 @@ async function check(): Promise<void> {
   authored?.tabColor?.kind.toUpperCase();
   const presentation: readonly WorkbookChangeV2[] = [
     { kind: "setFrozenPane", sheet: "Sheet1", rows: 1, columns: 0 },
-    { kind: "widenSheetAutoFilter", sheet: "Sheet1", range: "A1:C3" },
+    { kind: "setTableRange", tableId: 1, range: "A1:C3" },
     {
       kind: "setPhonetics",
       sheet: "Sheet1",

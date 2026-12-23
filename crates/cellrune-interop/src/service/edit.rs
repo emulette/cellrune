@@ -755,15 +755,6 @@ fn table_change(
             TableColumnId::new(column_id)?,
             TableColumnName::new(new_name)?,
         ),
-        TableChangeV2Dto::ResizeTableRows {
-            table_id,
-            first_data_row,
-            last_data_row,
-        } => WorkbookChange::resize_table_rows(
-            TableId::new(table_id)?,
-            Row::new(first_data_row)?,
-            Row::new(last_data_row)?,
-        )?,
         TableChangeV2Dto::CreateTable { sheet, range, name } => WorkbookChange::create_table(
             converter.resolve(&sheet)?,
             parse_range(&range)?,
@@ -774,15 +765,6 @@ fn table_change(
         }
         TableChangeV2Dto::ConvertTableToRange { table_id } => {
             WorkbookChange::convert_table_to_range(TableId::new(table_id)?)
-        }
-        TableChangeV2Dto::WidenTableColumns { table_id, range } => {
-            WorkbookChange::widen_table_columns(TableId::new(table_id)?, parse_range(&range)?)
-        }
-        TableChangeV2Dto::WidenSheetAutoFilter { sheet, range } => {
-            WorkbookChange::widen_sheet_auto_filter(
-                converter.resolve(&sheet)?,
-                parse_range(&range)?,
-            )
         }
     })
 }

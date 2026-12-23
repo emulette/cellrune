@@ -1084,8 +1084,8 @@ carries an inverse that removes the sheet through workbook_apply_changes_v2.",
         description = "Atomically apply an ordered edit-schema-v2 batch after checking \
 expected_revision. It accepts every unchanged v1 operation plus table operations: create_table \
 over a range whose first row is its header, and by stable ID rename_table, rename_table_column, \
-resize_table_rows, set_table_range to grow or shrink a table by rows and columns, \
-widen_table_columns, and convert_table_to_range; sheet autoFilter widening; and the \
+set_table_range to grow or shrink a table by rows and columns, and \
+convert_table_to_range; and the \
 presentation-only set_cell_format, set_column_width, set_row_height, set_frozen_pane, \
 set_phonetics, and clear_phonetics operations, which keep the semantic revision; and the data \
 validation operations, which keep it too: set_data_validation with a rule in the shape \

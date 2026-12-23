@@ -99,21 +99,4 @@ impl SheetAutoFilter {
             filtered_column_ids: remapped(&self.filtered_column_ids),
         })
     }
-
-    /// Returns this filter over `range`, which keeps its rows and contains its columns, with each
-    /// filter column renumbered from the new first column.
-    pub(crate) fn widened(&self, range: CellRange) -> Self {
-        let shift = self.range.start().column().get() - range.start().column().get();
-        let shifted = |column_ids: &[u32]| {
-            column_ids
-                .iter()
-                .map(|column_id| column_id + shift)
-                .collect()
-        };
-        Self {
-            range,
-            filter_column_ids: shifted(&self.filter_column_ids),
-            filtered_column_ids: shifted(&self.filtered_column_ids),
-        }
-    }
 }

@@ -267,15 +267,6 @@ pub enum WorkbookChange {
         /// New column name.
         new_name: TableColumnName,
     },
-    /// Changes only the inclusive data-body row range of one table.
-    ResizeTableRows {
-        /// Target table.
-        table_id: TableId,
-        /// First one-based data-body row.
-        first_data_row: Row,
-        /// Last one-based data-body row.
-        last_data_row: Row,
-    },
     /// Creates a table over a range whose first row is its header, as Excel's Format as Table
     /// does.
     ///
@@ -309,7 +300,8 @@ pub enum WorkbookChange {
     /// Changes a table's range: its header row stays, its columns grow or shrink at either side,
     /// and its data rows grow or shrink above its totals row.
     ///
-    /// A new column is named by the text in its header cell. A removed column's cells keep their
+    /// A new column is named by the text in its header cell and has no calculated column formula;
+    /// new data rows get the formulas of the calculated columns. A removed column's cells keep their
     /// content, and a structured reference that names it, alone or as an end of a column range,
     /// becomes `#REF!`, as Excel does.
     ///
@@ -321,29 +313,16 @@ pub enum WorkbookChange {
     /// the formulas of other sheets' validations, and the ranges of charts and conditional formats.
     ///
     /// Fails with [`crate::ValidationError::TableRangeInvalid`] when the range moves the header row,
-    /// keeps none of the columns, or leaves no data row, and with
+    /// keeps none of the columns, or leaves no data row, with
+    /// [`crate::ValidationError::TableRangeOverlap`] when new columns overlap a merged range, a
+    /// legacy array formula, or a spill range, and with
     /// [`crate::ValidationError::UnsupportedTableAuthoringMetadata`] when the columns change on a
-    /// query or XML table, on a table without a header row, or on one with filter criteria or a
-    /// sort state.
+    /// query or XML table or on a table without a header row, or when columns leave a table with
+    /// filter criteria or a sort state.
     SetTableRange {
         /// Target table.
         table_id: TableId,
         /// New full table range, header and totals rows included.
-        range: CellRange,
-    },
-    /// Widens one table by columns, naming each new column from the text in its header cell.
-    WidenTableColumns {
-        /// Target table.
-        table_id: TableId,
-        /// New full table range, which keeps the current rows and contains the current range.
-        range: CellRange,
-    },
-    /// Widens a sheet-level auto-filter by columns and aligns its hidden `_xlnm._FilterDatabase`
-    /// name.
-    WidenSheetAutoFilter {
-        /// Target sheet.
-        sheet_id: SheetId,
-        /// New filter range, which keeps the current rows and contains the current range.
         range: CellRange,
     },
     /// Creates, changes, or, with `None`, removes the sheet-level auto-filter, keeping the hidden
@@ -849,30 +828,6 @@ impl WorkbookChange {
         }
     }
 
-    /// Constructs a stable-ID table data-row resize.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ValidationError::TableDataRowsReversed`] when the first data row is after the
-    /// last data row.
-    pub fn resize_table_rows(
-        table_id: TableId,
-        first_data_row: Row,
-        last_data_row: Row,
-    ) -> Result<Self, ValidationError> {
-        if first_data_row > last_data_row {
-            return Err(ValidationError::TableDataRowsReversed {
-                first_data_row: first_data_row.get(),
-                last_data_row: last_data_row.get(),
-            });
-        }
-        Ok(Self::ResizeTableRows {
-            table_id,
-            first_data_row,
-            last_data_row,
-        })
-    }
-
     /// Constructs a table creation over `range`, named `name` or by default.
     pub const fn create_table(
         sheet_id: SheetId,
@@ -894,16 +849,6 @@ impl WorkbookChange {
     /// Constructs a table range change.
     pub const fn set_table_range(table_id: TableId, range: CellRange) -> Self {
         Self::SetTableRange { table_id, range }
-    }
-
-    /// Constructs a stable-ID table column widening.
-    pub const fn widen_table_columns(table_id: TableId, range: CellRange) -> Self {
-        Self::WidenTableColumns { table_id, range }
-    }
-
-    /// Constructs a sheet-level auto-filter column widening.
-    pub const fn widen_sheet_auto_filter(sheet_id: SheetId, range: CellRange) -> Self {
-        Self::WidenSheetAutoFilter { sheet_id, range }
     }
 
     /// Constructs a sheet-level auto-filter creation, change, or, with `None`, removal.

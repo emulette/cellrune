@@ -1165,8 +1165,8 @@ def assert_surface_authoring() -> None:
     receipt = workbook.apply_changes_v2(
         revision,
         [
-            {"kind": "widen_table_columns", "table_id": 1, "range": "A1:C3"},
-            {"kind": "widen_sheet_auto_filter", "sheet": "Filter", "range": "A1:C3"},
+            {"kind": "set_table_range", "table_id": 1, "range": "A1:C3"},
+            {"kind": "set_sheet_auto_filter", "sheet": "Filter", "range": "A1:C3"},
         ],
     )
     assert receipt["changed_table_ids"] == [1]
@@ -1853,10 +1853,9 @@ def main() -> None:
                 "new_name": table_contract["new_column_name"],
             },
             {
-                "kind": "resize_table_rows",
+                "kind": "set_table_range",
                 "table_id": table_contract["table_id"],
-                "first_data_row": table_contract["first_data_row"],
-                "last_data_row": table_contract["last_data_row"],
+                "range": table_contract["expected_range"],
             },
         ],
     )

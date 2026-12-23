@@ -5,8 +5,6 @@
   "column_id": 2,
   "new_display_name": "Orders",
   "new_column_name": "Gross Amount",
-  "first_data_row": 2,
-  "last_data_row": 4,
   "expected_range": "A1:C5",
   "expected_header_address": "B1",
   "empty_table_id": 2,

@@ -229,6 +229,9 @@ pub(super) fn rename_table_column(
     Ok(true)
 }
 
+/// Changes the data rows of a table to `first_data_row..=last_data_row`, filling calculated columns
+/// down and moving the totals row, and reports whether they changed. The caller has checked that the
+/// rows are in order, below the header, and that the table has at most one header and totals row.
 pub(super) fn resize_table_rows(
     sheets: &mut [Sheet],
     edit: TableResizeEdit<'_, '_, '_>,
@@ -243,13 +246,6 @@ pub(super) fn resize_table_rows(
         materialization_budget,
     } = edit;
     rewrite_budget.check_cancelled()?;
-    if first_data_row > last_data_row {
-        return Err(ValidationError::TableDataRowsReversed {
-            first_data_row: first_data_row.get(),
-            last_data_row: last_data_row.get(),
-        }
-        .into());
-    }
     let (sheet_index, table_index) = table_location(locations, table_id)?;
     let old_table = sheets[sheet_index].tables()[table_index].clone();
     if old_table.data_range().is_some_and(|old_data_range| {
@@ -257,20 +253,6 @@ pub(super) fn resize_table_rows(
             && old_data_range.end().row() == last_data_row
     }) {
         return Ok(false);
-    }
-    if old_table.header_row_count() > 1 || old_table.totals_row_count() > 1 {
-        return Err(ValidationError::UnsupportedTableAuthoringMetadata {
-            table_id: table_id.get(),
-        }
-        .into());
-    }
-    if first_data_row.get() <= old_table.header_row_count() {
-        return Err(ValidationError::TableResizeHeaderUnderflow {
-            table_id: table_id.get(),
-            first_data_row: first_data_row.get(),
-            header_row_count: old_table.header_row_count(),
-        }
-        .into());
     }
     let mut resized = old_table.clone();
     resized

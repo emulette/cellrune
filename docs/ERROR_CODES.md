@@ -191,18 +191,13 @@ These codes come from the `cellrune` crate. Interop, Python, Node.js, and MCP re
 | `validation.invalid_table_totals_metadata` | A table column contains inconsistent totals metadata. |
 | `validation.unknown_table_id` | A draft operation references an unknown table ID. |
 | `validation.unknown_table_column_id` | A draft operation references an unknown table column ID. |
-| `validation.table_data_rows_reversed` | A table resize declares reversed data rows. |
-| `validation.table_resize_header_underflow` | A table resize cannot place its header above the first data row. |
 | `validation.table_materialization_collision` | Table materialization would overwrite non-equivalent worksheet content. |
 | `validation.unsupported_table_authoring_metadata` | Table metadata cannot be safely authored. |
-| `validation.table_totals_cell_occupied` | A table widening adds a column whose totals-row cell is not empty. |
-| `validation.sheet_auto_filter_not_found` | A draft operation targets a sheet without a sheet-level auto-filter. |
+| `validation.table_totals_cell_occupied` | A table range change adds a column whose totals-row cell is not empty. |
 | `validation.sheet_auto_filter_overlaps_table` | A sheet-level auto-filter and a table would overlap. |
-| `validation.column_widening_range_invalid` | A column widening changes the row span or does not contain the current range. |
-| `validation.column_widening_overlap` | Widened columns overlap a merged range, legacy array formula, or declared spill range. |
 | `validation.formula_syntax_invalid` | A formula an edit enters in a cell or a defined name cannot be parsed. |
 | `validation.formula_rewrite_parse_failed` | A target-related formula could not be parsed for typed rewriting. |
-| `validation.table_range_overlap` | A table range overlaps a merged range or legacy array formula. |
+| `validation.table_range_overlap` | A table range overlaps a merged range, legacy array formula, or spill range. |
 | `validation.table_range_invalid` | A table range drops its header row, leaves the table's columns, or holds no row below the header. |
 | `validation.data_validation_ranges_invalid` | A data validation rule applies to no range, or to more than 32,767 ranges. |
 | `validation.data_validation_formula_missing` | A data validation rule lacks a formula its type and operator need. |

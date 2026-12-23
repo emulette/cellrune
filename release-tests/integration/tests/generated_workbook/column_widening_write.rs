@@ -18,7 +18,7 @@ const SORT_STATE: &str =
 #[test]
 fn widening_a_sheet_auto_filter_right_keeps_its_filter_and_moves_the_filter_database_name() {
     let (output, reopened) = widen(|document| {
-        WorkbookChange::widen_sheet_auto_filter(sheet_id(document, "Data"), range("B1:F10"))
+        WorkbookChange::set_sheet_auto_filter(sheet_id(document, "Data"), Some(range("B1:F10")))
     });
 
     assert!(
@@ -46,7 +46,7 @@ fn widening_a_sheet_auto_filter_right_keeps_its_filter_and_moves_the_filter_data
 #[test]
 fn widening_a_sheet_auto_filter_left_renumbers_its_filter_columns() {
     let (output, reopened) = widen(|document| {
-        WorkbookChange::widen_sheet_auto_filter(sheet_id(document, "Data"), range("A1:D10"))
+        WorkbookChange::set_sheet_auto_filter(sheet_id(document, "Data"), Some(range("A1:D10")))
     });
 
     let shifted = FILTER_COLUMNS
@@ -72,8 +72,7 @@ fn widening_a_sheet_auto_filter_left_renumbers_its_filter_columns() {
 fn widening_a_table_right_adds_its_header_as_a_column_with_a_fresh_id() {
     let source = open();
     assert_eq!(number_at(source.workbook(), "G1"), 3.0);
-    let (output, reopened) =
-        widen(|_| WorkbookChange::widen_table_columns(table_id(), range("B1:E4")));
+    let (output, reopened) = widen(|_| WorkbookChange::set_table_range(table_id(), range("B1:E4")));
 
     let table_xml = support::part_text(&output, TABLE_PART);
     assert!(table_xml.contains(r#"ref="B1:E4""#), "{table_xml}");
@@ -104,8 +103,7 @@ fn widening_a_table_right_adds_its_header_as_a_column_with_a_fresh_id() {
 
 #[test]
 fn widening_a_table_on_both_sides_inserts_columns_in_order_and_renumbers_its_filter() {
-    let (output, reopened) =
-        widen(|_| WorkbookChange::widen_table_columns(table_id(), range("A1:E4")));
+    let (output, reopened) = widen(|_| WorkbookChange::set_table_range(table_id(), range("A1:E4")));
 
     let table_xml = support::part_text(&output, TABLE_PART);
     assert!(

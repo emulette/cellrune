@@ -17,6 +17,10 @@ fn address(value: &str) -> CellAddress {
     CellAddress::from_a1(value).expect("valid cell address")
 }
 
+fn range(start: &str, end: &str) -> CellRange {
+    CellRange::new(address(start), address(end)).expect("range")
+}
+
 fn formula(value: &str) -> FormulaCell {
     FormulaCell::new(
         FormulaDialect::ExcelA1,
@@ -549,12 +553,7 @@ fn table_rename_column_rename_and_resize_are_one_stable_atomic_vertical() {
                 column_id,
                 TableColumnName::new("Gross.Amount").expect("new column name"),
             ),
-            WorkbookChange::resize_table_rows(
-                table_id,
-                Row::new(2).expect("first data row"),
-                Row::new(5).expect("last data row"),
-            )
-            .expect("resize"),
+            WorkbookChange::set_table_range(table_id, range("A1", "B6")),
         ]))
         .expect("table edit");
     assert_eq!(receipt.changed_table_ids(), [table_id]);
@@ -666,12 +665,7 @@ fn table_edit_collision_is_atomic() {
                 table_id,
                 TableName::new("Orders").expect("new table name"),
             ),
-            WorkbookChange::resize_table_rows(
-                table_id,
-                Row::new(2).expect("first"),
-                Row::new(5).expect("last"),
-            )
-            .expect("resize"),
+            WorkbookChange::set_table_range(table_id, range("A1", "B6")),
         ]))
         .expect_err("collision");
     assert!(matches!(
@@ -700,12 +694,7 @@ fn table_resize_shrinks_without_deleting_cells_outside_the_new_range() {
         .apply_changes(EditBatch::new([
             WorkbookChange::clear_cell(sheet_id, address("A3")),
             WorkbookChange::clear_cell(sheet_id, address("B3")),
-            WorkbookChange::resize_table_rows(
-                table_id,
-                Row::new(2).expect("first"),
-                Row::new(2).expect("last"),
-            )
-            .expect("resize"),
+            WorkbookChange::set_table_range(table_id, range("A1", "B3")),
         ]))
         .expect("shrink");
 
@@ -746,12 +735,10 @@ fn header_only_table_can_expand_and_materialize_calculated_columns() {
     let mut draft = empty_table_draft();
     let table_id = TableId::new(1).expect("table ID");
     let receipt = draft
-        .apply_changes(EditBatch::new([WorkbookChange::resize_table_rows(
+        .apply_changes(EditBatch::new([WorkbookChange::set_table_range(
             table_id,
-            Row::new(2).expect("first"),
-            Row::new(3).expect("last"),
-        )
-        .expect("resize")]))
+            range("A1", "B3"),
+        )]))
         .expect("expand empty table");
     assert_eq!(receipt.changed_table_ids(), [table_id]);
     let table = draft.workbook().table_by_id(table_id).expect("table");
@@ -784,12 +771,10 @@ fn table_resize_materialization_limit_fails_before_installation() {
     let error = session
         .apply_changes(
             original_revision,
-            EditBatch::new([WorkbookChange::resize_table_rows(
+            EditBatch::new([WorkbookChange::set_table_range(
                 TableId::new(1).expect("table ID"),
-                Row::new(2).expect("first"),
-                Row::new(3).expect("last"),
-            )
-            .expect("resize")]),
+                range("A1", "B3"),
+            )]),
         )
         .expect_err("second formula cell exceeds the limit");
     assert!(matches!(
@@ -953,12 +938,10 @@ fn table_authoring_rejects_invalid_targets_names_and_overlap_atomically() {
             },
         ),
         (
-            draft.apply_changes(EditBatch::new([WorkbookChange::resize_table_rows(
+            draft.apply_changes(EditBatch::new([WorkbookChange::set_table_range(
                 table_id,
-                Row::new(2).expect("first"),
-                Row::new(7).expect("last"),
-            )
-            .expect("resize")])),
+                range("A1", "B8"),
+            )])),
             ValidationError::OverlappingTables {
                 sheet_id: 1,
                 first_table_id: 1,
@@ -987,23 +970,19 @@ fn table_authoring_fails_closed_for_unsupported_multirow_materialization() {
         Err(ValidationError::UnsupportedTableAuthoringMetadata { table_id: 1 })
     ));
     assert!(matches!(
-        multi_header.apply_changes(EditBatch::new([WorkbookChange::resize_table_rows(
+        multi_header.apply_changes(EditBatch::new([WorkbookChange::set_table_range(
             table_id,
-            Row::new(3).expect("first"),
-            Row::new(5).expect("last"),
-        )
-        .expect("resize")])),
+            range("A1", "B5")
+        )])),
         Err(ValidationError::UnsupportedTableAuthoringMetadata { table_id: 1 })
     ));
 
     let mut multi_totals = table_draft_with_row_counts(1, 2);
     assert!(matches!(
-        multi_totals.apply_changes(EditBatch::new([WorkbookChange::resize_table_rows(
+        multi_totals.apply_changes(EditBatch::new([WorkbookChange::set_table_range(
             table_id,
-            Row::new(2).expect("first"),
-            Row::new(4).expect("last"),
-        )
-        .expect("resize")])),
+            range("A1", "B6")
+        )])),
         Err(ValidationError::UnsupportedTableAuthoringMetadata { table_id: 1 })
     ));
 }

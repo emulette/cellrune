@@ -1097,12 +1097,6 @@ export type WorkbookChangeV2 =
       readonly newName: string;
     }
   | {
-      readonly kind: "resizeTableRows";
-      readonly tableId: number;
-      readonly firstDataRow: number;
-      readonly lastDataRow: number;
-    }
-  | {
       /**
        * Creates a table whose header is the range's first row, named `name` or `Table` and the
        * next number; the receipt's `changedTableIds` holds its ID.
@@ -1119,18 +1113,6 @@ export type WorkbookChangeV2 =
       readonly range: string;
     }
   | { readonly kind: "convertTableToRange"; readonly tableId: number }
-  | {
-      readonly kind: "widenTableColumns";
-      readonly tableId: number;
-      /** New full table range, which keeps the current rows and contains the current range. */
-      readonly range: string;
-    }
-  | {
-      readonly kind: "widenSheetAutoFilter";
-      readonly sheet: string;
-      /** New filter range, which keeps the current rows and contains the current range. */
-      readonly range: string;
-    }
   | {
       readonly kind: "setFrozenPane";
       readonly sheet: string;

@@ -28,13 +28,12 @@ use super::table_convert::convert_table_to_range;
 use super::table_create::create_table;
 use super::table_edit::{
     TableEditState, TableFormulaEdit, TableResizeEdit, rename_table, rename_table_column,
-    resize_table_rows, table_header_column, table_header_edit_error, table_locations,
+    table_header_column, table_header_edit_error, table_locations,
 };
 use super::table_range::set_table_range;
 use super::validation_edit::{
     clear_data_validations, remove_data_validation, set_data_validation, set_data_validations,
 };
-use super::widen_edit::{align_filter_database_name, widen_sheet_auto_filter, widen_table_columns};
 use super::{
     BatchExecutionError, EditBatch, EditReceipt, TableMaterializationBudget, WorkbookChange,
 };
@@ -924,35 +923,6 @@ impl WorkbookDraft {
                         semantic_changed = true;
                     }
                 }
-                WorkbookChange::ResizeTableRows {
-                    table_id,
-                    first_data_row,
-                    last_data_row,
-                } => {
-                    if resize_table_rows(
-                        &mut sheets,
-                        TableResizeEdit {
-                            state: TableEditState {
-                                mutations: &mut cell_mutations,
-                                changed_cells: &mut changed_cells,
-                                calculation_changed_cells: &mut calculation_changed_cells,
-                                touched_sheets: &mut touched_sheets,
-                                changed_table_ids: &mut changed_table_ids,
-                                presentation: &presentation,
-                                source: SourceCells::new(source_workbook, &grid_histories),
-                            },
-                            locations: &table_locations,
-                            rewrite_budget,
-                            materialization_budget,
-                        },
-                        *table_id,
-                        *first_data_row,
-                        *last_data_row,
-                    )? {
-                        table_edited = true;
-                        semantic_changed = true;
-                    }
-                }
                 WorkbookChange::CreateTable {
                     sheet_id,
                     range,
@@ -1057,36 +1027,6 @@ impl WorkbookDraft {
                         workbook_changed = true;
                         table_edited = true;
                         semantic_changed = true;
-                    }
-                }
-                WorkbookChange::WidenTableColumns { table_id, range } => {
-                    let previous = table_range(&sheets, *table_id);
-                    if widen_table_columns(&mut sheets, &table_locations, *table_id, *range)? {
-                        inverse_seed
-                            .steps
-                            .extend(previous.map(|range| UndoStep::TableRange {
-                                table_id: *table_id,
-                                range,
-                            }));
-                        changed_table_ids.insert(*table_id);
-                        table_edited = true;
-                        semantic_changed = true;
-                    }
-                }
-                WorkbookChange::WidenSheetAutoFilter { sheet_id, range } => {
-                    let sheet = sheet_by_id_mut(&mut sheets, *sheet_id)?;
-                    let previous = sheet.auto_filter().map(SheetAutoFilter::range);
-                    if widen_sheet_auto_filter(sheet, *range)? {
-                        inverse_seed.steps.push(UndoStep::AutoFilter {
-                            sheet_id: *sheet_id,
-                            range: previous,
-                        });
-                        touched_sheets.insert(*sheet_id);
-                        semantic_changed = true;
-                        if align_filter_database_name(sheet, &mut defined_names)? {
-                            workbook_changed = true;
-                            topology_changed = true;
-                        }
                     }
                 }
                 WorkbookChange::SetSheetAutoFilter { sheet_id, range } => {
@@ -1475,11 +1415,7 @@ impl WorkbookDraft {
         let calculation_metadata_changed = calculation_metadata_changed
             || (batch.changes().iter().any(|change| {
                 is_table_change(change)
-                    || matches!(
-                        change,
-                        WorkbookChange::SetSheetAutoFilter { .. }
-                            | WorkbookChange::WidenSheetAutoFilter { .. }
-                    )
+                    || matches!(change, WorkbookChange::SetSheetAutoFilter { .. })
                     || grid_change(change).is_ok_and(|edit| edit.is_some())
             }) && filtered_rows_changed(&self.workbook, &next.workbook));
         // The inverse is built before the batch is installed, so a cancelled build leaves the
@@ -1616,11 +1552,9 @@ fn is_table_change(change: &WorkbookChange) -> bool {
         change,
         WorkbookChange::RenameTable { .. }
             | WorkbookChange::RenameTableColumn { .. }
-            | WorkbookChange::ResizeTableRows { .. }
             | WorkbookChange::CreateTable { .. }
             | WorkbookChange::ConvertTableToRange { .. }
             | WorkbookChange::SetTableRange { .. }
-            | WorkbookChange::WidenTableColumns { .. }
     )
 }
 

@@ -99,9 +99,6 @@ const MESSAGE_INVALID_TABLE_TOTALS_METADATA: &str =
     "table totals label, function, and formula metadata are inconsistent";
 const MESSAGE_UNKNOWN_TABLE_ID: &str = "workbook does not contain the requested table ID";
 const MESSAGE_UNKNOWN_TABLE_COLUMN_ID: &str = "table does not contain the requested column ID";
-const MESSAGE_TABLE_DATA_ROWS_REVERSED: &str = "table data row start must not be after its end";
-const MESSAGE_TABLE_RESIZE_HEADER_UNDERFLOW: &str =
-    "table data row start cannot accommodate the declared header rows";
 const MESSAGE_TABLE_MATERIALIZATION_COLLISION: &str =
     "table materialization would overwrite non-equivalent worksheet content";
 const MESSAGE_UNSUPPORTED_TABLE_AUTHORING_METADATA: &str =
@@ -121,13 +118,8 @@ const MESSAGE_DATA_VALIDATION_INDEX_OUT_OF_RANGE: &str =
     "the sheet has no data validation rule at the requested index";
 const MESSAGE_DATA_VALIDATION_OVERLAPS_UNMODELED_RULE: &str =
     "a data validation edit would change cells of a rule the workbook model does not hold";
-const MESSAGE_SHEET_AUTO_FILTER_NOT_FOUND: &str =
-    "worksheet does not declare a sheet-level auto-filter";
 const MESSAGE_SHEET_AUTO_FILTER_OVERLAPS_TABLE: &str =
     "a sheet-level auto-filter must not overlap a table";
-const MESSAGE_COLUMN_WIDENING_RANGE_INVALID: &str =
-    "a widened range must keep the current rows and contain the current range";
-const MESSAGE_COLUMN_WIDENING_OVERLAP: &str = "widened columns must not overlap a merged range, legacy array formula, or declared spill range";
 const MESSAGE_FORMULA_SYNTAX_INVALID: &str = "an entered formula cannot be parsed";
 const MESSAGE_FORMULA_REWRITE_PARSE_FAILED: &str =
     "a formula the edit must rewrite could not be parsed for typed rewriting";
@@ -160,7 +152,7 @@ const MESSAGE_NUMBER_FORMAT_BUILTIN_ID: &str = "built-in number format ID must b
 const MESSAGE_NUMBER_FORMAT_CUSTOM_ID: &str = "custom number format ID must be at least 164";
 const MESSAGE_NUMBER_FORMAT_CODE_EMPTY: &str = "custom number format code must not be empty";
 const MESSAGE_TABLE_RANGE_OVERLAP: &str =
-    "a table range overlaps a merged range or legacy array formula";
+    "a table range overlaps a merged range, legacy array formula, or spill range";
 const MESSAGE_TABLE_RANGE_INVALID: &str = "a table range must keep its header row, overlap the table's columns, and hold a row below the header";
 const MESSAGE_DEFINED_NAME_RENAME_SHADOWED: &str =
     "a defined name in the other scope already uses the new name";
@@ -319,29 +311,19 @@ pub enum ValidationErrorCode {
     UnknownTableId,
     /// A draft operation references an unknown table column ID.
     UnknownTableColumnId,
-    /// A table resize declares reversed data rows.
-    TableDataRowsReversed,
-    /// A table resize cannot place its header above the first data row.
-    TableResizeHeaderUnderflow,
     /// Table materialization would overwrite non-equivalent worksheet content.
     TableMaterializationCollision,
     /// Table metadata cannot be safely authored.
     UnsupportedTableAuthoringMetadata,
-    /// A table widening adds a column whose totals-row cell is not empty.
+    /// A table range change adds a column whose totals-row cell is not empty.
     TableTotalsCellOccupied,
-    /// A draft operation targets a sheet without a sheet-level auto-filter.
-    SheetAutoFilterNotFound,
     /// A sheet-level auto-filter and a table would overlap.
     SheetAutoFilterOverlapsTable,
-    /// A column widening changes the row span or does not contain the current range.
-    ColumnWideningRangeInvalid,
-    /// Widened columns overlap a merged range, legacy array formula, or declared spill range.
-    ColumnWideningOverlap,
     /// A formula an edit enters cannot be parsed.
     FormulaSyntaxInvalid,
     /// A target-related formula could not be parsed for typed rewriting.
     FormulaRewriteParseFailed,
-    /// A table range overlaps a merged range or legacy array formula.
+    /// A table range overlaps a merged range, legacy array formula, or spill range.
     TableRangeOverlap,
     /// A table range has no row below its header, or a new range moves the header row or keeps none of the table's columns.
     TableRangeInvalid,
@@ -487,17 +469,12 @@ impl ValidationErrorCode {
             Self::InvalidTableTotalsMetadata => "validation.invalid_table_totals_metadata",
             Self::UnknownTableId => "validation.unknown_table_id",
             Self::UnknownTableColumnId => "validation.unknown_table_column_id",
-            Self::TableDataRowsReversed => "validation.table_data_rows_reversed",
-            Self::TableResizeHeaderUnderflow => "validation.table_resize_header_underflow",
             Self::TableMaterializationCollision => "validation.table_materialization_collision",
             Self::UnsupportedTableAuthoringMetadata => {
                 "validation.unsupported_table_authoring_metadata"
             }
             Self::TableTotalsCellOccupied => "validation.table_totals_cell_occupied",
-            Self::SheetAutoFilterNotFound => "validation.sheet_auto_filter_not_found",
             Self::SheetAutoFilterOverlapsTable => "validation.sheet_auto_filter_overlaps_table",
-            Self::ColumnWideningRangeInvalid => "validation.column_widening_range_invalid",
-            Self::ColumnWideningOverlap => "validation.column_widening_overlap",
             Self::FormulaSyntaxInvalid => "validation.formula_syntax_invalid",
             Self::FormulaRewriteParseFailed => "validation.formula_rewrite_parse_failed",
             Self::TableRangeOverlap => "validation.table_range_overlap",
@@ -850,22 +827,6 @@ pub enum ValidationError {
         /// Missing column identifier.
         column_id: u32,
     },
-    /// A table resize declares a first data row below its last data row.
-    TableDataRowsReversed {
-        /// Rejected first data row.
-        first_data_row: u32,
-        /// Rejected last data row.
-        last_data_row: u32,
-    },
-    /// A table resize cannot place declared header rows above its first data row.
-    TableResizeHeaderUnderflow {
-        /// Target table.
-        table_id: u32,
-        /// Rejected first data row.
-        first_data_row: u32,
-        /// Declared header row count.
-        header_row_count: u32,
-    },
     /// Table materialization would overwrite non-equivalent worksheet content.
     TableMaterializationCollision {
         /// Target table.
@@ -882,7 +843,7 @@ pub enum ValidationError {
         /// Target table.
         table_id: u32,
     },
-    /// A table widening adds a column whose totals-row cell is not empty.
+    /// A table range change adds a column whose totals-row cell is not empty.
     TableTotalsCellOccupied {
         /// Target table.
         table_id: u32,
@@ -891,28 +852,12 @@ pub enum ValidationError {
         /// One-based column of the totals cell.
         column: u32,
     },
-    /// A draft operation targets a sheet that declares no sheet-level auto-filter.
-    SheetAutoFilterNotFound {
-        /// Target sheet.
-        sheet_id: u32,
-    },
     /// A sheet-level auto-filter and a table on one worksheet would overlap.
     SheetAutoFilterOverlapsTable {
         /// Worksheet containing both ranges.
         sheet_id: u32,
         /// Overlapping table.
         table_id: u32,
-    },
-    /// A column widening changes the row span or does not contain the current range.
-    ColumnWideningRangeInvalid,
-    /// Widened columns overlap a merged range, legacy array formula, or declared spill range.
-    ColumnWideningOverlap {
-        /// Worksheet containing the overlap.
-        sheet_id: u32,
-        /// One-based top row of the overlapped range.
-        row: u32,
-        /// One-based left column of the overlapped range.
-        column: u32,
     },
     /// A formula an edit enters in a cell or a defined name cannot be parsed. A formula read from a
     /// file is kept, and is an error when it is calculated.
@@ -935,7 +880,7 @@ pub enum ValidationError {
         /// Stable workbook owner context for the rejected formula, when available.
         owner: Option<String>,
     },
-    /// A table range overlaps a merged range or legacy array formula.
+    /// A table range overlaps a merged range, legacy array formula, or spill range.
     TableRangeOverlap {
         /// Sheet holding the overlapped range.
         sheet_id: u32,
@@ -1219,10 +1164,6 @@ impl ValidationError {
             Self::InvalidTableTotalsMetadata => ValidationErrorCode::InvalidTableTotalsMetadata,
             Self::UnknownTableId { .. } => ValidationErrorCode::UnknownTableId,
             Self::UnknownTableColumnId { .. } => ValidationErrorCode::UnknownTableColumnId,
-            Self::TableDataRowsReversed { .. } => ValidationErrorCode::TableDataRowsReversed,
-            Self::TableResizeHeaderUnderflow { .. } => {
-                ValidationErrorCode::TableResizeHeaderUnderflow
-            }
             Self::TableMaterializationCollision { .. } => {
                 ValidationErrorCode::TableMaterializationCollision
             }
@@ -1230,12 +1171,9 @@ impl ValidationError {
                 ValidationErrorCode::UnsupportedTableAuthoringMetadata
             }
             Self::TableTotalsCellOccupied { .. } => ValidationErrorCode::TableTotalsCellOccupied,
-            Self::SheetAutoFilterNotFound { .. } => ValidationErrorCode::SheetAutoFilterNotFound,
             Self::SheetAutoFilterOverlapsTable { .. } => {
                 ValidationErrorCode::SheetAutoFilterOverlapsTable
             }
-            Self::ColumnWideningRangeInvalid => ValidationErrorCode::ColumnWideningRangeInvalid,
-            Self::ColumnWideningOverlap { .. } => ValidationErrorCode::ColumnWideningOverlap,
             Self::FormulaSyntaxInvalid { .. } => ValidationErrorCode::FormulaSyntaxInvalid,
             Self::FormulaRewriteParseFailed { .. } => {
                 ValidationErrorCode::FormulaRewriteParseFailed
@@ -1529,21 +1467,6 @@ impl fmt::Display for ValidationError {
                 formatter,
                 "{MESSAGE_UNKNOWN_TABLE_COLUMN_ID}: table {table_id}, column {column_id}"
             ),
-            Self::TableDataRowsReversed {
-                first_data_row,
-                last_data_row,
-            } => write!(
-                formatter,
-                "{MESSAGE_TABLE_DATA_ROWS_REVERSED}: {first_data_row}..{last_data_row}"
-            ),
-            Self::TableResizeHeaderUnderflow {
-                table_id,
-                first_data_row,
-                header_row_count,
-            } => write!(
-                formatter,
-                "{MESSAGE_TABLE_RESIZE_HEADER_UNDERFLOW}: table {table_id}, first data row {first_data_row}, header rows {header_row_count}"
-            ),
             Self::TableMaterializationCollision {
                 table_id,
                 sheet_id,
@@ -1565,26 +1488,9 @@ impl fmt::Display for ValidationError {
                 formatter,
                 "{MESSAGE_TABLE_TOTALS_CELL_OCCUPIED}: table {table_id}, row {row}, column {column}"
             ),
-            Self::SheetAutoFilterNotFound { sheet_id } => {
-                write!(
-                    formatter,
-                    "{MESSAGE_SHEET_AUTO_FILTER_NOT_FOUND}: {sheet_id}"
-                )
-            }
             Self::SheetAutoFilterOverlapsTable { sheet_id, table_id } => write!(
                 formatter,
                 "{MESSAGE_SHEET_AUTO_FILTER_OVERLAPS_TABLE}: sheet {sheet_id}, table {table_id}"
-            ),
-            Self::ColumnWideningRangeInvalid => {
-                formatter.write_str(MESSAGE_COLUMN_WIDENING_RANGE_INVALID)
-            }
-            Self::ColumnWideningOverlap {
-                sheet_id,
-                row,
-                column,
-            } => write!(
-                formatter,
-                "{MESSAGE_COLUMN_WIDENING_OVERLAP}: sheet {sheet_id}, row {row}, column {column}"
             ),
             Self::FormulaSyntaxInvalid {
                 parse_code,

@@ -2,7 +2,7 @@ use crate::workbook::{NonWorksheetTabs, WorkbookSnapshotInput};
 use crate::{
     CalculationHints, CellAddress, CellContent, CellRange, CellValue, DataValidation,
     DataValidationType, DateSystem, DefinedName, DefinedNameScope, EditBatch, FormulaCell,
-    FormulaDialect, FormulaMetadata, FormulaText, NumberFormat, Provenance, SavedResult,
+    FormulaDialect, FormulaMetadata, FormulaText, NumberFormat, Provenance, Row, SavedResult,
     SharedFormulaRole, Sheet, SheetId, SheetName, SheetVisibility, Table, TableColumn,
     TableFormula, TableId, TableName, TableType, ValidationError, WorkbookChange, WorkbookDraft,
     WorkbookSnapshot, WorkbookSource,
@@ -562,24 +562,36 @@ fn data_validations_that_cover_the_data_rows_change_with_them() {
 #[test]
 fn undoing_a_row_change_brings_back_what_it_changed_and_nothing_else() {
     // `A2:A5` covers the data rows only once the table has grown, so shrinking it back changes a
-    // reference the change never touched.
+    // reference the change never touched, and so does growing it back over `B2`, all that is left
+    // of its rows after the last one is deleted.
     let cells = ["SUM(A2:A3)", "SUM(A2:A5)"]
         .map(|text| formula_cell(text, FormulaMetadata::Normal))
         .to_vec();
-    let rules = ["A2:A3", "D2:D5"]
+    let rules = ["A2:A3", "B2:B2", "D2:D5"]
         .map(|text| {
             DataValidation::new(vec![range(text)], DataValidationType::Custom).with_formula1("TRUE")
         })
         .to_vec();
     let names = ["S1!$A$2:$A$3", "S1!$A$2:$A$5"];
     let original = covered_draft("A1:B3", 0, cells, Vec::new(), &names, rules);
-    let mut draft = original.clone();
-    let receipt = set(&mut draft, "A1:B5").expect("resize");
-    assert_ne!(covered_formulas(&draft), covered_formulas(&original));
-    let inverse = receipt.inverse().expect("inverse").changes().to_vec();
-    draft
-        .apply_changes(EditBatch::new(inverse))
-        .expect("inverse applies");
-    assert_eq!(covered_formulas(&draft), covered_formulas(&original));
-    assert_eq!(validations(&draft), validations(&original));
+    let last = Row::new(3).expect("row");
+    let sheet = original.workbook().sheets()[0].id();
+    for change in [
+        WorkbookChange::set_table_range(TABLE(), range("A1:B5")),
+        WorkbookChange::delete_rows(sheet, last, last).expect("deletion"),
+    ] {
+        let mut draft = original.clone();
+        let receipt = draft
+            .apply_changes(EditBatch::new([change]))
+            .expect("change");
+        assert_ne!(covered_formulas(&draft), covered_formulas(&original));
+        let inverse = receipt.inverse().expect("inverse");
+        assert_eq!(inverse.unrestored(), []);
+        draft
+            .apply_changes(EditBatch::new(inverse.changes().to_vec()))
+            .expect("inverse applies");
+        assert_eq!(covered_formulas(&draft), covered_formulas(&original));
+        assert_eq!(validations(&draft), validations(&original));
+        assert_eq!(columns(&draft), columns(&original));
+    }
 }

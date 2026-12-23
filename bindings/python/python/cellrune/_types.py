@@ -888,13 +888,6 @@ class RenameTableColumnChange(TypedDict):
     new_name: str
 
 
-class ResizeTableRowsChange(TypedDict):
-    kind: Literal["resize_table_rows"]
-    table_id: int
-    first_data_row: int
-    last_data_row: int
-
-
 class CreateTableChangeOptions(TypedDict, total=False):
     name: str | None
 
@@ -914,18 +907,6 @@ class SetTableRangeChange(TypedDict):
 class ConvertTableToRangeChange(TypedDict):
     kind: Literal["convert_table_to_range"]
     table_id: int
-
-
-class WidenTableColumnsChange(TypedDict):
-    kind: Literal["widen_table_columns"]
-    table_id: int
-    range: str
-
-
-class WidenSheetAutoFilterChange(TypedDict):
-    kind: Literal["widen_sheet_auto_filter"]
-    sheet: str
-    range: str
 
 
 FontUnderlineName = Literal[
@@ -1376,12 +1357,9 @@ WorkbookChangeV2 = (
     WorkbookChange
     | RenameTableChange
     | RenameTableColumnChange
-    | ResizeTableRowsChange
     | CreateTableChange
     | SetTableRangeChange
     | ConvertTableToRangeChange
-    | WidenTableColumnsChange
-    | WidenSheetAutoFilterChange
     | SetCellFormatChange
     | SetColumnWidthChange
     | SetRowHeightChange

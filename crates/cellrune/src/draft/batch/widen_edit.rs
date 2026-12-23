@@ -1,40 +1,27 @@
 use super::table_edit::{TableLocations, ranges_overlap, table_header_edit_error, table_location};
 use crate::{
     Cell, CellAddress, CellContent, CellRange, CellValue, Column, DefinedName, DefinedNameScope,
-    FormulaText, Sheet, Table, TableColumn, TableColumnName, TableId, TableType, ValidationError,
+    FormulaText, Sheet, Table, TableColumn, TableColumnName, TableId, ValidationError,
     case_insensitive_eq,
 };
 
 /// The hidden sheet-scoped name Excel keeps equal to the sheet-level auto-filter range.
 pub(super) const FILTER_DATABASE_NAME: &str = "_xlnm._FilterDatabase";
 
-/// Widens one table by columns and reports whether its range changed.
+/// Widens one table by columns.
 ///
 /// Each new column is named by the text constant in its header cell and has no calculated
-/// column formula. Its totals-row cell, when the table has one, must be empty.
+/// column formula. Its totals-row cell, when the table has one, must be empty. `range` has the rows
+/// of the table's range and contains it, and the table is a worksheet table with one header row.
 pub(super) fn widen_table_columns(
     sheets: &mut [Sheet],
     locations: &TableLocations,
     table_id: TableId,
     range: CellRange,
-) -> Result<bool, ValidationError> {
+) -> Result<(), ValidationError> {
     let (sheet_index, table_index) = table_location(locations, table_id)?;
     let sheet = &sheets[sheet_index];
     let table = &sheet.tables()[table_index];
-    if range == table.range() {
-        return Ok(false);
-    }
-    validate_widening(table.range(), range)?;
-    // New column names come from the one header row, and a query or XML table owns its columns
-    // through parts this edit does not rewrite.
-    if table.table_type() != TableType::Worksheet
-        || table.header_row_count() != 1
-        || table.totals_row_count() > 1
-    {
-        return Err(ValidationError::UnsupportedTableAuthoringMetadata {
-            table_id: table_id.get(),
-        });
-    }
     if let Some(other) = sheet
         .tables()
         .iter()
@@ -58,39 +45,7 @@ pub(super) fn widen_table_columns(
     validate_added_columns(sheet, table.range(), range)?;
     let columns = widened_columns(sheet, table, range)?;
     sheets[sheet_index].tables_mut()[table_index].widen_columns(range, columns);
-    Ok(true)
-}
-
-/// Widens the sheet-level auto-filter by columns and reports whether its range changed.
-///
-/// Filter columns keep their settings and are renumbered from the new first column.
-pub(super) fn widen_sheet_auto_filter(
-    sheet: &mut Sheet,
-    range: CellRange,
-) -> Result<bool, ValidationError> {
-    let filter = sheet
-        .auto_filter()
-        .ok_or(ValidationError::SheetAutoFilterNotFound {
-            sheet_id: sheet.id().get(),
-        })?;
-    if range == filter.range() {
-        return Ok(false);
-    }
-    validate_widening(filter.range(), range)?;
-    if let Some(table) = sheet
-        .tables()
-        .iter()
-        .find(|table| ranges_overlap(range, table.range()))
-    {
-        return Err(ValidationError::SheetAutoFilterOverlapsTable {
-            sheet_id: sheet.id().get(),
-            table_id: table.id().get(),
-        });
-    }
-    validate_added_columns(sheet, filter.range(), range)?;
-    let widened = filter.widened(range);
-    sheet.set_auto_filter(Some(widened));
-    Ok(true)
+    Ok(())
 }
 
 /// Points the sheet's hidden `_xlnm._FilterDatabase` name at its auto-filter range and reports
@@ -133,17 +88,6 @@ pub(super) fn align_filter_database_name(
     Ok(true)
 }
 
-fn validate_widening(current: CellRange, range: CellRange) -> Result<(), ValidationError> {
-    if range.start().row() != current.start().row()
-        || range.end().row() != current.end().row()
-        || range.start().column() > current.start().column()
-        || range.end().column() < current.end().column()
-    {
-        return Err(ValidationError::ColumnWideningRangeInvalid);
-    }
-    Ok(())
-}
-
 /// Rejects new columns that overlap a merged range, a legacy array formula, or a declared spill
 /// range. Content already inside the current range is the source's and stays accepted.
 fn validate_added_columns(
@@ -175,7 +119,7 @@ fn validate_added_columns(
             .chain(sheet.array_formula_ranges().values())
             .find(|blocking| ranges_overlap(added, **blocking))
         {
-            return Err(ValidationError::ColumnWideningOverlap {
+            return Err(ValidationError::TableRangeOverlap {
                 sheet_id: sheet.id().get(),
                 row: blocking.start().row().get(),
                 column: blocking.start().column().get(),

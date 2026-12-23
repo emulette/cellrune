@@ -288,15 +288,6 @@ fn change_dto(change: &WorkbookChange, sheets: &mut InverseSheets) -> Option<Wor
             column_id: column_id.get(),
             new_name: new_name.as_str().to_owned(),
         }),
-        WorkbookChange::ResizeTableRows {
-            table_id,
-            first_data_row,
-            last_data_row,
-        } => WorkbookChangeV2Dto::Table(TableChangeV2Dto::ResizeTableRows {
-            table_id: table_id.get(),
-            first_data_row: first_data_row.get(),
-            last_data_row: last_data_row.get(),
-        }),
         WorkbookChange::SetCellFormat {
             sheet_id,
             address,

@@ -131,7 +131,7 @@ reported, and a `WriteReport` lists its first 100 write `diagnostics`.
 `checkFormula(sheet, formula)` parses a formula without writing it and reports where it fails or
 what it calls and refers to, and `evaluateFormula(sheet, address, formula)` calculates it as if
 entered in a cell without changing the workbook. `applyChangesV2` retains every v1 edit shape and adds stable-ID table rename,
-table-column rename, and table-row resize operations with `changedTableIds` in its receipt.
+table-column rename, and table range operations with `changedTableIds` in its receipt.
 `save()` returns a `WriteReport` whose `outputSha256` is the SHA-256 of the exact verified output
 archive bytes. It is an output identity, not the input document hash.
 `saveEdits()` and `editsToBytes()` write only the edits of a workbook opened from a file, without
@@ -156,8 +156,7 @@ cell fonts, fills, borders, and alignments with column widths and row heights, a
 `applyChangesV2` takes `setCellFormat`, `setColumnWidth`, and `setRowHeight` changes; a
 `setCellFormat` font, border, or alignment sets only the properties it gives, and its fill replaces
 the whole fill.
-It also takes the
-`widenTableColumns` and `widenSheetAutoFilter` widening edits, and the presentation-only
+It also takes the presentation-only
 `setFrozenPane`, `setPhonetics`, and `clearPhonetics` changes. Summaries report a sheet's
 `frozenPane` when it has one, and `phonetics(sheet, { offset, limit })` pages through its phonetic
 runs. A limit failure carries its figures in `error.details.limit`, and an unavailable result that

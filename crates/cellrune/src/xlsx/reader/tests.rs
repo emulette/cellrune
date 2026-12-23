@@ -3962,12 +3962,7 @@ fn filter_and_sort_ranges_outside_their_owner_keep_the_table() {
     let mut draft = WorkbookDraft::from_document(&document);
     draft
         .apply_changes(EditBatch::new([
-            WorkbookChange::resize_table_rows(
-                table_id,
-                crate::Row::new(2).expect("first"),
-                crate::Row::new(7).expect("last"),
-            )
-            .expect("resize"),
+            WorkbookChange::set_table_range(table_id, cell_range("A1", "C7")),
             WorkbookChange::rename_table_column(
                 table_id,
                 TableColumnId::new(2).expect("column"),
@@ -4920,12 +4915,7 @@ fn cells_created_by_table_and_dynamic_formula_edits_take_their_row_or_column_sty
                 TableColumnId::new(1).expect("column ID"),
                 TableColumnName::new("Area").expect("column name"),
             ),
-            WorkbookChange::resize_table_rows(
-                table_id,
-                crate::Row::new(2).expect("first row"),
-                crate::Row::new(4).expect("last row"),
-            )
-            .expect("resize"),
+            WorkbookChange::set_table_range(table_id, cell_range("A1", "B4")),
         ]))
         .expect("table edits");
     let calculation = calculate_workbook(draft.workbook(), crate::CalculationOptions::default());

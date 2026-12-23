@@ -59,6 +59,8 @@ pub(super) fn set_table_range(
     {
         return Err(ValidationError::TableRangeInvalid.into());
     }
+    // New column names come from the one header row, and a query or XML table owns its columns
+    // through parts this edit does not rewrite.
     let columns_change = range.start().column() != current.start().column()
         || range.end().column() != current.end().column();
     if table.header_row_count() > 1
@@ -127,7 +129,8 @@ pub(super) fn set_table_range(
             CellAddress::new(current.start().row(), range.start().column()),
             CellAddress::new(current.end().row(), range.end().column()),
         );
-        changed |= widen_table_columns(sheets, locations, table_id, widened)?;
+        widen_table_columns(sheets, locations, table_id, widened)?;
+        changed = true;
     }
 
     let old_last_data_row = current.end().row().get() - table.totals_row_count();

@@ -793,10 +793,9 @@ fn table_authoring_v2_is_available_as_a_separate_stdio_contract() {
                     "new_name": contract["new_column_name"]
                 },
                 {
-                    "kind": "resize_table_rows",
+                    "kind": "set_table_range",
                     "table_id": contract["table_id"],
-                    "first_data_row": contract["first_data_row"],
-                    "last_data_row": contract["last_data_row"]
+                    "range": contract["expected_range"]
                 }
             ]
         }),
@@ -2268,8 +2267,8 @@ fn surface_authoring_edits_and_limit_figures_are_stdio_visible() {
             "session_id": session_id,
             "expected_revision": revision,
             "changes": [
-                {"kind": "widen_table_columns", "table_id": 1, "range": "A1:C3"},
-                {"kind": "widen_sheet_auto_filter", "sheet": "Filter", "range": "A1:C3"},
+                {"kind": "set_table_range", "table_id": 1, "range": "A1:C3"},
+                {"kind": "set_sheet_auto_filter", "sheet": "Filter", "range": "A1:C3"},
                 {"kind": "set_frozen_pane", "sheet": "Filter", "rows": 1, "columns": 1},
                 {"kind": "clear_phonetics", "sheet": "Data", "address": "D2"}
             ]

@@ -301,22 +301,6 @@ function serializeWorkbookChangeV2(change, index) {
         column_id: change.columnId,
         new_name: requiredChangeString(change.newName, index, "newName"),
       };
-    case "resizeTableRows":
-      requireNonNegativeInteger(change.tableId, `changes[${index}].tableId`);
-      requireNonNegativeInteger(
-        change.firstDataRow,
-        `changes[${index}].firstDataRow`,
-      );
-      requireNonNegativeInteger(
-        change.lastDataRow,
-        `changes[${index}].lastDataRow`,
-      );
-      return {
-        kind: "resize_table_rows",
-        table_id: change.tableId,
-        first_data_row: change.firstDataRow,
-        last_data_row: change.lastDataRow,
-      };
     case "createTable":
       return {
         kind: "create_table",
@@ -336,19 +320,6 @@ function serializeWorkbookChangeV2(change, index) {
       return {
         kind: "convert_table_to_range",
         table_id: change.tableId,
-      };
-    case "widenTableColumns":
-      requireNonNegativeInteger(change.tableId, `changes[${index}].tableId`);
-      return {
-        kind: "widen_table_columns",
-        table_id: change.tableId,
-        range: requiredChangeString(change.range, index, "range"),
-      };
-    case "widenSheetAutoFilter":
-      return {
-        kind: "widen_sheet_auto_filter",
-        sheet: requiredChangeString(change.sheet, index, "sheet"),
-        range: requiredChangeString(change.range, index, "range"),
       };
     default:
       return serializeWorkbookChange(change, index);
@@ -400,15 +371,9 @@ const V2_CHANGE_KEYS = new Map([
   ],
   ["renameTable", ["kind", "tableId", "newDisplayName"]],
   ["renameTableColumn", ["kind", "tableId", "columnId", "newName"]],
-  [
-    "resizeTableRows",
-    ["kind", "tableId", "firstDataRow", "lastDataRow"],
-  ],
   ["createTable", ["kind", "sheet", "range", "name"]],
   ["setTableRange", ["kind", "tableId", "range"]],
   ["convertTableToRange", ["kind", "tableId"]],
-  ["widenTableColumns", ["kind", "tableId", "range"]],
-  ["widenSheetAutoFilter", ["kind", "sheet", "range"]],
 ]);
 
 function validateV2ChangeKeys(change, index) {

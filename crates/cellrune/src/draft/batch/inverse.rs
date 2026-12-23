@@ -27,7 +27,7 @@ use crate::{
 /// cells, formulas, number and cell formats, merged ranges, defined names, sheet names, visibility,
 /// and tab colors, table names and data rows, row heights, column widths, hidden rows and columns,
 /// outlines, hyperlinks, and notes, and the data validation rules of a sheet a data validation edit
-/// changed. [`Self::unrestored`] lists the content they cannot bring back.
+/// or a change of a table's rows changed. [`Self::unrestored`] lists the content they cannot bring back.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EditInverse {
     changes: Vec<WorkbookChange>,
@@ -376,6 +376,7 @@ pub(super) fn edit_inverse(
         changes.extend(undo);
     }
 
+    let mut validation_sheets = seed.validation_sheets;
     // Sheet and table renames rewrite formulas and header cells, and a table resize may write
     // cells, so they apply before the cells are compared.
     let mut renames = Vec::new();
@@ -392,7 +393,12 @@ pub(super) fn edit_inverse(
             renames.push(WorkbookChange::rename_sheet(target, sheet.name().clone()));
         }
     }
-    renames.extend(table_changes(before, &restored, &recreated));
+    renames.extend(table_changes(
+        before,
+        &restored,
+        &recreated,
+        &mut validation_sheets,
+    ));
     if !apply(&mut restored, renames.clone(), cancelled)? {
         return Ok(None);
     }
@@ -436,8 +442,7 @@ pub(super) fn edit_inverse(
 
     // Data validation edits split, shorten, remove, and reorder rules, which only the whole list
     // brings back.
-    let validations = seed
-        .validation_sheets
+    let validations = validation_sheets
         .iter()
         .filter_map(|sheet_id| {
             let sheet = before.workbook().sheet_by_id(*sheet_id)?;
@@ -701,14 +706,21 @@ fn undoing_change(sheet_id: SheetId, edit: GridEdit) -> Option<WorkbookChange> {
     })
 }
 
-/// Returns the renames and data-row resizes that bring each table back.
+/// Returns the renames and data-row changes that bring each table back, and adds the sheets of the
+/// tables whose rows change to `validation_sheets`, as their validations change with the rows.
 fn table_changes(
     before: &WorkbookDraft,
     restored: &WorkbookDraft,
     recreated: &Recreated,
+    validation_sheets: &mut BTreeSet<SheetId>,
 ) -> Vec<WorkbookChange> {
     let mut changes = Vec::new();
-    for table in before.workbook().sheets().iter().flat_map(Sheet::tables) {
+    for (sheet, table) in before
+        .workbook()
+        .sheets()
+        .iter()
+        .flat_map(|sheet| sheet.tables().iter().map(move |table| (sheet, table)))
+    {
         let table_id = recreated.table(table.id());
         let Some(current) = restored.workbook().table_by_id(table_id) else {
             continue;
@@ -736,12 +748,14 @@ fn table_changes(
                 ));
             }
         }
-        if let (Some(data), Some(current_data)) = (table.data_range(), current.data_range())
-            && data != current_data
-            && let Ok(resize) =
-                WorkbookChange::resize_table_rows(table_id, data.start().row(), data.end().row())
-        {
-            changes.push(resize);
+        let (range, current) = (table.range(), current.range());
+        let rows = CellRange::from_ordered(
+            current.start(),
+            CellAddress::new(range.end().row(), current.end().column()),
+        );
+        if range.start().row() == current.start().row() && rows != current {
+            changes.push(WorkbookChange::set_table_range(table_id, rows));
+            validation_sheets.insert(sheet.id());
         }
     }
     changes
