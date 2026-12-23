@@ -10,6 +10,13 @@ inventories, and measurements belong in the linked documentation rather than in 
 
 ## [Unreleased]
 
+### Changed
+
+- A `LOOKUP` that finds its value past the end of a result reference shorter than its lookup vector
+  is unavailable instead of `#N/A`, as Excel reads the cells beyond the reference.
+- An approximate `MATCH`, `VLOOKUP`, or `HLOOKUP`, a `LOOKUP`, and a binary `XMATCH` read only the
+  cells their search visits, so fewer cells count toward `max_array_cells`.
+
 ### Fixed
 
 - Committing a preview, or installing a prepared edit batch, no longer drops a data validation rule
@@ -31,6 +38,23 @@ inventories, and measurements belong in the linked documentation rather than in 
 - Text beginning with a space, such as `" 2024-01-10"`, is no longer read as a date or a time,
   except by `VALUE`, `DATEVALUE`, and `TIMEVALUE`.
 - `VALUE` of a blank cell is 0, and `COMPLEX` takes an empty suffix as an omitted one.
+- `VLOOKUP`, `HLOOKUP`, `XLOOKUP`, and `XMATCH` no longer find a blank cell when looking up 0, empty
+  text, or `FALSE`; a blank lookup value still finds one in `XLOOKUP` and `XMATCH`.
+- Approximate `MATCH`, `VLOOKUP`, and `HLOOKUP` find the last of several equal values, as `LOOKUP`
+  does, and pass over blank cells and values of another type.
+- Approximate `MATCH`, `VLOOKUP`, `HLOOKUP`, and `LOOKUP`, and `XLOOKUP` and `XMATCH` with a binary
+  search, read values in the order Excel does, so they find what Excel finds in unsorted values too
+  and pass over errors.
+- `XLOOKUP` and `XMATCH` for the next smaller value no longer find a blank cell, and for the next
+  larger one order text, logical values, errors, and blank cells after numbers.
+- `XMATCH` and `XLOOKUP` in wildcard mode look up a value that is not text exactly instead of
+  finding nothing.
+- `MATCH` finds empty text, and takes a blank lookup value as 0, instead of returning `#N/A`.
+- `LOOKUP` takes a result vector of another length or direction than its lookup vector, or a lookup
+  array of several rows and columns with it, instead of returning `#N/A`.
+- The criterion `"="` counts blank cells only and `"<>"` counts empty text, `"*"` matches empty
+  text, and a criterion that is a blank cell is 0, in `COUNTIF(S)`, `SUMIF(S)`, `AVERAGEIF(S)`,
+  `MAXIFS`, and `MINIFS`; the database functions follow the first three.
 
 ## [0.2.2] - 2026-12-01
 

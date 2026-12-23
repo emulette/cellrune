@@ -230,7 +230,6 @@ pub(in crate::calculation) struct CriteriaIndex {
     starts: Vec<u32>,
     offsets: Vec<u32>,
     texts: Bits,
-    nonempty_texts: Bits,
 }
 
 impl CriteriaIndex {
@@ -246,7 +245,6 @@ impl CriteriaIndex {
         let mut keys = HashMap::new();
         let mut entries = Vec::with_capacity(cells as usize);
         let mut texts = Bits::new(cells);
-        let mut nonempty_texts = Bits::new(cells);
         let mut numbers = Vec::new();
         let mut number_cells = Vec::new();
         let numeric_text = engine.numeric_text();
@@ -273,9 +271,6 @@ impl CriteriaIndex {
                 Value::Logical(logical) => EqualityKey::Logical(logical),
                 Value::Text(text) => {
                     texts.set(offset);
-                    if !text.is_empty() {
-                        nonempty_texts.set(offset);
-                    }
                     if let Some(number) = numeric_text.number(&text) {
                         numbers.push((number, offset));
                     }
@@ -307,7 +302,6 @@ impl CriteriaIndex {
             starts,
             offsets,
             texts,
-            nonempty_texts,
         })
     }
 
@@ -332,7 +326,7 @@ impl CriteriaIndex {
             ExactCriterion::Text(text) => (
                 self.group(&EqualityKey::Text(text.as_str().into()))
                     .to_vec(),
-                Some(&self.nonempty_texts),
+                Some(&self.texts),
             ),
             ExactCriterion::Logical(logical) => {
                 (self.group(&EqualityKey::Logical(*logical)).to_vec(), None)

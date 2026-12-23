@@ -56,7 +56,7 @@ impl<'engine, 'workbook, 'scope> CriteriaRuntime<'engine, 'workbook, 'scope> {
     pub(super) fn compile_exact_equality(
         &mut self,
         value: &Value,
-    ) -> Result<Option<CompiledCriteria>, ErrorKind> {
+    ) -> Result<CompiledCriteria, ErrorKind> {
         let engine = self.engine;
         let context = self.context;
         CompiledCriteria::exact_equality_with_work(value, |units| {
@@ -118,11 +118,6 @@ impl<'engine, 'workbook, 'scope> CriteriaRuntime<'engine, 'workbook, 'scope> {
             Self::charge_cumulative(engine, context, units)
         })?;
         compare(left, right)
-    }
-
-    /// Polls cancellation at every few hundredth `index` of a scan.
-    pub(super) fn poll_cancellation_at(&self, index: u64) -> Result<(), ErrorKind> {
-        super::array_common::poll_cancellation_at(self.context, index)
     }
 
     pub(super) fn charge_work(&mut self, units: u64) -> Result<(), ErrorKind> {

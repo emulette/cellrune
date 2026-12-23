@@ -21,7 +21,10 @@ enum CompiledCriteriaRhs {
     EqualityText(CompiledWildcardPattern),
     OrderedText(String),
     Logical(bool),
+    /// Blank cells (`"="`).
     Blank,
+    /// Blank cells and empty text (`""`).
+    Empty,
     Error(ErrorKind),
 }
 
@@ -90,7 +93,8 @@ fn compile_operator_and_value(
         Value::Error(kind) => Ok((CriteriaOp::Eq, CompiledCriteriaRhs::Error(*kind))),
         Value::Number(number) => Ok((CriteriaOp::Eq, CompiledCriteriaRhs::Number(*number))),
         Value::Logical(logical) => Ok((CriteriaOp::Eq, CompiledCriteriaRhs::Logical(*logical))),
-        Value::Blank => Ok((CriteriaOp::Eq, CompiledCriteriaRhs::Blank)),
+        // A blank cell is the number 0 (Windows Excel 16.0.20326 `COUNTIF(A1:A3,B1)`).
+        Value::Blank => Ok((CriteriaOp::Eq, CompiledCriteriaRhs::Number(0.0))),
         Value::Text(text) => {
             charge_preprocessing(&mut on_work)?;
             let (op, rest) = if let Some(rest) = text.strip_prefix("<>") {
@@ -108,7 +112,9 @@ fn compile_operator_and_value(
             } else {
                 (CriteriaOp::Eq, text.as_str())
             };
-            let rhs = if rest.is_empty() {
+            let rhs = if text.is_empty() {
+                CompiledCriteriaRhs::Empty
+            } else if rest.is_empty() {
                 CompiledCriteriaRhs::Blank
             } else if let Some(number) = numeric_text.number(rest) {
                 CompiledCriteriaRhs::Number(number)
@@ -129,26 +135,27 @@ fn compile_operator_and_value(
 impl CompiledCriteria {
     /// The exact equality of a `MATCH` lookup: text matches text case-insensitively and with
     /// wildcards, and a number matches number cells only (`MATCH(5,{"5";5},0)` is 2, Mac Excel
-    /// 16.114).
+    /// 16.114). A blank lookup value is 0.
     pub fn exact_equality_with_work(
         value: &Value,
         mut on_work: impl FnMut(u64) -> Result<(), ErrorKind>,
-    ) -> Result<Option<Self>, ErrorKind> {
+    ) -> Result<Self, ErrorKind> {
         let rhs = match value {
+            Value::Blank => CompiledCriteriaRhs::Number(0.0),
             Value::Number(number) => CompiledCriteriaRhs::Number(*number),
             Value::Logical(logical) => CompiledCriteriaRhs::Logical(*logical),
             Value::Text(text) => {
                 charge_preprocessing(&mut on_work)?;
                 CompiledCriteriaRhs::EqualityText(CompiledWildcardPattern::compile_precharged(text))
             }
-            Value::Blank | Value::Error(_) => return Ok(None),
+            Value::Error(kind) => return Err(*kind),
         };
-        Ok(Some(Self {
+        Ok(Self {
             op: CriteriaOp::Eq,
             rhs,
             equal_numbers: None,
             numeric_text: None,
-        }))
+        })
     }
 
     pub fn matches_with_work(
@@ -185,7 +192,8 @@ impl CompiledCriteria {
         text_numbers: bool,
     ) -> Result<bool, ErrorKind> {
         match &self.rhs {
-            CompiledCriteriaRhs::Blank => Ok(cell.is_blank_like()),
+            CompiledCriteriaRhs::Blank => Ok(matches!(cell, Value::Blank)),
+            CompiledCriteriaRhs::Empty => Ok(cell.is_blank_like()),
             CompiledCriteriaRhs::Number(expected) => {
                 let actual = match cell {
                     Value::Number(number) => Some(*number),
@@ -204,7 +212,7 @@ impl CompiledCriteria {
                 }))
             }
             CompiledCriteriaRhs::EqualityText(pattern) => match cell {
-                Value::Text(text) if !text.is_empty() => pattern.matches_with_work(text, on_work),
+                Value::Text(text) => pattern.matches_with_work(text, on_work),
                 _ => Ok(false),
             },
             CompiledCriteriaRhs::OrderedText(_) => {
@@ -249,7 +257,9 @@ impl CompiledCriteria {
                 cell,
                 Value::Logical(actual) if accept(actual.cmp(expected))
             )),
-            CompiledCriteriaRhs::Blank | CompiledCriteriaRhs::Error(_) => Ok(false),
+            CompiledCriteriaRhs::Blank
+            | CompiledCriteriaRhs::Empty
+            | CompiledCriteriaRhs::Error(_) => Ok(false),
         }
     }
 
@@ -257,7 +267,7 @@ impl CompiledCriteria {
     /// inequality, a wildcard pattern, a blank, or an error.
     ///
     /// A number matches number cells equal to it and text cells whose text reads as it.
-    /// A text matches nonempty text cells whose case-folded characters equal it. A logical matches
+    /// A text matches text cells whose case-folded characters equal it. A logical matches
     /// the equal logical.
     pub(in crate::calculation) fn exact_value(&self) -> Option<ExactCriterion> {
         if self.op != CriteriaOp::Eq {
@@ -274,6 +284,7 @@ impl CompiledCriteria {
             CompiledCriteriaRhs::Logical(logical) => Some(ExactCriterion::Logical(*logical)),
             CompiledCriteriaRhs::OrderedText(_)
             | CompiledCriteriaRhs::Blank
+            | CompiledCriteriaRhs::Empty
             | CompiledCriteriaRhs::Error(_) => None,
         }
     }
@@ -595,8 +606,7 @@ mod tests {
 
         let exact =
             CompiledCriteria::exact_equality_with_work(&Value::Text("a*".to_owned()), |_| Ok(()))
-                .expect("within budget")
-                .expect("text criterion");
+                .expect("within budget");
         assert_eq!(
             exact.matches_with_work(&Value::Text("alpha".to_owned()), |_| Ok(())),
             Ok(true)

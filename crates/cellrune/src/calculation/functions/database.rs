@@ -264,7 +264,7 @@ fn compile_criteria_table(
             let value = engine.read_reference_cell(context, cell)?;
             let condition = match header {
                 CriteriaHeader::Field(column) => {
-                    if value.is_blank_like() {
+                    if value == Value::Blank {
                         continue;
                     }
                     CriteriaCondition::Field {

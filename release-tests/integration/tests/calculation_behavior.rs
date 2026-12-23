@@ -4092,7 +4092,7 @@ fn reference_introspection_and_xmatch_preserve_engine_limits_and_upstream_issues
         &workbook_with_formulas(&[
             (1, 1, "1"),
             (2, 1, "MYSTERY()"),
-            (1, 2, "IFERROR(XMATCH(1,A1:A2),42)"),
+            (1, 2, "IFERROR(XMATCH(2,A1:A2),42)"),
         ]),
         CalculationOptions::default(),
     );
@@ -5383,7 +5383,7 @@ fn index_zero_materializes_row_column_and_complete_dynamic_arrays() {
 #[test]
 fn lookup_work_respects_the_function_iteration_budget() {
     let limits = CalculationLimits::default()
-        .with_max_function_iterations(7)
+        .with_max_function_iterations(2)
         .expect("nonzero LOOKUP iteration limit");
     let calculation = calculate_workbook(
         &workbook_with_formulas(&[(1, 1, "LOOKUP(4,{1,2,3,4})")]),
@@ -5391,6 +5391,17 @@ fn lookup_work_respects_the_function_iteration_budget() {
     );
 
     assert_issue(&calculation, 1, CalculationIssueCode::ResourceLimitExceeded);
+}
+
+#[test]
+fn lookup_past_its_result_reference_is_unavailable() {
+    // Excel reads the cells beyond the reference, which the formula does not depend on.
+    let calculation = calculate_workbook(
+        &workbook_with_formulas(&[(1, 1, "10"), (1, 2, "LOOKUP(9,{1;4;6;9},A1:A2)")]),
+        CalculationOptions::default(),
+    );
+
+    assert_issue(&calculation, 2, CalculationIssueCode::UnsupportedExpression);
 }
 
 #[test]

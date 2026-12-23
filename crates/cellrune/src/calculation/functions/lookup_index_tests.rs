@@ -278,13 +278,12 @@ fn indexed_lookups_return_and_charge_what_linear_searches_do() {
 }
 
 #[test]
-fn repeated_xmatch_lookup_and_inexact_xlookup_searches_index_their_ranges() {
+fn repeated_xmatch_descending_match_and_inexact_xlookup_searches_index_their_ranges() {
     let last = ROWS;
     for formula in [
-        format!("XMATCH(7,$G$1:$G${last})"),
-        format!("XMATCH(7,$G$1:$G${last},-1,2)"),
-        format!("LOOKUP(7,$G$1:$G${last},$B$1:$B${last})"),
-        format!("LOOKUP(7,$A$1:$B${last})"),
+        format!("XMATCH(12345,$G$1:$G${last})"),
+        format!("XMATCH(7,$G$1:$G${last},-1)"),
+        format!("MATCH(-999,$G$1:$G${last},-1)"),
         format!("XLOOKUP(7,$G$1:$G${last},$B$1:$B${last},,-1)"),
         format!("XLOOKUP(\"zzz\",$H$1:$H${last},$B$1:$B${last},,2,-1)"),
     ] {
@@ -367,12 +366,9 @@ fn a_result_written_inside_an_indexed_range_drops_the_index() {
     let index = std::sync::Arc::new(super::ExactLookupIndex {
         values: std::collections::HashMap::new(),
         blanks: None,
-        contains_nan: false,
-        engine_issue: None,
+        has_engine_issue: false,
         texts_before: vec![0; 41],
-        nonempty_texts_before: vec![0; 41],
-        blanks_before: vec![0; 41],
-        approximate: std::sync::OnceLock::new(),
+        descending: std::sync::OnceLock::new(),
         ranks: std::sync::OnceLock::new(),
     });
     cache.insert(area, std::sync::Arc::clone(&index));
@@ -390,16 +386,12 @@ fn a_result_written_inside_an_indexed_range_drops_the_index() {
 }
 
 fn empty_index(length: u32) -> std::sync::Arc<super::ExactLookupIndex> {
-    let prefix = vec![0; length as usize + 1];
     std::sync::Arc::new(super::ExactLookupIndex {
         values: std::collections::HashMap::new(),
         blanks: None,
-        contains_nan: false,
-        engine_issue: None,
-        texts_before: prefix.clone(),
-        nonempty_texts_before: prefix.clone(),
-        blanks_before: prefix,
-        approximate: std::sync::OnceLock::new(),
+        has_engine_issue: false,
+        texts_before: vec![0; length as usize + 1],
+        descending: std::sync::OnceLock::new(),
         ranks: std::sync::OnceLock::new(),
     })
 }
@@ -491,12 +483,9 @@ fn scans_of_computed_arrays_poll_cancellation_as_they_go() {
     );
     for call in [
         "MATCH(SEQUENCE(256)+4096,SEQUENCE(4096),0)",
-        "MATCH(SEQUENCE(256)+4096,SEQUENCE(4096),1)",
-        "LOOKUP(SEQUENCE(256)+4096,SEQUENCE(4096))",
+        "MATCH(-SEQUENCE(256),SEQUENCE(4096),-1)",
         "VLOOKUP(SEQUENCE(256)+4096,SEQUENCE(4096),1,FALSE)",
-        "VLOOKUP(SEQUENCE(256)+4096,SEQUENCE(4096),1,TRUE)",
         "HLOOKUP(SEQUENCE(1,256)+4096,SEQUENCE(1,4096),1,FALSE)",
-        "HLOOKUP(SEQUENCE(1,256)+4096,SEQUENCE(1,4096),1,TRUE)",
         "XMATCH(SEQUENCE(256)+4096,SEQUENCE(4096))",
         "XMATCH(SEQUENCE(256)+4096,SEQUENCE(4096),-1)",
     ] {

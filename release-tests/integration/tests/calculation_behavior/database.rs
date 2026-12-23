@@ -59,7 +59,8 @@ fn database_criteria_rows_are_or_groups_with_and_conditions() {
     let calculation = calculate_workbook(&workbook, CalculationOptions::default());
 
     assert_number(&calculation, 7, 50.0, 0.0);
-    assert_number(&calculation, 8, 60.0, 0.0);
+    // Empty text is the prefix of every text and of no number (Windows Excel 16.0.20326).
+    assert_number(&calculation, 8, 50.0, 0.0);
 }
 
 #[test]

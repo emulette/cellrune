@@ -27,6 +27,15 @@ impl<'array> VectorView<'array> {
         }
     }
 
+    /// The first row of `array` when `horizontal`, else its first column.
+    pub(super) const fn first_line(array: &'array Array, horizontal: bool) -> Self {
+        Self {
+            array,
+            length: if horizontal { array.cols } else { array.rows },
+            vertical: !horizontal,
+        }
+    }
+
     pub(super) const fn len(self) -> u32 {
         self.length
     }

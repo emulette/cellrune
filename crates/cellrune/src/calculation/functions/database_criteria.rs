@@ -58,7 +58,8 @@ impl CompiledDatabaseCriteria {
             Value::Text(text) => {
                 on_work(1)?;
                 let (op, rest, explicit_operator) = parse_operator(text);
-                let rhs = if rest.is_empty() {
+                // Bare empty text is the prefix of every text (Windows Excel 16.0.20326).
+                let rhs = if rest.is_empty() && explicit_operator {
                     DatabaseCriteriaRhs::Blank
                 } else if let Some(number) = numeric_text.number(rest) {
                     DatabaseCriteriaRhs::Number(number)
@@ -123,7 +124,7 @@ impl CompiledDatabaseCriteria {
         text_numbers: bool,
     ) -> Result<bool, ErrorKind> {
         match &self.rhs {
-            DatabaseCriteriaRhs::Blank => Ok(cell.is_blank_like()),
+            DatabaseCriteriaRhs::Blank => Ok(matches!(cell, Value::Blank)),
             DatabaseCriteriaRhs::Number(expected) => {
                 let actual = match cell {
                     Value::Number(number) => Some(*number),
@@ -139,7 +140,7 @@ impl CompiledDatabaseCriteria {
                 }))
             }
             DatabaseCriteriaRhs::EqualityText(pattern) => match cell {
-                Value::Text(text) if !text.is_empty() => pattern.matches_with_work(text, on_work),
+                Value::Text(text) => pattern.matches_with_work(text, on_work),
                 _ => Ok(false),
             },
             DatabaseCriteriaRhs::OrderedText(_) => {

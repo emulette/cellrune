@@ -1,24 +1,15 @@
 use super::kernel::LookupFunction;
-use std::borrow::Cow;
 
 use super::super::ast::Expr;
 use super::super::coerce::{to_logical, to_number};
-use super::super::eval::{Engine, EvalContext, RectCells};
+use super::super::eval::{Engine, EvalContext};
 use super::super::runtime::{Array, Rect};
 use super::super::value::{ErrorKind, Value, text_length};
 use super::super::{EXCEL_MAX_COLUMNS, EXCEL_MAX_ROWS};
-use super::criteria_runtime::CriteriaRuntime;
 use super::descriptor::DynamicReferenceKind;
 use super::elementwise::{Once, Pick};
 use super::lookup_common::VectorView;
-use super::lookup_index::{
-    LookupArea, SearchDirection, indexed_approximate_lookup_offset, indexed_lookup_offset,
-    indexed_typed_lookup_offset, indexed_xlookup_offset, record_full_read, record_linear_search,
-};
-use super::lookup_search::{
-    MatchMode, SearchMode, exact_lookup_pattern, find_match, lookup_offset,
-    scan_approximate_lookup, scan_equal_lookup, scan_exact_lookup,
-};
+use super::lookup_search::{CellLine, Line, MatchMode, SearchMode};
 use super::util::{required_number, required_text};
 use super::xmatch::{parse_match_mode, parse_search_mode};
 
@@ -210,220 +201,111 @@ fn lookup(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr]) -> Value
     if let Value::Error(kind) = lookup_value {
         return Value::Error(kind);
     }
-    // A reference whose lookup cells are indexed is searched without building its array;
-    // otherwise the array is built and the read recorded toward indexing them.
-    let lookup_array = match engine.written_reference_rect(context, &args[1]) {
-        Some(Ok(rect)) => {
-            let source = TypedLookupSource::new(engine, rect, args.len() == 3);
-            if let Some(source) = &source
-                && let Some(value) = indexed_lookup(engine, context, args, &lookup_value, source)
-            {
-                return value;
-            }
-            if let Some(source) = source {
-                record_full_read(engine, source.area);
-            }
-            engine.reference_array(context, rect)
-        }
-        Some(Err(_)) | None => engine.eval_array(context, &args[1]),
-    };
-    let lookup_array = match lookup_array {
-        Ok(array) => array,
-        Err(kind) => return Value::Error(kind),
-    };
-    match args.get(2) {
-        Some(result) => {
-            let result_array = match engine.eval_array(context, result) {
-                Ok(array) => array,
-                Err(kind) => return Value::Error(kind),
-            };
-            lookup_vector(engine, context, &lookup_value, &lookup_array, &result_array)
-        }
-        None => lookup_table(engine, context, &lookup_value, &lookup_array),
-    }
+    lookup_result(engine, context, &lookup_value, args).unwrap_or_else(Value::Error)
 }
 
-/// The reference LOOKUP searches: its lookup cells, and the cells reading it as an array reads.
-struct TypedLookupSource {
-    rect: Rect,
-    area: LookupArea,
-    /// Cells the array of the whole reference holds.
-    cells: u64,
-    /// For the array form, the offset of the result row or column from the lookup one.
-    result_offset: Option<u32>,
-}
-
-impl TypedLookupSource {
-    /// The source of a vector form's lookup vector or an array form's table, or `None` for a lookup
-    /// vector of several rows and columns.
-    fn new(engine: &Engine<'_>, rect: Rect, vector: bool) -> Option<Self> {
-        let rows = engine.operation_row_count([&rect]);
-        let columns = rect.width();
-        if rows == 0 || columns == 0 {
-            return None;
-        }
-        let cells = rows.checked_mul(columns)?;
-        let (horizontal, length, result_offset) = if vector {
-            match (columns, rows) {
-                (1, _) => (false, rows, None),
-                (_, 1) => (true, columns, None),
-                _ => return None,
-            }
-        } else if rows >= columns {
-            (false, rows, Some(u32::try_from(columns - 1).ok()?))
-        } else {
-            (true, columns, Some(u32::try_from(rows - 1).ok()?))
-        };
-        Some(Self {
-            rect,
-            area: LookupArea::new(rect, length, horizontal)?,
-            cells,
-            result_offset,
-        })
-    }
-}
-
-/// LOOKUP through the index of its lookup cells, or `None` when the caller must build the arrays,
-/// which then report the limit they reach. The arrays' reads are charged as building them charges.
-fn indexed_lookup(
-    engine: &Engine<'_>,
-    context: EvalContext<'_>,
-    args: &[Expr],
-    lookup: &Value,
-    source: &TypedLookupSource,
-) -> Option<Value> {
-    let found = indexed_typed_lookup_offset(engine, context, source.area, lookup)?;
-    let fits = |cells: u64| {
-        engine.ensure_array_cells(cells).is_ok()
-            && engine.remaining_reference_cells(context) >= cells
-    };
-    if !fits(source.cells) {
-        return None;
-    }
-    if let Err(kind) = engine.charge_reference_cells(context, source.cells) {
-        return Some(Value::Error(kind));
-    }
-    let length = source.area.length();
-    let result = match args.get(2) {
-        None => None,
-        Some(results) => Some(match engine.written_reference_rect(context, results) {
-            Some(Ok(rect)) => {
-                let results = TypedLookupSource::new(engine, rect, true);
-                match results {
-                    Some(results) if fits(results.cells) => {
-                        if let Err(kind) = engine.charge_reference_cells(context, results.cells) {
-                            return Some(Value::Error(kind));
-                        }
-                        LookupResults::Cells(results.area)
-                    }
-                    _ => match engine.reference_array(context, rect) {
-                        Ok(array) => LookupResults::Array(array),
-                        Err(kind) => return Some(Value::Error(kind)),
-                    },
-                }
-            }
-            Some(Err(_)) | None => match engine.eval_array(context, results) {
-                Ok(array) => LookupResults::Array(array),
-                Err(kind) => return Some(Value::Error(kind)),
-            },
-        }),
-    };
-    if let Some(LookupResults::Array(array)) = &result {
-        let Some(results) = VectorView::new(array) else {
-            return Some(Value::Error(ErrorKind::NA));
-        };
-        if results.len() != length {
-            return Some(Value::Error(ErrorKind::NA));
-        }
-    }
-    if let Some(LookupResults::Cells(area)) = &result
-        && area.length() != length
-    {
-        return Some(Value::Error(ErrorKind::NA));
-    }
-    if let Err(kind) = engine.ensure_function_iterations(u64::from(length) * 2) {
-        return Some(Value::Error(kind));
-    }
-    let offset = match found {
-        Ok(Some(offset)) => offset,
-        Ok(None) => return Some(Value::Error(ErrorKind::NA)),
-        Err(kind) => return Some(Value::Error(kind)),
-    };
-    let rect = source.rect;
-    Some(match result {
-        None => {
-            let result = source
-                .result_offset
-                .expect("the array form has a result line");
-            engine.cell_value(if source.area.is_horizontal() {
-                (rect.sheet, rect.row_start + result, rect.col_start + offset)
-            } else {
-                (rect.sheet, rect.row_start + offset, rect.col_start + result)
-            })
-        }
-        Some(LookupResults::Cells(area)) => engine.cell_value(area.cell(offset)),
-        Some(LookupResults::Array(array)) => VectorView::new(&array)
-            .expect("checked above")
-            .at(offset)
-            .clone(),
-    })
-}
-
-/// The results of LOOKUP's vector form: cells read as they are found, or a built array.
-enum LookupResults {
-    Cells(LookupArea),
+/// The cells or values `LOOKUP` searches or returns from.
+enum LookupSource {
+    Rect(Rect),
     Array(Array),
 }
 
-fn lookup_vector(
-    engine: &Engine<'_>,
-    context: EvalContext<'_>,
-    lookup: &Value,
-    keys: &Array,
-    results: &Array,
-) -> Value {
-    let Some(keys) = VectorView::new(keys) else {
-        return Value::Error(ErrorKind::NA);
-    };
-    let Some(results) = VectorView::new(results) else {
-        return Value::Error(ErrorKind::NA);
-    };
-    if keys.len() != results.len() {
-        return Value::Error(ErrorKind::NA);
+impl LookupSource {
+    fn read(engine: &Engine<'_>, context: EvalContext<'_>, expr: &Expr) -> Result<Self, ErrorKind> {
+        match engine.written_reference_rect(context, expr) {
+            Some(Ok(rect)) => Ok(Self::Rect(rect)),
+            Some(Err(_)) | None => engine.eval_array(context, expr).map(Self::Array),
+        }
     }
-    if let Err(kind) = engine.ensure_function_iterations(u64::from(keys.len()) * 2) {
-        return Value::Error(kind);
-    }
-    match lookup_offset(context, lookup, keys.len(), |offset| keys.at(offset)) {
-        Ok(Some(offset)) => results.at(offset).clone(),
-        Ok(None) => Value::Error(ErrorKind::NA),
-        Err(kind) => Value::Error(kind),
+
+    fn rows_and_columns(&self) -> (u64, u64) {
+        match self {
+            Self::Rect(rect) => (rect.height(), rect.width()),
+            Self::Array(array) => (array.rows.into(), array.cols.into()),
+        }
     }
 }
 
-fn lookup_table(
+/// `LOOKUP` searches the first column of a source at least as tall as it is wide, else its first
+/// row, and returns from the last column or row of it or from the result vector.
+fn lookup_result(
     engine: &Engine<'_>,
     context: EvalContext<'_>,
     lookup: &Value,
-    table: &Array,
-) -> Value {
-    let vertical = table.rows >= table.cols;
-    let length = if vertical { table.rows } else { table.cols };
-    if let Err(kind) = engine.ensure_function_iterations(u64::from(length) * 2) {
-        return Value::Error(kind);
+    args: &[Expr],
+) -> Result<Value, ErrorKind> {
+    let source = LookupSource::read(engine, context, &args[1])?;
+    let results = args
+        .get(2)
+        .map(|results| LookupSource::read(engine, context, results))
+        .transpose()?;
+    let (rows, columns) = source.rows_and_columns();
+    let horizontal = columns > rows;
+    let line = match &source {
+        LookupSource::Rect(rect) => Line::Cells(CellLine::new(engine, *rect, horizontal)?),
+        LookupSource::Array(array) => Line::Values(VectorView::first_line(array, horizontal)),
+    };
+    let (results, along_row) = match results {
+        Some(results) => match results.rows_and_columns() {
+            (1, _) => (results, true),
+            (_, 1) => (results, false),
+            _ => return Err(ErrorKind::NA),
+        },
+        None => (source_results(&source, horizontal), horizontal),
+    };
+    let offset = line.ascending(engine, context, lookup)?;
+    let (rows, columns) = results.rows_and_columns();
+    let length = if along_row { columns } else { rows };
+    match results {
+        // Excel reads on past a result reference shorter than the lookup vector, into cells the
+        // formula does not depend on here.
+        LookupSource::Rect(_) if u64::from(offset) >= length => Err(ErrorKind::Unsupported),
+        LookupSource::Rect(rect) if along_row => engine.read_reference_cell(
+            context,
+            (rect.sheet, rect.row_start, rect.col_start + offset),
+        ),
+        LookupSource::Rect(rect) => engine.read_reference_cell(
+            context,
+            (rect.sheet, rect.row_start + offset, rect.col_start),
+        ),
+        LookupSource::Array(array) => array
+            .data
+            .get(offset as usize)
+            .cloned()
+            .ok_or(ErrorKind::NA),
     }
-    let matched = lookup_offset(context, lookup, length, |offset| {
-        if vertical {
-            table.at(offset, 0)
-        } else {
-            table.at(0, offset)
+}
+
+/// The last row of `source` when `horizontal`, else its last column.
+fn source_results(source: &LookupSource, horizontal: bool) -> LookupSource {
+    match source {
+        LookupSource::Rect(rect) if horizontal => LookupSource::Rect(Rect {
+            row_start: rect.row_end,
+            whole_rows: false,
+            ..*rect
+        }),
+        LookupSource::Rect(rect) => LookupSource::Rect(Rect {
+            col_start: rect.col_end,
+            ..*rect
+        }),
+        LookupSource::Array(array) => {
+            let (rows, cols) = if horizontal {
+                (1, array.cols)
+            } else {
+                (array.rows, 1)
+            };
+            let data = (0..rows.max(cols))
+                .map(|offset| {
+                    if horizontal {
+                        array.at(array.rows - 1, offset)
+                    } else {
+                        array.at(offset, array.cols - 1)
+                    }
+                    .clone()
+                })
+                .collect();
+            LookupSource::Array(Array { rows, cols, data })
         }
-    });
-    match matched {
-        Ok(Some(offset)) if vertical => table.at(offset, table.cols - 1).clone(),
-        Ok(Some(offset)) => table.at(table.rows - 1, offset).clone(),
-        Ok(None) => Value::Error(ErrorKind::NA),
-        Err(kind) => Value::Error(kind),
     }
 }
 
@@ -596,52 +478,9 @@ fn xlookup_outcome(
         }
     };
     let orientation = xlookup_orientation(lookup_rect, return_rect)?;
-    let length = if orientation == XLookupOrientation::Vertical {
-        engine.operation_row_count([&lookup_rect, &return_rect])
-    } else {
-        lookup_rect.width()
-    };
-    let length = u32::try_from(length).map_err(|_| ErrorKind::Num)?;
-    engine.ensure_array_cells(length.into())?;
-    let direction = match search_mode {
-        SearchMode::Forward => Some(SearchDirection::Forward),
-        SearchMode::Reverse => Some(SearchDirection::Reverse),
-        SearchMode::BinaryAscending | SearchMode::BinaryDescending => None,
-    };
-    let indexable = direction.and_then(|direction| {
-        let horizontal = orientation == XLookupOrientation::Horizontal;
-        Some((
-            LookupArea::new(lookup_rect, length.into(), horizontal)?,
-            direction,
-        ))
-    });
-    let indexed = indexable.and_then(|(area, direction)| {
-        indexed_xlookup_offset(engine, context, area, &lookup, match_mode, direction)
-    });
-    let match_offset = indexed.unwrap_or_else(|| {
-        let found = find_match(
-            engine,
-            context,
-            &lookup,
-            length,
-            match_mode,
-            search_mode,
-            |offset| {
-                let cell = lookup_axis_cell(lookup_rect, orientation, offset);
-                engine.read_reference_cell(context, cell).map(Cow::Owned)
-            },
-        );
-        if let Some((area, direction)) = indexable {
-            // A nearest-value search reads on past the cell it finds unless that cell is equal.
-            match match_mode {
-                MatchMode::Exact | MatchMode::Wildcard => {
-                    record_linear_search(engine, area, direction, &found);
-                }
-                MatchMode::NextSmaller | MatchMode::NextLarger => record_full_read(engine, area),
-            }
-        }
-        found
-    });
+    let horizontal = orientation == XLookupOrientation::Horizontal;
+    let line = Line::Cells(CellLine::new(engine, lookup_rect, horizontal)?);
+    let match_offset = line.xmatch(engine, context, &lookup, match_mode, search_mode, false);
     match match_offset {
         Ok(offset) => Ok(XLookupOutcome::Found(xlookup_return_slice(
             return_rect,
@@ -681,15 +520,14 @@ fn xlookup_values(
         whole_rows: false,
     };
     let orientation = xlookup_orientation(shape(lookup_values), shape(result))?;
-    let length = lookup_values.data.len() as u32;
-    let found = find_match(
+    let horizontal = orientation == XLookupOrientation::Horizontal;
+    let found = Line::Values(VectorView::first_line(lookup_values, horizontal)).xmatch(
         engine,
         context,
         search.lookup,
-        length,
         search.match_mode,
         search.search_mode,
-        |offset| Ok(Cow::Borrowed(&lookup_values.data[offset as usize])),
+        false,
     );
     match found {
         Ok(offset) => Ok(XLookupOutcome::FoundValues(match orientation {
@@ -730,13 +568,6 @@ fn xlookup_orientation(lookup: Rect, result: Rect) -> Result<XLookupOrientation,
         (false, true) => Ok(XLookupOrientation::Horizontal),
         (true, true) => Ok(XLookupOrientation::Vertical),
         _ => Err(ErrorKind::Value),
-    }
-}
-
-fn lookup_axis_cell(rect: Rect, orientation: XLookupOrientation, offset: u32) -> (usize, u32, u32) {
-    match orientation {
-        XLookupOrientation::Vertical => (rect.sheet, rect.row_start + offset, rect.col_start),
-        XLookupOrientation::Horizontal => (rect.sheet, rect.row_start, rect.col_start + offset),
     }
 }
 
@@ -835,61 +666,31 @@ fn table_lookup(
         },
     };
     let result_index = result_index as u32 - 1;
+    let line = match &table {
+        LookupTable::Rect(rect) => match CellLine::new(engine, *rect, horizontal) {
+            Ok(line) => Line::Cells(line),
+            Err(kind) => return Value::Error(kind),
+        },
+        LookupTable::Array(array) => Line::Values(VectorView::first_line(array, horizontal)),
+    };
+    let found = if approximate {
+        line.ascending(engine, context, &lookup)
+    } else {
+        line.exact(engine, context, &lookup)
+    };
+    let (row, column) = match found {
+        Ok(offset) if horizontal => (result_index, offset),
+        Ok(offset) => (offset, result_index),
+        Err(kind) => return Value::Error(kind),
+    };
     match table {
-        LookupTable::Rect(rect) => {
-            match find_lookup_offset(engine, context, &lookup, rect, horizontal, approximate) {
-                Ok(offset) => {
-                    let (row, column) = if horizontal {
-                        (rect.row_start + result_index, rect.col_start + offset)
-                    } else {
-                        (rect.row_start + offset, rect.col_start + result_index)
-                    };
-                    engine
-                        .read_reference_cell(context, (rect.sheet, row, column))
-                        .unwrap_or_else(Value::Error)
-                }
-                Err(kind) => Value::Error(kind),
-            }
-        }
-        LookupTable::Array(array) => {
-            let length = if horizontal { array.cols } else { array.rows };
-            let key = |offset: u32| {
-                if horizontal {
-                    array.at(0, offset).clone()
-                } else {
-                    array.at(offset, 0).clone()
-                }
-            };
-            let found = if approximate {
-                scan_equal_lookup(context, &lookup, length, |offset| Ok(key(offset))).or_else(
-                    |kind| match kind {
-                        ErrorKind::NA => {
-                            scan_approximate_lookup(context, &lookup, length, |offset| {
-                                Ok(key(offset))
-                            })
-                            .0
-                        }
-                        kind => Err(kind),
-                    },
-                )
-            } else {
-                let mut criteria_runtime = CriteriaRuntime::new(engine, context);
-                exact_lookup_pattern(&mut criteria_runtime, &lookup).and_then(|pattern| {
-                    scan_exact_lookup(
-                        &mut criteria_runtime,
-                        pattern.as_ref(),
-                        &lookup,
-                        length,
-                        |offset| Ok(key(offset)),
-                    )
-                })
-            };
-            match found {
-                Ok(offset) if horizontal => array.at(result_index, offset).clone(),
-                Ok(offset) => array.at(offset, result_index).clone(),
-                Err(kind) => Value::Error(kind),
-            }
-        }
+        LookupTable::Rect(rect) => engine
+            .read_reference_cell(
+                context,
+                (rect.sheet, rect.row_start + row, rect.col_start + column),
+            )
+            .unwrap_or_else(Value::Error),
+        LookupTable::Array(array) => array.at(row, column).clone(),
     }
 }
 
@@ -897,113 +698,6 @@ fn table_lookup(
 enum LookupTable {
     Rect(Rect),
     Array(Array),
-}
-
-fn find_lookup_offset(
-    engine: &Engine<'_>,
-    context: EvalContext<'_>,
-    lookup: &Value,
-    rect: Rect,
-    horizontal: bool,
-    approximate: bool,
-) -> Result<u32, ErrorKind> {
-    let length = if horizontal {
-        rect.width()
-    } else {
-        engine.operation_row_count([&rect])
-    };
-    engine.ensure_array_cells(length)?;
-
-    if !approximate {
-        return find_exact_lookup_offset(engine, context, lookup, rect, horizontal, length);
-    }
-    // Approximate searches pass over error cells as well, as Excel does. The first pass finds an
-    // equal cell, which an exact index answers when the lookup is not wildcard text.
-    let area = LookupArea::new(rect, length, horizontal);
-    match area.and_then(|area| indexed_lookup_offset(engine, context, area, lookup)) {
-        Some(Err(ErrorKind::NA)) => {}
-        Some(found) => return found,
-        None => {
-            let mut stored = engine.rect_cells(&rect, rect.row_end);
-            let found = scan_equal_lookup(context, lookup, length as u32, |offset| {
-                lookup_axis_value(engine, context, rect, horizontal, offset, &mut stored)
-            });
-            if let Some(area) = area {
-                record_linear_search(engine, area, SearchDirection::Forward, &found);
-            }
-            if !matches!(found, Err(ErrorKind::NA)) {
-                return found;
-            }
-        }
-    }
-
-    if let Some(area) = area
-        && let Some(found) = indexed_approximate_lookup_offset(engine, context, area, lookup)
-    {
-        return found;
-    }
-    let mut stored = engine.rect_cells(&rect, rect.row_end);
-    let (candidate, stop) = scan_approximate_lookup(context, lookup, length as u32, |offset| {
-        lookup_axis_value(engine, context, rect, horizontal, offset, &mut stored)
-    });
-    if let Some(area) = area
-        && !matches!(candidate, Err(kind) if kind != ErrorKind::NA)
-    {
-        let reads = stop.ok_or(ErrorKind::NA);
-        record_linear_search(engine, area, SearchDirection::Forward, &reads);
-    }
-    candidate
-}
-
-/// Finds an exact VLOOKUP or HLOOKUP match. Error cells never equal the lookup value, and a text
-/// lookup value containing `?`, `*`, or `~` is a wildcard pattern, as in MATCH.
-fn find_exact_lookup_offset(
-    engine: &Engine<'_>,
-    context: EvalContext<'_>,
-    lookup: &Value,
-    rect: Rect,
-    horizontal: bool,
-    length: u64,
-) -> Result<u32, ErrorKind> {
-    let area = LookupArea::new(rect, length, horizontal);
-    if let Some(area) = area
-        && let Some(found) = indexed_lookup_offset(engine, context, area, lookup)
-    {
-        return found;
-    }
-    let mut criteria_runtime = CriteriaRuntime::new(engine, context);
-    let pattern = exact_lookup_pattern(&mut criteria_runtime, lookup)?;
-    let mut stored = engine.rect_cells(&rect, rect.row_end);
-    let found = scan_exact_lookup(
-        &mut criteria_runtime,
-        pattern.as_ref(),
-        lookup,
-        length as u32,
-        |offset| lookup_axis_value(engine, context, rect, horizontal, offset, &mut stored),
-    );
-    if let Some(area) = area
-        && pattern.is_none()
-    {
-        record_linear_search(engine, area, SearchDirection::Forward, &found);
-    }
-    found
-}
-
-/// Reads the cell `offset` along the lookup axis, through `stored`, a walk over `rect`.
-fn lookup_axis_value<'workbook>(
-    engine: &Engine<'workbook>,
-    context: EvalContext<'_>,
-    rect: Rect,
-    horizontal: bool,
-    offset: u32,
-    stored: &mut RectCells<'workbook>,
-) -> Result<Value, ErrorKind> {
-    let cell = if horizontal {
-        (rect.sheet, rect.row_start, rect.col_start + offset)
-    } else {
-        (rect.sheet, rect.row_start + offset, rect.col_start)
-    };
-    engine.read_stored_reference_cell(context, cell, stored.at(cell.1, cell.2))
 }
 
 fn choose(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr]) -> Value {

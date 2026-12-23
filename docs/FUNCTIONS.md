@@ -91,6 +91,10 @@ the array-cell limit.
 accepts; other text is `#VALUE!`. A criterion holding text that is not a number compares it as text,
 so `">=1/2"` counts no date.
 
+The criterion `"="` matches blank cells, `"<>"` every other cell, empty text included, and `""` both
+blank cells and empty text. A criterion that is a blank cell is 0; in the criteria of a database
+function it is no condition.
+
 An equality criterion reads text cells the same way (`COUNTIF(A:A,1000)` counts the text
 `1,000`), while an ordering compares number cells only, and an exact `MATCH` or `XLOOKUP` for a
 number matches number cells only. `AND`, `OR`, and `XOR` skip text in referenced cells and
@@ -546,11 +550,28 @@ array for a vertical lookup, or its matching column for a horizontal one.
 - An array of lookup values returns one value for each. An element whose result is a whole row or
   column is unavailable.
 
+### Search rules
+
+`MATCH`, `VLOOKUP`, `HLOOKUP`, and `LOOKUP` find values of the lookup value's type only (number,
+text, or logical), and a blank lookup value is 0.
+
+- An exact match finds the first equal value, or the first text a pattern with `*` or `?` matches. A
+  blank cell equals neither 0 nor empty text.
+- An approximate match in ascending order finds the last value not greater than the lookup value, the
+  last of several equal ones. `MATCH` with match type -1 finds the first equal value, else the last
+  greater one before a smaller one. An approximate match reads unsorted values in Excel's order, so
+  it finds what Excel finds there.
+
+`XMATCH` and `XLOOKUP` order values of every type: numbers, text, logical values, errors, then blank
+cells. The next larger value after the largest number may thus be text, an error, or a blank cell.
+A blank lookup value finds a blank cell. The wildcard mode looks up a value that is not text exactly.
+
 ### LOOKUP
 
-Only keys of the search value's type (number, text, or logical) are candidates; blank and error
-keys are skipped. A blank search value is 0. A search value with no key of its type is `#N/A`. Other
-lookup functions have their own comparison rules.
+A lookup array at least as tall as it is wide is searched in its first column, any other in its first
+row; without a result vector, the result comes from its last column or row. A result vector is one
+row or one column, in either direction. A match past the end of a result reference, where Excel
+reads the cells beyond it, is unavailable; past the end of an array it is `#N/A`.
 
 ## Date
 

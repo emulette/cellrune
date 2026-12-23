@@ -6,13 +6,10 @@
 //! charged exactly the cell reads and work units the linear search would have charged, so results
 //! and limit failures do not change. An index is dropped when a result inside its range changes.
 //!
-//! An approximate VLOOKUP or HLOOKUP search first looks for an equal cell and then reads on to the
-//! first cell greater than the lookup value. The same index answers the first pass, and the
-//! running maximum of the cells it records on first use answers the second. LOOKUP reads only the
-//! cells of the lookup value's type, so it keeps a running maximum of each type's cells.
-//!
-//! XMATCH reads its range as an array: an indexed XMATCH charges the reads and work of building
-//! the array and searching it without building it.
+//! `MATCH` with match type -1 reads until an equal value or the first smaller one, which the running
+//! minimum of the range's values answers. The other approximate searches of `MATCH`, `LOOKUP`,
+//! `VLOOKUP`, and `HLOOKUP`, and the binary searches of `XMATCH` and `XLOOKUP`, read few cells and
+//! need no index.
 
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
@@ -21,9 +18,9 @@ use super::super::eval::{Engine, EvalContext};
 use super::super::runtime::{CellId, Rect};
 use super::super::value::{ErrorKind, Value};
 use super::criteria_index::CriteriaIndexCache;
-use super::lookup_search::{MatchMode, SearchMode};
+use super::lookup_search::MatchMode;
 use crate::CalculationLimitKind;
-use crate::calculation::criteria::CompiledWildcardPattern;
+use crate::calculation::criteria::{CompiledCriteria, CompiledWildcardPattern, ExactCriterion};
 use rank::RankIndex;
 
 #[path = "lookup_rank_index.rs"]
@@ -52,26 +49,18 @@ pub(in crate::calculation) struct LookupArea {
 }
 
 impl LookupArea {
-    /// The area starting at `rect`'s top-left cell, or `None` when it cannot be addressed.
-    pub(super) fn new(rect: Rect, length: u64, horizontal: bool) -> Option<Self> {
-        Some(Self {
+    /// The area starting at `rect`'s top-left cell.
+    pub(super) const fn new(rect: Rect, length: u32, horizontal: bool) -> Self {
+        Self {
             sheet: rect.sheet,
             row: rect.row_start,
             column: rect.col_start,
-            length: u32::try_from(length).ok()?,
+            length,
             horizontal,
-        })
+        }
     }
 
-    pub(super) const fn length(self) -> u32 {
-        self.length
-    }
-
-    pub(super) const fn is_horizontal(self) -> bool {
-        self.horizontal
-    }
-
-    pub(super) fn cell(self, offset: u32) -> CellId {
+    fn cell(self, offset: u32) -> CellId {
         if self.horizontal {
             (self.sheet, self.row, self.column + offset)
         } else {
@@ -218,203 +207,104 @@ impl LookupIndexCache {
 pub(in crate::calculation) struct ExactLookupIndex {
     values: HashMap<EqualityKey, Span>,
     blanks: Option<Span>,
-    contains_nan: bool,
-    /// The first error cell that is a calculation-engine issue, which reading the range as an
-    /// array reports.
-    engine_issue: Option<ErrorKind>,
+    /// Whether a cell holds a value the engine could not calculate.
+    has_engine_issue: bool,
     texts_before: Vec<u32>,
-    nonempty_texts_before: Vec<u32>,
-    blanks_before: Vec<u32>,
-    /// Built on the first approximate search of the range; `None` when it cannot answer one.
-    approximate: OnceLock<Option<ApproximateIndex>>,
-    /// Built on the first nearest-value XMATCH or XLOOKUP search of the range; `None` when its
-    /// values are not of one type.
+    /// Built on the first search of the range by `MATCH` with match type -1; `None` when it cannot
+    /// answer one.
+    descending: OnceLock<Option<DescendingIndex>>,
+    /// Built on the first nearest-value XMATCH or XLOOKUP search of the range; `None` when it
+    /// cannot answer one.
     ranks: OnceLock<Option<RankIndex>>,
 }
 
-/// A cell as `coerce::compare` orders it against a lookup value of the same type: numbers, then
-/// text compared case-insensitively, then logical values.
+/// A cell as [`super::lookup_search`] orders it for `XMATCH`: numbers, then text compared
+/// case-insensitively, then logical values, errors, and blank cells.
 #[derive(Debug, Clone, PartialEq, PartialOrd)]
 enum OrderKey {
     Number(f64),
     Text(Box<str>),
     Logical(bool),
+    Error,
+    Blank,
 }
 
 impl OrderKey {
+    /// `None` for a number that is not a number, which no search orders.
     fn of(value: &Value) -> Option<Self> {
-        match value {
-            Value::Number(number) => Some(Self::Number(*number + 0.0)),
-            Value::Text(text) => Some(Self::Text(lowercase(text))),
-            Value::Logical(logical) => Some(Self::Logical(*logical)),
-            Value::Blank | Value::Error(_) => None,
-        }
+        Some(match value {
+            Value::Number(number) if number.is_nan() => return None,
+            Value::Number(number) => Self::Number(*number + 0.0),
+            Value::Text(text) => Self::Text(lowercase(text)),
+            Value::Logical(logical) => Self::Logical(*logical),
+            Value::Error(_) => Self::Error,
+            Value::Blank => Self::Blank,
+        })
     }
 
-    /// What a blank cell compares as against a lookup value of this key's type.
-    fn blank_substitute(&self) -> Self {
-        match self {
-            Self::Number(_) => Self::Number(0.0),
-            Self::Text(_) => Self::Text(Box::from("")),
-            Self::Logical(_) => Self::Logical(false),
-        }
-    }
-
-    const fn class(&self) -> usize {
-        match self {
-            Self::Number(_) => 0,
-            Self::Text(_) => 1,
-            Self::Logical(_) => 2,
-        }
-    }
-}
-
-#[derive(Debug, Clone)]
-enum OrderedCell {
-    Error,
-    Blank,
-    Value(OrderKey),
-}
-
-/// The cells of a range in `coerce::compare` order and, for each lookup type, the offsets where
-/// the running maximum and the running minimum of the cells that are not errors change, with blank
-/// cells taking that type's empty value.
-#[derive(Debug)]
-struct ApproximateIndex {
-    cells: Vec<OrderedCell>,
-    maxima: [Vec<u32>; 3],
-    minima: [Vec<u32>; 3],
-    /// For each offset, the last offset at or before it that is not an error, plus one.
-    last_value_through: Vec<u32>,
-    /// For each type, the offsets of its value cells.
-    type_offsets: [Vec<u32>; 3],
-    /// For each type, the offsets where the running maximum of its value cells changes.
-    type_maxima: [Vec<u32>; 3],
-}
-
-impl ApproximateIndex {
-    fn build(engine: &Engine<'_>, context: EvalContext<'_>, area: LookupArea) -> Option<Self> {
-        let probes = [
-            OrderKey::Number(0.0),
-            OrderKey::Text(Box::from("")),
-            OrderKey::Logical(false),
-        ];
-        let mut index = Self {
-            cells: Vec::with_capacity(area.length as usize),
-            maxima: [Vec::new(), Vec::new(), Vec::new()],
-            minima: [Vec::new(), Vec::new(), Vec::new()],
-            last_value_through: Vec::with_capacity(area.length as usize),
-            type_offsets: [Vec::new(), Vec::new(), Vec::new()],
-            type_maxima: [Vec::new(), Vec::new(), Vec::new()],
-        };
-        let mut last_value = 0;
+    /// The key of every cell of `area`, or `None` when one has none or the calculation is
+    /// cancelled.
+    fn all(engine: &Engine<'_>, context: EvalContext<'_>, area: LookupArea) -> Option<Vec<Self>> {
         let mut stored = engine.rect_cells(&area.rect(), area.last_row());
-        for offset in 0..area.length {
-            if offset % CANCELLATION_POLL_INTERVAL == 0 && context.is_cancelled() {
-                return None;
-            }
-            let cell = area.cell(offset);
-            let value = engine.stored_cell_value(cell, stored.at(cell.1, cell.2));
-            let cell = match &value {
-                Value::Error(_) => OrderedCell::Error,
-                Value::Blank => OrderedCell::Blank,
-                Value::Number(number) if number.is_nan() => return None,
-                _ => OrderedCell::Value(OrderKey::of(&value)?),
-            };
-            if !matches!(cell, OrderedCell::Error) {
-                last_value = offset + 1;
-            }
-            if let OrderedCell::Value(key) = &cell {
-                let class = key.class();
-                index.type_offsets[class].push(offset);
-                let new_maximum = index.type_maxima[class]
-                    .last()
-                    .is_none_or(|last| index.type_key(*last).is_some_and(|maximum| key > maximum));
-                if new_maximum {
-                    index.type_maxima[class].push(offset);
+        (0..area.length)
+            .map(|offset| {
+                if offset % CANCELLATION_POLL_INTERVAL == 0 && context.is_cancelled() {
+                    return None;
                 }
-            }
-            index.last_value_through.push(last_value);
-            index.cells.push(cell);
-            for probe in &probes {
-                let Some(key) = index.key(offset, probe) else {
-                    continue;
-                };
-                let class = probe.class();
-                let last_key =
-                    |records: &[u32]| records.last().and_then(|last| index.key(*last, probe));
-                let new_maximum =
-                    last_key(&index.maxima[class]).is_none_or(|maximum| key > maximum);
-                let new_minimum =
-                    last_key(&index.minima[class]).is_none_or(|minimum| key < minimum);
-                if new_maximum {
-                    index.maxima[class].push(offset);
-                }
-                if new_minimum {
-                    index.minima[class].push(offset);
-                }
-            }
-        }
-        Some(index)
-    }
-
-    /// The key of the value cell at `offset`, or `None` for a blank or error cell.
-    fn type_key(&self, offset: u32) -> Option<&OrderKey> {
-        match &self.cells[offset as usize] {
-            OrderedCell::Value(key) => Some(key),
-            OrderedCell::Blank | OrderedCell::Error => None,
-        }
-    }
-
-    /// The last value cell of `lookup`'s type before the first one greater than `lookup`, where
-    /// LOOKUP's approximate pass stops when no cell equals `lookup`.
-    fn last_of_type_not_greater(&self, lookup: &OrderKey) -> Option<u32> {
-        let class = lookup.class();
-        let maxima = &self.type_maxima[class];
-        let position = maxima
-            .partition_point(|offset| self.type_key(*offset).is_some_and(|key| key <= lookup));
-        let offsets = &self.type_offsets[class];
-        let end = maxima.get(position).map_or(offsets.len(), |greater| {
-            offsets.partition_point(|offset| offset < greater)
-        });
-        end.checked_sub(1).map(|last| offsets[last])
-    }
-
-    /// The key of the cell at `offset` against a lookup value of `lookup`'s type, or `None` for an
-    /// error cell.
-    fn key(&self, offset: u32, lookup: &OrderKey) -> Option<OrderKey> {
-        match &self.cells[offset as usize] {
-            OrderedCell::Error => None,
-            OrderedCell::Blank => Some(lookup.blank_substitute()),
-            OrderedCell::Value(key) => Some(key.clone()),
-        }
-    }
-
-    /// The first offset greater than `lookup`, or less than it when `descending`.
-    fn first_beyond(&self, lookup: &OrderKey, descending: bool) -> Option<u32> {
-        let records = if descending {
-            &self.minima[lookup.class()]
-        } else {
-            &self.maxima[lookup.class()]
-        };
-        let position = records.partition_point(|offset| {
-            self.key(*offset, lookup).is_some_and(|key| {
-                if descending {
-                    key >= *lookup
-                } else {
-                    key <= *lookup
-                }
+                let cell = area.cell(offset);
+                Self::of(&engine.stored_cell_value(cell, stored.at(cell.1, cell.2)))
             })
-        });
-        records.get(position).copied()
+            .collect()
     }
 
-    /// The last offset before `end` that is not an error.
-    fn last_value_before(&self, end: u32) -> Option<u32> {
-        end.checked_sub(1)
-            .map(|last| self.last_value_through[last as usize])
-            .filter(|through| *through > 0)
-            .map(|through| through - 1)
+    /// The position of a lookup value's type, or `None` for an error or a blank.
+    const fn class(&self) -> Option<usize> {
+        match self {
+            Self::Number(_) => Some(0),
+            Self::Text(_) => Some(1),
+            Self::Logical(_) => Some(2),
+            Self::Error | Self::Blank => None,
+        }
+    }
+}
+
+/// For each type of value, the cells holding it and those where its running minimum changes.
+#[derive(Debug, Default)]
+struct DescendingIndex {
+    offsets: [Vec<u32>; 3],
+    minima: [Vec<(u32, OrderKey)>; 3],
+}
+
+impl DescendingIndex {
+    fn build(keys: Vec<OrderKey>) -> Self {
+        let mut index = Self::default();
+        for (offset, key) in (0_u32..).zip(keys) {
+            let Some(class) = key.class() else {
+                continue;
+            };
+            index.offsets[class].push(offset);
+            let minima = &mut index.minima[class];
+            if minima.last().is_none_or(|(_, minimum)| key < *minimum) {
+                minima.push((offset, key));
+            }
+        }
+        index
+    }
+
+    /// The first cell less than `lookup`, and the last one of its type before that.
+    fn first_less(&self, lookup: &OrderKey) -> (Option<u32>, Option<u32>) {
+        let Some(class) = lookup.class() else {
+            return (None, None);
+        };
+        let minima = &self.minima[class];
+        let less = minima
+            .get(minima.partition_point(|(_, minimum)| minimum >= lookup))
+            .map(|(offset, _)| *offset);
+        let offsets = &self.offsets[class];
+        let end = less.map_or(offsets.len(), |less| {
+            offsets.partition_point(|offset| *offset < less)
+        });
+        (less, end.checked_sub(1).map(|last| offsets[last]))
     }
 }
 
@@ -469,470 +359,195 @@ impl ExactLookupIndex {
         let mut index = Self {
             values: HashMap::new(),
             blanks: None,
-            contains_nan: false,
-            engine_issue: None,
+            has_engine_issue: false,
             texts_before: Vec::with_capacity(length + 1),
-            nonempty_texts_before: Vec::with_capacity(length + 1),
-            blanks_before: Vec::with_capacity(length + 1),
-            approximate: OnceLock::new(),
+            descending: OnceLock::new(),
             ranks: OnceLock::new(),
         };
-        let (mut texts, mut nonempty_texts, mut blanks) = (0_u32, 0_u32, 0_u32);
+        let mut texts = 0_u32;
         let mut stored = engine.rect_cells(&area.rect(), area.last_row());
         for offset in 0..area.length {
             if offset % CANCELLATION_POLL_INTERVAL == 0 && context.is_cancelled() {
                 return None;
             }
             index.texts_before.push(texts);
-            index.nonempty_texts_before.push(nonempty_texts);
-            index.blanks_before.push(blanks);
             let cell = area.cell(offset);
             let key = match engine.stored_cell_value(cell, stored.at(cell.1, cell.2)) {
                 Value::Blank => {
-                    blanks += 1;
                     Span::extend(&mut index.blanks, offset);
                     continue;
                 }
                 Value::Error(kind) => {
-                    if kind.is_engine_issue() && index.engine_issue.is_none() {
-                        index.engine_issue = Some(kind);
-                    }
+                    index.has_engine_issue |= kind.is_engine_issue();
                     continue;
                 }
                 Value::Number(number) => match number_key(number) {
                     Some(key) => EqualityKey::Number(key),
-                    None => {
-                        index.contains_nan = true;
-                        continue;
-                    }
+                    None => continue,
                 },
                 Value::Logical(logical) => EqualityKey::Logical(logical),
                 Value::Text(text) => {
                     texts += 1;
-                    if !text.is_empty() {
-                        nonempty_texts += 1;
-                    }
                     EqualityKey::Text(lowercase(&text))
                 }
             };
             Span::record(&mut index.values, key, offset);
         }
         index.texts_before.push(texts);
-        index.nonempty_texts_before.push(nonempty_texts);
-        index.blanks_before.push(blanks);
         Some(index)
     }
 
-    /// The span of cells `coerce::compare` finds equal to `lookup`, which compares a blank cell as
-    /// the lookup type's empty value, or `None` when the index cannot answer.
-    fn compare_equal(&self, lookup: &Value) -> Option<Option<Span>> {
-        let (key, blank_matches) = match lookup {
-            Value::Number(number) => {
-                if self.contains_nan {
-                    return None;
-                }
-                (EqualityKey::Number(number_key(*number)?), *number == 0.0)
-            }
-            Value::Text(text) => (EqualityKey::Text(lowercase(text)), text.is_empty()),
-            Value::Logical(logical) => (EqualityKey::Logical(*logical), !logical),
-            Value::Blank | Value::Error(_) => return None,
+    /// The cells equal to `lookup`, which `XMATCH` matches a blank lookup value to as well.
+    fn equal(&self, lookup: &Value) -> Option<Span> {
+        let key = match lookup {
+            Value::Number(number) => EqualityKey::Number(number_key(*number)?),
+            Value::Text(text) => EqualityKey::Text(lowercase(text)),
+            Value::Logical(logical) => EqualityKey::Logical(*logical),
+            Value::Blank => return self.blanks,
+            Value::Error(_) => return None,
         };
-        let blanks = if blank_matches { self.blanks } else { None };
-        Some(union(self.values.get(&key).copied(), blanks))
-    }
-
-    /// The span of cells an exact-equality criterion built from `lookup` matches, or `None` when
-    /// the index cannot answer.
-    fn criteria_equal(&self, lookup: &Value) -> Option<Option<Span>> {
-        match lookup {
-            Value::Number(number) => Some(
-                self.values
-                    .get(&EqualityKey::Number(number_key(*number)?))
-                    .copied(),
-            ),
-            Value::Text(text) if !text.is_empty() && !has_wildcard_syntax(text) => Some(
-                self.values
-                    .get(&EqualityKey::Text(lowercase(text)))
-                    .copied(),
-            ),
-            Value::Logical(logical) => {
-                Some(self.values.get(&EqualityKey::Logical(*logical)).copied())
-            }
-            Value::Text(_) | Value::Blank | Value::Error(_) => None,
-        }
+        self.values.get(&key).copied()
     }
 
     fn texts_in(&self, start: u32, end: u32) -> u64 {
         u64::from(self.texts_before[end as usize] - self.texts_before[start as usize])
     }
 
-    fn nonempty_texts_in(&self, start: u32, end: u32) -> u64 {
-        u64::from(
-            self.nonempty_texts_before[end as usize] - self.nonempty_texts_before[start as usize],
-        )
-    }
-
-    fn blanks_in(&self, start: u32, end: u32) -> u64 {
-        u64::from(self.blanks_before[end as usize] - self.blanks_before[start as usize])
-    }
-}
-
-/// The offset of a VLOOKUP or HLOOKUP exact search, or `None` when the caller must scan.
-pub(super) fn indexed_lookup_offset(
-    engine: &Engine<'_>,
-    context: EvalContext<'_>,
-    area: LookupArea,
-    lookup: &Value,
-) -> Option<Result<u32, ErrorKind>> {
-    // A text lookup containing wildcard syntax is a pattern, which the index does not hold.
-    if matches!(lookup, Value::Text(text) if has_wildcard_syntax(text)) {
-        return None;
-    }
-    let index = exact_lookup_index(engine, context, area)?;
-    let span = index.compare_equal(lookup)?;
-    let found = span.map(|span| span.first);
-    let reads = found.map_or(area.length, |offset| offset + 1);
-    charge_indexed_search(engine, context, area, reads, 0, 0)
-        .map(|charged| charged.and_then(|()| found.ok_or(ErrorKind::NA)))
-}
-
-/// The offset of an exact MATCH, whose criterion compares numbers with number cells and text
-/// case-insensitively, or `None` when the caller must scan.
-pub(super) fn indexed_match_offset(
-    engine: &Engine<'_>,
-    context: EvalContext<'_>,
-    area: LookupArea,
-    lookup: &Value,
-) -> Option<Result<u32, ErrorKind>> {
-    let index = exact_lookup_index(engine, context, area)?;
-    let span = index.criteria_equal(lookup)?;
-    let found = span.map(|span| span.first);
-    let reads = found.map_or(area.length, |offset| offset + 1);
-    // A text criterion compares every nonempty text cell it meets, which costs one work unit.
-    let (work, full_work) = match lookup {
-        Value::Text(_) => (
-            index.nonempty_texts_in(0, reads),
-            index.nonempty_texts_in(0, area.length),
-        ),
-        _ => (0, 0),
-    };
-    charge_indexed_search(engine, context, area, reads, work, full_work)
-        .map(|charged| charged.and_then(|()| found.ok_or(ErrorKind::NA)))
-}
-
-/// The offset where the second pass of an approximate VLOOKUP or HLOOKUP search stops, after a
-/// first pass found no cell equal to `lookup`: the last cell before the first greater one that is
-/// not an error, or `#N/A`. `None` when the caller must scan.
-pub(super) fn indexed_approximate_lookup_offset(
-    engine: &Engine<'_>,
-    context: EvalContext<'_>,
-    area: LookupArea,
-    lookup: &Value,
-) -> Option<Result<u32, ErrorKind>> {
-    let target = OrderKey::of(lookup)?;
-    let index = exact_lookup_index(engine, context, area)?;
-    let approximate = index
-        .approximate
-        .get_or_init(|| ApproximateIndex::build(engine, context, area))
-        .as_ref()?;
-    let greater = approximate.first_beyond(&target, false);
-    // The linear pass reads through the first greater cell, and every cell before it that is not
-    // an error is less than `lookup`.
-    let reads = greater.map_or(area.length, |offset| offset + 1);
-    let found = approximate.last_value_before(greater.unwrap_or(area.length));
-    charge_indexed_search(engine, context, area, reads, 0, 0)
-        .map(|charged| charged.and_then(|()| found.ok_or(ErrorKind::NA)))
-}
-
-/// The offset of an approximate MATCH, which reads until an equal cell or the first cell past
-/// `lookup` (greater for match type 1, less when `descending` for -1) and returns the last cell
-/// before it that is not an error, or `None` when the caller must scan.
-pub(super) fn indexed_approximate_match_offset(
-    engine: &Engine<'_>,
-    context: EvalContext<'_>,
-    area: LookupArea,
-    lookup: &Value,
-    descending: bool,
-) -> Option<Result<u32, ErrorKind>> {
-    let target = OrderKey::of(lookup)?;
-    let index = exact_lookup_index(engine, context, area)?;
-    let equal = index.compare_equal(lookup)?.map(|span| span.first);
-    let approximate = index
-        .approximate
-        .get_or_init(|| ApproximateIndex::build(engine, context, area))
-        .as_ref()?;
-    let beyond = approximate.first_beyond(&target, descending);
-    let (found, reads) = match (equal, beyond) {
-        (Some(equal), beyond) if beyond.is_none_or(|beyond| equal < beyond) => {
-            (Some(equal), equal + 1)
+    /// The work of comparing the cells from `start` to `end` with `lookup`: one unit for each text
+    /// cell compared with text.
+    fn comparisons(&self, lookup: &Value, start: u32, end: u32) -> u64 {
+        match lookup {
+            Value::Text(_) => self.texts_in(start, end),
+            _ => 0,
         }
-        (_, Some(beyond)) => (approximate.last_value_before(beyond), beyond + 1),
-        (_, None) => (approximate.last_value_before(area.length), area.length),
+    }
+}
+
+/// The first cell an exact lookup matches, or `None` when the caller must scan, as for a pattern
+/// with wildcards.
+pub(super) fn indexed_exact_offset(
+    engine: &Engine<'_>,
+    context: EvalContext<'_>,
+    area: LookupArea,
+    criterion: &CompiledCriteria,
+) -> Option<Result<u32, ErrorKind>> {
+    let lookup = match criterion.exact_value()? {
+        ExactCriterion::Number { number, .. } => Value::Number(number),
+        ExactCriterion::Text(text) => Value::Text(text),
+        ExactCriterion::Logical(logical) => Value::Logical(logical),
     };
-    // Comparing a text lookup with a text or blank cell costs one work unit.
-    let comparisons = |end| match lookup {
-        Value::Text(_) => index.texts_in(0, end) + index.blanks_in(0, end),
-        _ => 0,
-    };
+    let index = exact_lookup_index(engine, context, area)?;
+    let found = index.equal(&lookup).map(|span| span.first);
+    let reads = found.map_or(area.length, |offset| offset + 1);
     charge_indexed_search(
         engine,
         context,
         area,
         reads,
-        comparisons(reads),
-        comparisons(area.length),
+        index.comparisons(&lookup, 0, reads),
+        index.comparisons(&lookup, 0, area.length),
     )
     .map(|charged| charged.and_then(|()| found.ok_or(ErrorKind::NA)))
 }
 
-/// Where a linear XMATCH or XLOOKUP search of an indexed range stops, and what it charges.
-struct IndexedSearch {
-    found: Option<u32>,
-    /// Cells the search reads.
-    reads: u32,
-    work: u64,
-    /// The most work a search of the whole range charges, which must fit before the index answers.
-    full_work: u64,
-}
-
-/// What a linear XMATCH or XLOOKUP search of `area` reading in `direction` finds and charges, or
-/// `None` when the index cannot answer: a blank lookup value, a pattern with wildcards, or a
-/// nearest-value search of a range holding values of several types.
-fn linear_search(
-    engine: &Engine<'_>,
-    context: EvalContext<'_>,
-    index: &ExactLookupIndex,
-    area: LookupArea,
-    lookup: &Value,
-    match_mode: MatchMode,
-    direction: SearchDirection,
-) -> Option<IndexedSearch> {
-    let reverse = direction == SearchDirection::Reverse;
-    let visited = |span: Option<Span>| match (reverse, span) {
-        (false, Some(span)) => (Some(span.first), 0, span.first + 1),
-        (true, Some(span)) => (Some(span.last), span.last, area.length),
-        (_, None) => (None, 0, area.length),
-    };
-    match match_mode {
-        MatchMode::Exact => {
-            let (found, start, end) = visited(index.compare_equal(lookup)?);
-            // Each step costs one work unit, and comparing a text lookup with a text or blank
-            // cell one more.
-            let comparisons = |start, end| match lookup {
-                Value::Text(_) => index.texts_in(start, end) + index.blanks_in(start, end),
-                _ => 0,
-            };
-            Some(IndexedSearch {
-                found,
-                reads: end - start,
-                work: u64::from(end - start) + comparisons(start, end),
-                full_work: u64::from(area.length) + comparisons(0, area.length),
-            })
-        }
-        MatchMode::Wildcard => {
-            // A lookup value that is not text finds nothing before the search reads a cell.
-            let Value::Text(pattern) = lookup else {
-                return Some(IndexedSearch {
-                    found: None,
-                    reads: 0,
-                    work: 0,
-                    full_work: 0,
-                });
-            };
-            // A pattern without wildcards matches the text cells equal to it. Compiling it costs one
-            // work unit, and so does each text cell the search reads.
-            let literal = CompiledWildcardPattern::compile_precharged(pattern).literal()?;
-            let span = index
-                .values
-                .get(&EqualityKey::Text(literal.into_boxed_str()))
-                .copied();
-            let (found, start, end) = visited(span);
-            Some(IndexedSearch {
-                found,
-                reads: end - start,
-                work: 1 + u64::from(end - start) + index.texts_in(start, end),
-                full_work: 1 + u64::from(area.length) + index.texts_in(0, area.length),
-            })
-        }
-        MatchMode::NextSmaller | MatchMode::NextLarger => {
-            let larger = match_mode == MatchMode::NextLarger;
-            let target = OrderKey::of(lookup)?;
-            let approximate = index
-                .approximate
-                .get_or_init(|| ApproximateIndex::build(engine, context, area))
-                .as_ref()?;
-            let ranks = index
-                .ranks
-                .get_or_init(|| RankIndex::build(&approximate.cells))
-                .as_ref()?;
-            // Comparing text with text or a blank cell costs one work unit, except two blank cells,
-            // which a search for smaller text compares when the best cell so far is blank.
-            let text = u64::from(matches!(target, OrderKey::Text(_)));
-            if text == 1 && !larger && ranks.has_blanks() {
-                return None;
-            }
-            let search = ranks.nearest(&target, larger, reverse)?;
-            // Each step costs one work unit; each candidate after the first is compared with the
-            // best one so far.
-            let length = u64::from(area.length);
-            Some(IndexedSearch {
-                found: search.found,
-                reads: search.steps,
-                work: u64::from(search.steps)
-                    + text * search.compared
-                    + search.candidates.saturating_sub(1) * (1 + text),
-                full_work: length * (2 + 2 * text),
-            })
-        }
-    }
-}
-
-/// The offset a linear XLOOKUP search of `area` finds, or `None` when the caller must scan.
-pub(super) fn indexed_xlookup_offset(
+/// The cell `MATCH` with match type -1 finds: the first equal one, or the last greater one, before
+/// the first one less. `None` when the caller must scan.
+pub(super) fn indexed_descending_offset(
     engine: &Engine<'_>,
     context: EvalContext<'_>,
     area: LookupArea,
     lookup: &Value,
-    match_mode: MatchMode,
-    direction: SearchDirection,
 ) -> Option<Result<u32, ErrorKind>> {
+    let target = OrderKey::of(lookup)?;
     let index = exact_lookup_index(engine, context, area)?;
-    let search = linear_search(engine, context, &index, area, lookup, match_mode, direction)?;
+    let descending = index
+        .descending
+        .get_or_init(|| OrderKey::all(engine, context, area).map(DescendingIndex::build))
+        .as_ref()?;
+    let (less, greater) = descending.first_less(&target);
+    let equal = index
+        .equal(lookup)
+        .map(|span| span.first)
+        .filter(|equal| less.is_none_or(|less| *equal < less));
+    let found = equal.or(greater);
+    let reads = equal.or(less).map_or(area.length, |last| last + 1);
     charge_indexed_search(
         engine,
         context,
         area,
-        search.reads,
-        search.work,
-        search.full_work,
+        reads,
+        index.comparisons(lookup, 0, reads),
+        index.comparisons(lookup, 0, area.length),
     )
-    .map(|charged| charged.and_then(|()| search.found.ok_or(ErrorKind::NA)))
+    .map(|charged| charged.and_then(|()| found.ok_or(ErrorKind::NA)))
 }
 
-/// An indexed range that XMATCH searches without building its array, which has been charged.
-pub(super) struct IndexedArray {
-    index: Arc<ExactLookupIndex>,
-    area: LookupArea,
-}
-
-/// Charges what reading `area` as an array charges, a read and a work unit per cell, and returns
-/// its index, or the first engine issue the array holds. `None` when the caller must build the
-/// array, which reports the limit the build reaches.
-pub(super) fn indexed_array(
-    engine: &Engine<'_>,
-    context: EvalContext<'_>,
-    area: LookupArea,
-) -> Option<Result<IndexedArray, ErrorKind>> {
-    let index = exact_lookup_index(engine, context, area)?;
-    let length = u64::from(area.length);
-    if engine.ensure_array_cells(length).is_err()
-        || engine.remaining_reference_cells(context) < length
-        || engine.remaining_function_iterations(context) < length
-    {
-        return None;
-    }
-    if context.is_cancelled() {
-        return Some(Err(ErrorKind::ResourceLimit(
-            CalculationLimitKind::FunctionIterations,
-        )));
-    }
-    Some(
-        engine
-            .charge_reference_cells(context, length)
-            .and_then(|()| engine.charge_function_iterations(context, length))
-            .and_then(|()| index.engine_issue.map_or(Ok(()), Err))
-            .map(|()| IndexedArray { index, area }),
-    )
-}
-
-impl IndexedArray {
-    /// Searches the array as XMATCH does: through the index when it can answer and the whole search
-    /// fits the remaining work, otherwise reading the cells it would have built the array from.
-    pub(super) fn search(
-        &self,
-        engine: &Engine<'_>,
-        context: EvalContext<'_>,
-        lookup: &Value,
-        match_mode: MatchMode,
-        search_mode: SearchMode,
-    ) -> Result<u32, ErrorKind> {
-        let direction = match search_mode {
-            SearchMode::Forward => Some(SearchDirection::Forward),
-            SearchMode::Reverse => Some(SearchDirection::Reverse),
-            SearchMode::BinaryAscending | SearchMode::BinaryDescending => None,
-        };
-        if let Some(direction) = direction
-            && let Some(search) = linear_search(
-                engine,
-                context,
-                &self.index,
-                self.area,
-                lookup,
-                match_mode,
-                direction,
-            )
-            && engine.remaining_function_iterations(context) >= search.full_work
-        {
-            if context.is_cancelled() {
-                return Err(ErrorKind::ResourceLimit(
-                    CalculationLimitKind::FunctionIterations,
-                ));
-            }
-            return engine
-                .charge_function_iterations(context, search.work)
-                .and_then(|()| search.found.ok_or(ErrorKind::NA));
-        }
-        super::lookup_search::find_match(
-            engine,
-            context,
-            lookup,
-            self.area.length,
-            match_mode,
-            search_mode,
-            |offset| {
-                Ok(std::borrow::Cow::Owned(
-                    engine.cell_value(self.area.cell(offset)),
-                ))
-            },
-        )
-    }
-}
-
-/// The offset LOOKUP finds among the cells of `area` of the lookup value's type: the last equal
-/// one, else the last before the first greater one. `Ok(None)` when it finds none, and `None` when
-/// the caller must scan. LOOKUP charges no work for its search, so this charges nothing.
-pub(super) fn indexed_typed_lookup_offset(
+/// The cell a linear XMATCH or XLOOKUP search of `area` finds, or `None` when the caller must scan:
+/// for a pattern with wildcards, or when the search `needs_every_value` and one could not be
+/// calculated.
+pub(super) fn indexed_xmatch_offset(
     engine: &Engine<'_>,
     context: EvalContext<'_>,
     area: LookupArea,
     lookup: &Value,
-) -> Option<Result<Option<u32>, ErrorKind>> {
-    // A blank lookup value compares as zero with the number cells it reads.
-    let lookup = match lookup {
-        Value::Blank => &Value::Number(0.0),
-        lookup => lookup,
-    };
-    let target = OrderKey::of(lookup)?;
+    match_mode: MatchMode,
+    direction: SearchDirection,
+    needs_every_value: bool,
+) -> Option<Result<u32, ErrorKind>> {
     let index = exact_lookup_index(engine, context, area)?;
-    let approximate = index
-        .approximate
-        .get_or_init(|| ApproximateIndex::build(engine, context, area))
-        .as_ref()?;
-    if context.is_cancelled() {
-        return Some(Err(ErrorKind::ResourceLimit(
-            CalculationLimitKind::FunctionIterations,
-        )));
+    if needs_every_value && index.has_engine_issue {
+        return None;
     }
-    let key = match lookup {
-        Value::Number(number) => EqualityKey::Number(number_key(*number)?),
-        Value::Text(text) => EqualityKey::Text(lowercase(text)),
-        Value::Logical(logical) => EqualityKey::Logical(*logical),
-        Value::Blank | Value::Error(_) => return None,
+    let length = u64::from(area.length);
+    // Each cell the search reads costs one work unit, besides its comparison.
+    let (span, compile_work) = match match_mode {
+        MatchMode::Exact => (index.equal(lookup), 0),
+        MatchMode::Wildcard => {
+            let Value::Text(pattern) = lookup else {
+                return None;
+            };
+            let literal = CompiledWildcardPattern::compile_precharged(pattern).literal()?;
+            let key = EqualityKey::Text(literal.into_boxed_str());
+            (index.values.get(&key).copied(), 1)
+        }
+        MatchMode::NextSmaller | MatchMode::NextLarger => {
+            let ranks = index
+                .ranks
+                .get_or_init(|| OrderKey::all(engine, context, area).map(RankIndex::build))
+                .as_ref()?;
+            let search = ranks.nearest(
+                &OrderKey::of(lookup)?,
+                match_mode == MatchMode::NextLarger,
+                direction == SearchDirection::Reverse,
+            );
+            // Each candidate after the first is compared with the best one so far.
+            return charge_indexed_search(
+                engine,
+                context,
+                area,
+                search.end - search.start,
+                u64::from(search.end - search.start)
+                    + index.comparisons(lookup, search.start, search.end)
+                    + search.candidates.saturating_sub(1),
+                length * 2 + index.comparisons(lookup, 0, area.length),
+            )
+            .map(|charged| charged.and_then(|()| search.found.ok_or(ErrorKind::NA)));
+        }
     };
-    let equal = index.values.get(&key).map(|span| span.last);
-    Some(Ok(
-        equal.or_else(|| approximate.last_of_type_not_greater(&target))
-    ))
+    let (found, start, end) = match (direction, span) {
+        (SearchDirection::Forward, Some(span)) => (Some(span.first), 0, span.first + 1),
+        (SearchDirection::Reverse, Some(span)) => (Some(span.last), span.last, area.length),
+        (_, None) => (None, 0, area.length),
+    };
+    charge_indexed_search(
+        engine,
+        context,
+        area,
+        end - start,
+        compile_work + u64::from(end - start) + index.comparisons(lookup, start, end),
+        compile_work + length + index.comparisons(lookup, 0, area.length),
+    )
+    .map(|charged| charged.and_then(|()| found.ok_or(ErrorKind::NA)))
 }
 
 /// Records that a search read every cell of `area`, toward indexing it.
@@ -979,7 +594,7 @@ pub(super) fn record_linear_search(
     engine: &Engine<'_>,
     area: LookupArea,
     direction: SearchDirection,
-    outcome: &Result<u32, ErrorKind>,
+    outcome: Result<u32, ErrorKind>,
 ) {
     if engine.is_targeted() || area.length < MIN_INDEXED_LENGTH {
         return;
@@ -1024,16 +639,6 @@ fn charge_indexed_search(
     )
 }
 
-fn union(left: Option<Span>, right: Option<Span>) -> Option<Span> {
-    match (left, right) {
-        (Some(left), Some(right)) => Some(Span {
-            first: left.first.min(right.first),
-            last: left.last.max(right.last),
-        }),
-        (span, None) | (None, span) => span,
-    }
-}
-
 /// The key under which `coerce::compare` finds two numbers equal: zero and negative zero share one.
 pub(super) fn number_key(number: f64) -> Option<u64> {
     (!number.is_nan()).then(|| (number + 0.0).to_bits())
@@ -1042,11 +647,6 @@ pub(super) fn number_key(number: f64) -> Option<u64> {
 /// The character sequence `coerce::compare_text_case_insensitive` compares.
 pub(super) fn lowercase(text: &str) -> Box<str> {
     text.chars().flat_map(char::to_lowercase).collect()
-}
-
-/// Whether a criterion built from `text` would treat any character as wildcard syntax.
-fn has_wildcard_syntax(text: &str) -> bool {
-    text.contains(['?', '*', '~'])
 }
 
 #[cfg(test)]

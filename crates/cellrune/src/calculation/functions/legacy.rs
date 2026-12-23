@@ -11,11 +11,8 @@ use super::criteria_index::{indexed_matches, indexed_number_count};
 use super::criteria_runtime::{ConditionalScanBound, CriteriaRuntime};
 use super::elementwise::Once;
 use super::kernel::{LegacyArrayFunction, LegacyFunction};
-use super::lookup_index::{
-    LookupArea, SearchDirection, indexed_approximate_match_offset, indexed_match_offset,
-    record_linear_search,
-};
-use super::lookup_search::scan_match;
+use super::lookup_common::VectorView;
+use super::lookup_search::{CellLine, Line};
 use super::util::ExcelSum;
 
 pub(super) fn call_legacy(
@@ -805,144 +802,43 @@ fn kernel_match(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr]) ->
         return Value::Error(kind);
     }
     // A reference keeps its lookup index; an array constant or a computed array is searched as it
-    // is, as `MATCH(1,(A1:A3="b")*(B1:B3=2),0)` searches in Excel.
-    let source = match reference_rect(engine, context, &args[1]) {
-        Ok(rect) => MatchSource::Rect(rect),
-        Err(kind) if kind.is_engine_issue() => return Value::Error(kind),
-        Err(_) => match engine.eval_array(context, &args[1]) {
-            Ok(array) => MatchSource::Array(array),
+    // is, as `MATCH(1,(A1:A3="b")*(B1:B3=2),0)` searches in Excel. One of several rows and columns
+    // is `#N/A` (Mac Excel 16.114).
+    let array;
+    let line = match reference_rect(engine, context, &args[1]) {
+        Ok(rect) if rect.height() > 1 && rect.width() > 1 => return Value::Error(ErrorKind::NA),
+        Ok(rect) => match CellLine::new(engine, rect, rect.width() > 1) {
+            Ok(line) => Line::Cells(line),
             Err(kind) => return Value::Error(kind),
         },
-    };
-    // A lookup array of several rows and columns is `#N/A` (Mac Excel 16.114).
-    let (vertical, length) = match &source {
-        MatchSource::Rect(rect) if rect.height() > 1 && rect.width() > 1 => {
-            return Value::Error(ErrorKind::NA);
-        }
-        MatchSource::Array(array) if array.rows > 1 && array.cols > 1 => {
-            return Value::Error(ErrorKind::NA);
-        }
-        MatchSource::Rect(rect) => {
-            let vertical = rect.width() == 1;
-            let length = if vertical {
-                engine.operation_row_count([rect])
-            } else {
-                rect.width()
+        Err(kind) if kind.is_engine_issue() => return Value::Error(kind),
+        Err(_) => {
+            array = match engine.eval_array(context, &args[1]) {
+                Ok(array) => array,
+                Err(kind) => return Value::Error(kind),
             };
-            (vertical, length)
+            match VectorView::new(&array) {
+                Some(values) => Line::Values(values),
+                None => return Value::Error(ErrorKind::NA),
+            }
         }
-        MatchSource::Array(array) => (array.cols == 1, array.data.len() as u64),
     };
     // Excel selects the mode by sign, so any positive type behaves as 1 and any negative as -1.
     let match_type = match args.get(2) {
         Some(expr) => match to_number(&engine.eval_scalar(context, expr), engine.numeric_text()) {
-            Ok(number) if number > 0.0 => 1.0,
-            Ok(number) if number < 0.0 => -1.0,
-            Ok(_) => 0.0,
+            Ok(number) => number,
             Err(kind) => return Value::Error(kind),
         },
         None => 1.0,
     };
-    if lookup.is_blank_like() {
-        return Value::Error(ErrorKind::NA);
-    }
-    let mut matcher = CriteriaRuntime::new(engine, context);
-    let criterion = if match_type == 0.0 {
-        match matcher.compile_exact_equality(&lookup) {
-            Ok(Some(criterion)) => Some(criterion),
-            Ok(None) => return Value::Error(ErrorKind::NA),
-            Err(kind) => return Value::Error(kind),
-        }
+    let found = if match_type > 0.0 {
+        line.ascending(engine, context, &lookup)
+    } else if match_type < 0.0 {
+        line.descending(engine, context, &lookup)
     } else {
-        None
+        line.exact(engine, context, &lookup)
     };
-    if let Err(kind) = engine.ensure_array_cells(length) {
-        return Value::Error(kind);
-    }
-    let found = match source {
-        MatchSource::Array(array) => {
-            scan_match(
-                &mut matcher,
-                criterion.as_ref(),
-                &lookup,
-                match_type,
-                length,
-                |offset| Ok(array.data[offset as usize].clone()),
-            )
-            .found
-        }
-        MatchSource::Rect(rect) => {
-            let search = MatchSearch {
-                criterion: criterion.as_ref(),
-                lookup: &lookup,
-                match_type,
-                length,
-            };
-            match_in_rect(engine, context, rect, vertical, &search, &mut matcher)
-        }
-    };
-    match found {
-        Ok(offset) => Value::Number(f64::from(offset + 1)),
-        Err(kind) => Value::Error(kind),
-    }
-}
-
-/// Where `MATCH` looks: a reference, or an array of values.
-enum MatchSource {
-    Rect(Rect),
-    Array(Array),
-}
-
-/// What `MATCH` looks for, and how far.
-struct MatchSearch<'search> {
-    /// The exact equality of match type 0; `None` for the approximate types.
-    criterion: Option<&'search CompiledCriteria>,
-    lookup: &'search Value,
-    match_type: f64,
-    length: u64,
-}
-
-/// Searches a one-row or one-column reference, through its lookup index when it has one.
-fn match_in_rect(
-    engine: &Engine<'_>,
-    context: EvalContext<'_>,
-    rect: Rect,
-    vertical: bool,
-    search: &MatchSearch<'_>,
-    matcher: &mut CriteriaRuntime<'_, '_, '_>,
-) -> Result<u32, ErrorKind> {
-    let area = LookupArea::new(rect, search.length, !vertical);
-    let indexed = area.and_then(|area| match search.criterion {
-        Some(_) => indexed_match_offset(engine, context, area, search.lookup),
-        None => indexed_approximate_match_offset(
-            engine,
-            context,
-            area,
-            search.lookup,
-            search.match_type == -1.0,
-        ),
-    });
-    if let Some(found) = indexed {
-        return found;
-    }
-    let mut stored = engine.rect_cells(&rect, rect.row_end);
-    let scan = scan_match(
-        matcher,
-        search.criterion,
-        search.lookup,
-        search.match_type,
-        search.length,
-        |offset| {
-            let cell = if vertical {
-                (rect.sheet, rect.row_start + offset as u32, rect.col_start)
-            } else {
-                (rect.sheet, rect.row_start, rect.col_start + offset as u32)
-            };
-            engine.read_stored_reference_cell(context, cell, stored.at(cell.1, cell.2))
-        },
-    );
-    if let Some(area) = area {
-        record_linear_search(engine, area, SearchDirection::Forward, &scan.reads);
-    }
-    scan.found
+    found.map_or_else(Value::Error, |offset| {
+        Value::Number(f64::from(offset) + 1.0)
+    })
 }
