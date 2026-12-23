@@ -130,6 +130,12 @@ when the sheet has them:
 | `frozen_pane` | `rows`, `columns` |
 | `tab_color` | A [color](#formats) |
 
+In MCP the lists that grow with a sheet are numbers: `merged_range_count`, `column_count` of a
+table, `hidden_row_range_count`, `hidden_column_range_count`, `row_outline_count` and
+`column_outline_count`. `workbook_sheet_details(sheet, section, offset, limit)` returns one of
+them in pages: `merged_ranges`, `table_columns`, `hidden_rows`, `hidden_columns`, `row_outlines` or
+`column_outlines`.
+
 ### Ranges
 
 A `read_range` cell has:

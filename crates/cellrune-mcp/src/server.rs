@@ -12,6 +12,7 @@ use serde_json::Value;
 
 use crate::config::ServerConfig;
 use crate::error::McpError;
+use crate::model::WorkbookOverview;
 use crate::resources::{
     FUNCTION_CATALOG_URI, list_resource_templates_page, list_resources_page,
     session_id_from_resource,
@@ -72,7 +73,7 @@ impl CellruneMcpServer {
                 .map_err(|error| McpError::serialization(error.to_string()))?
         } else if let Some(session_id) = session_id_from_resource(uri) {
             let handle = self.sessions.get(session_id)?;
-            let summary = handle.workbook().lock().await.summary();
+            let summary = WorkbookOverview::from(handle.workbook().lock().await.summary());
             self.sessions.touch(session_id)?;
             serde_json::to_string(&summary)
                 .map_err(|error| McpError::serialization(error.to_string()))?
@@ -269,6 +270,7 @@ mod tests {
                 "workbook_save_as",
                 "workbook_save_edits_as",
                 "workbook_scan_capabilities",
+                "workbook_sheet_details",
                 "workbook_summary",
             ]
         );
@@ -299,6 +301,7 @@ mod tests {
             ("workbook_scan_capabilities", 10_000),
             ("workbook_changes_since", 10_000),
             ("workbook_edit_details", 10_000),
+            ("workbook_sheet_details", 10_000),
             ("workbook_preview_changes_page", 1_000),
         ] {
             let tool = tools
@@ -389,6 +392,7 @@ mod tests {
             ("workbook_save_as", false, true, false, false),
             ("workbook_save_edits_as", false, true, false, false),
             ("workbook_scan_capabilities", true, false, true, false),
+            ("workbook_sheet_details", true, false, true, false),
             ("workbook_summary", true, false, true, false),
             ("function_catalog", true, false, true, false),
         ];

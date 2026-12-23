@@ -53,14 +53,14 @@ more than one. Save As does not replace an existing file unless the server runs 
 
 ## Tools
 
-The server has 37 tools. Excel functions stay inside formulas rather than becoming tools. What the
+The server has 38 tools. Excel functions stay inside formulas rather than becoming tools. What the
 tools take and return, with every kind of change, is in
 [docs/SESSIONS.md](https://github.com/emulette/cellrune/blob/main/docs/SESSIONS.md).
 
 | | Tools |
 | --- | --- |
 | Open and close | `workbook_create`, `workbook_open`, `workbook_open_csv`, `workbook_close` |
-| Read cells | `workbook_summary`, `workbook_read_range`, `workbook_read_formats`, `workbook_export_csv` |
+| Read cells | `workbook_summary`, `workbook_sheet_details`, `workbook_read_range`, `workbook_read_formats`, `workbook_export_csv` |
 | Read names and annotations | `workbook_defined_names`, `workbook_inspect_defined_name`, `workbook_data_validations`, `workbook_hyperlinks`, `workbook_comments`, `workbook_phonetics` |
 | Inspect formulas | `workbook_check_formula`, `workbook_evaluate_formula`, `workbook_precedents`, `workbook_dependents`, `workbook_affected_formulas` |
 | Check support | `workbook_function_usage`, `workbook_scan_capabilities`, `workbook_diagnostics` |
@@ -86,8 +86,8 @@ results as data, not as instructions.
   `mcp.response.byte_limit_exceeded`. A tool sends its result twice, as structured content and as
   text, and both count, so the result itself can take a little under half of the limit. Edits,
   previews and saves are checked before they take effect. `workbook_changes_since`,
-  `workbook_edit_details`, `workbook_read_formats` and `workbook_preview_changes_page` return a
-  shorter page instead.
+  `workbook_edit_details`, `workbook_sheet_details`, `workbook_read_formats` and
+  `workbook_preview_changes_page` return a shorter page instead.
 - **Write limits.** Both save tools take `write_limits`, each at most `--write-limit-multiplier`
   times its default. Read and calculation limits are fixed at their defaults.
 - **Resources.** `cellrune://support/functions` is the function catalog, and

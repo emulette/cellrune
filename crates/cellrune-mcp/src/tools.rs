@@ -25,7 +25,8 @@ use crate::model::{
     OpenWorkbookArgs, PreviewChangesArgs, PreviewChangesPageArgs, PreviewCommitted,
     PreviewDiscarded, PreviewIdArgs, ReadFormatsArgs, ReadRangeArgs, RecalculateArgs,
     SaveEditsArgs, SaveWorkbookArgs, SessionArgs, SessionClosed, SessionStarted, SessionSummary,
-    SheetPageArgs, WorkbookEditsSaved, WorkbookPageArgs, WorkbookSaved,
+    SheetDetailsArgs, SheetDetailsPage, SheetPageArgs, WorkbookEditsSaved, WorkbookPageArgs,
+    WorkbookSaved,
 };
 use crate::server::{CellruneMcpServer, tool_result_size};
 use crate::session::ResidentWorkbook;
@@ -233,7 +234,9 @@ is rejected as busy instead of being removed underneath that operation.",
         input_schema = crate::schema::mcp_schema::<SessionArgs>(),
         output_schema = crate::schema::mcp_schema::<SessionSummary>(),
         description = "Return workbook revision, document kind, date system, diagnostics, sheet \
-visibility, sparse cell counts, and used ranges without returning full cell contents.",
+visibility, sparse cell counts, used ranges, and tables without returning full cell contents. \
+Merged ranges, table columns, hidden rows and columns, and outlines are only counted; \
+workbook_sheet_details reads them.",
         annotations(
             title = "Inspect workbook summary",
             read_only_hint = true,
@@ -250,6 +253,36 @@ visibility, sparse cell counts, and used ranges without returning full cell cont
         let summary = handle.workbook().lock().await.summary();
         self.sessions.touch(&args.session_id)?;
         self.bounded_json(SessionSummary::new(args.session_id, summary))
+    }
+
+    /// Return one page of a list a sheet's summary only counts.
+    #[tool(
+        name = "workbook_sheet_details",
+        input_schema = crate::schema::mcp_schema::<SheetDetailsArgs>(),
+        output_schema = crate::schema::mcp_schema::<SheetDetailsPage>(),
+        description = "Read one page of a list workbook_summary only counts for a sheet: \
+merged_ranges, table_columns with the column IDs and names table edits take, hidden_rows, \
+hidden_columns, row_outlines, or column_outlines. The page is the longest prefix of the requested \
+items that fits the server response byte limit; pass next_offset back as offset until it is null.",
+        annotations(
+            title = "Read workbook sheet details",
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn workbook_sheet_details(
+        &self,
+        Parameters(args): Parameters<SheetDetailsArgs>,
+    ) -> Result<Json<SheetDetailsPage>, McpError> {
+        let handle = self.sessions.get(&args.session_id)?;
+        let sheet = handle.workbook().lock().await.sheet_summary(&args.sheet)?;
+        let page = self.fitting_page(args.limit, SheetDetailsPage::item_count, |limit| {
+            SheetDetailsPage::read(&args, &sheet, limit)
+        })?;
+        self.sessions.touch(&args.session_id)?;
+        Ok(Json(page))
     }
 
     /// Read a bounded row-major range page.
@@ -1107,8 +1140,8 @@ rules; and the sheet authoring operations: clear_range of contents, formats, or 
 merge_cells keeping the top-left value, unmerge_cells, and set_rows_hidden, which change what \
 formulas read, and the presentation-only set_columns_hidden, set_row_outline, \
 set_column_outline, set_hyperlink with a target or location, clear_hyperlinks, set_comment and \
-clear_comment for notes (refused on threaded comments), and set_tab_color. The summary reports \
-tab_color, hidden_columns, row_outlines, and column_outlines. The result holds counts and an \
+clear_comment for notes (refused on threaded comments), and set_tab_color. workbook_sheet_details reads \
+the column IDs of a table and the hidden and outlined rows and columns. The result holds counts and an \
 edit_id, as workbook_apply_changes returns them, and changed_table_ids, which includes the tables \
 create_table and copy_sheet create.",
         annotations(

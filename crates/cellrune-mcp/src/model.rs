@@ -1,9 +1,10 @@
 use cellrune_interop::{
-    ArithmeticSemanticsDto, CalculationDeltaSummaryDto, CellReferenceDto, DEFAULT_PAGE_SIZE,
-    EditBatchDto, EditBatchV2Dto, EditReceiptDto, EditWriteReportDto, FinancialSolverSemanticsDto,
-    InteropError, LocaleProfileDto, MAX_PAGE_SIZE, PreviewCursorDto, TransactionDetailSectionDto,
-    UnrestoredContentDto, WorkbookChangeV2Dto, WorkbookFingerprintDto, WorkbookSummaryDto,
-    WorkbookTransactionReceiptDto, WriteLimitOptionsDto, WriteReportDto,
+    ArithmeticSemanticsDto, CalculationDeltaSummaryDto, CellReferenceDto, ColorDto,
+    DEFAULT_PAGE_SIZE, EditBatchDto, EditBatchV2Dto, EditReceiptDto, EditWriteReportDto,
+    FinancialSolverSemanticsDto, FrozenPaneDto, InteropError, LocaleProfileDto, MAX_PAGE_SIZE,
+    OutlineSpanDto, PreviewCursorDto, SheetSummaryDto, TableSummaryDto,
+    TransactionDetailSectionDto, UnrestoredContentDto, WorkbookChangeV2Dto, WorkbookFingerprintDto,
+    WorkbookSummaryDto, WorkbookTransactionReceiptDto, WriteLimitOptionsDto, WriteReportDto,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -349,6 +350,43 @@ pub(crate) enum EditDetailSection {
     Unrestored,
 }
 
+/// Input for one page of a list a sheet's summary only counts.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SheetDetailsArgs {
+    /// Opaque resident workbook session identifier.
+    pub(crate) session_id: String,
+    /// Case-insensitive sheet name.
+    pub(crate) sheet: String,
+    /// List to read.
+    pub(crate) section: SheetDetailSection,
+    /// Zero-based item offset; omitted or zero starts at the first item.
+    #[serde(default)]
+    pub(crate) offset: u64,
+    /// Page size; omitted or zero selects the server default, with a hard maximum of 10,000.
+    #[serde(default)]
+    #[schemars(range(max = 10_000))]
+    pub(crate) limit: u32,
+}
+
+/// One list a sheet's summary only counts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum SheetDetailSection {
+    /// Merged ranges in A1 notation, sorted by top-left address.
+    MergedRanges,
+    /// Columns of the sheet's tables, table by table.
+    TableColumns,
+    /// Hidden rows as ascending A1 row ranges such as `2:4`, a filter's included.
+    HiddenRows,
+    /// Hidden columns as ascending A1 column ranges such as `D:F`.
+    HiddenColumns,
+    /// Rows in an outline group or summarizing a collapsed one, as ascending spans.
+    RowOutlines,
+    /// Columns in an outline group or summarizing a collapsed one, as ascending spans.
+    ColumnOutlines,
+}
+
 /// Input for one full or incremental workbook recalculation.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -566,6 +604,269 @@ pub(crate) struct SaveWorkbookArgs {
     pub(crate) write_limits: WriteLimitOptionsDto,
 }
 
+/// Workbook metadata without the lists that grow with a sheet's content.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct WorkbookOverview {
+    /// Interop schema version.
+    pub(crate) schema_version: u32,
+    /// Current monotonic semantic revision.
+    pub(crate) semantic_revision: u64,
+    /// Versioned history-independent semantic fingerprint.
+    pub(crate) fingerprint: WorkbookFingerprintDto,
+    /// Whether the session preserves an opened XLSX or XLSM package.
+    pub(crate) document_backed: bool,
+    /// `xlsx`, `xlsm`, or `new_xlsx`.
+    pub(crate) document_kind: String,
+    /// Workbook date system.
+    pub(crate) date_system: String,
+    /// Read-time compatibility diagnostic count.
+    pub(crate) diagnostic_count: u64,
+    /// The package's `fullCalcOnLoad` declaration, when present. When true, saved results may be
+    /// placeholders and are not reliable without calculating.
+    pub(crate) full_calculation_on_load: Option<bool>,
+    /// Sheets in workbook order.
+    pub(crate) sheets: Vec<SheetOverview>,
+}
+
+/// Metadata of one worksheet. `workbook_sheet_details` reads the lists that are only counted here;
+/// a count other than `merged_range_count` is omitted when it is zero.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SheetOverview {
+    /// Stable workbook-local sheet identifier.
+    pub(crate) id: u32,
+    /// Sheet name.
+    pub(crate) name: String,
+    /// `visible`, `hidden`, or `very_hidden`.
+    pub(crate) visibility: String,
+    /// Number of stored sparse cells.
+    pub(crate) cell_count: u64,
+    /// Smallest used rectangle, when the sheet is non-empty.
+    pub(crate) used_range: Option<String>,
+    /// Number of merged ranges.
+    pub(crate) merged_range_count: u64,
+    /// Tables owned by this sheet in XLSX declaration order.
+    pub(crate) tables: Vec<TableOverview>,
+    /// Worksheet-level autoFilter range in A1 notation, when the sheet declares one.
+    pub(crate) auto_filter: Option<String>,
+    /// Zero-based columns of the worksheet-level autoFilter that declare a filter condition.
+    /// Omitted when none does.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) auto_filter_filtered_columns: Vec<u32>,
+    /// Frozen rows and columns of the sheet's default view. Omitted when the sheet has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) frozen_pane: Option<FrozenPaneDto>,
+    /// The sheet's tab color. Omitted when it has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) tab_color: Option<ColorDto>,
+    /// Number of ranges in section `hidden_rows`.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub(crate) hidden_row_range_count: u64,
+    /// Number of ranges in section `hidden_columns`.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub(crate) hidden_column_range_count: u64,
+    /// Number of spans in section `row_outlines`.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub(crate) row_outline_count: u64,
+    /// Number of spans in section `column_outlines`.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub(crate) column_outline_count: u64,
+}
+
+const fn is_zero(count: &u64) -> bool {
+    *count == 0
+}
+
+/// Metadata of one Excel table.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct TableOverview {
+    /// Stable table identifier, unique within the workbook.
+    pub(crate) id: u32,
+    /// Worksheet-local programmatic object-model name.
+    pub(crate) name: String,
+    /// Workbook-global formula and UI name; it may differ from `name`.
+    pub(crate) display_name: String,
+    /// Full table range in A1 notation, including header and totals rows.
+    pub(crate) range: String,
+    /// Declared header row count.
+    pub(crate) header_row_count: u32,
+    /// Declared totals row count.
+    pub(crate) totals_row_count: u32,
+    /// Number of columns; `workbook_sheet_details` reads their IDs and names.
+    pub(crate) column_count: u64,
+}
+
+impl From<WorkbookSummaryDto> for WorkbookOverview {
+    fn from(summary: WorkbookSummaryDto) -> Self {
+        Self {
+            schema_version: summary.schema_version,
+            semantic_revision: summary.semantic_revision,
+            fingerprint: summary.fingerprint,
+            document_backed: summary.document_backed,
+            document_kind: summary.document_kind,
+            date_system: summary.date_system,
+            diagnostic_count: summary.diagnostic_count,
+            full_calculation_on_load: summary.full_calculation_on_load,
+            sheets: summary
+                .sheets
+                .into_iter()
+                .map(SheetOverview::from)
+                .collect(),
+        }
+    }
+}
+
+impl From<SheetSummaryDto> for SheetOverview {
+    fn from(sheet: SheetSummaryDto) -> Self {
+        Self {
+            id: sheet.id,
+            name: sheet.name,
+            visibility: sheet.visibility,
+            cell_count: sheet.cell_count,
+            used_range: sheet.used_range,
+            merged_range_count: sheet.merged_ranges.len() as u64,
+            tables: sheet.tables.into_iter().map(TableOverview::from).collect(),
+            auto_filter: sheet.auto_filter,
+            auto_filter_filtered_columns: sheet.auto_filter_filtered_columns,
+            frozen_pane: sheet.frozen_pane,
+            tab_color: sheet.tab_color,
+            hidden_row_range_count: sheet.hidden_rows.len() as u64,
+            hidden_column_range_count: sheet.hidden_columns.len() as u64,
+            row_outline_count: sheet.row_outlines.len() as u64,
+            column_outline_count: sheet.column_outlines.len() as u64,
+        }
+    }
+}
+
+impl From<TableSummaryDto> for TableOverview {
+    fn from(table: TableSummaryDto) -> Self {
+        Self {
+            id: table.id,
+            name: table.name,
+            display_name: table.display_name,
+            range: table.range,
+            header_row_count: table.header_row_count,
+            totals_row_count: table.totals_row_count,
+            column_count: table.columns.len() as u64,
+        }
+    }
+}
+
+/// One page of one list of a sheet. Only the list of its section is present.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SheetDetailsPage {
+    /// Interop schema version.
+    pub(crate) schema_version: u32,
+    /// Resolved sheet name.
+    pub(crate) sheet: String,
+    /// List this page belongs to.
+    pub(crate) section: SheetDetailSection,
+    /// Number of items in the list.
+    pub(crate) total: u64,
+    /// Offset of the first returned item.
+    pub(crate) offset: u64,
+    /// Offset for the next page, or `None` at the end.
+    pub(crate) next_offset: Option<u64>,
+    /// Items of sections `merged_ranges`, `hidden_rows`, and `hidden_columns`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) ranges: Option<Vec<String>>,
+    /// Items of section `table_columns`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) table_columns: Option<Vec<TableColumnEntry>>,
+    /// Items of sections `row_outlines` and `column_outlines`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) outlines: Option<Vec<OutlineSpanDto>>,
+}
+
+/// One table column with the table it belongs to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct TableColumnEntry {
+    /// Stable identifier of the table.
+    pub(crate) table_id: u32,
+    /// Stable identifier of the column within its table; survives column renames.
+    pub(crate) id: u32,
+    /// Column name.
+    pub(crate) name: String,
+    /// OOXML totals-row token (`sum`, `average`, ...), or null when the column declares none.
+    pub(crate) totals_row_function: Option<String>,
+}
+
+impl SheetDetailsPage {
+    /// Reads one page of `sheet`, the sheet `args` names.
+    pub(crate) fn read(
+        args: &SheetDetailsArgs,
+        sheet: &SheetSummaryDto,
+        limit: u32,
+    ) -> Result<Self, McpError> {
+        let mut page = Self {
+            schema_version: cellrune_interop::INTEROP_SCHEMA_VERSION,
+            sheet: sheet.name.clone(),
+            section: args.section,
+            total: 0,
+            offset: args.offset,
+            next_offset: None,
+            ranges: None,
+            table_columns: None,
+            outlines: None,
+        };
+        match args.section {
+            SheetDetailSection::MergedRanges => {
+                page.ranges = Some(page.take(&sheet.merged_ranges, limit)?);
+            }
+            SheetDetailSection::HiddenRows => {
+                page.ranges = Some(page.take(&sheet.hidden_rows, limit)?);
+            }
+            SheetDetailSection::HiddenColumns => {
+                page.ranges = Some(page.take(&sheet.hidden_columns, limit)?);
+            }
+            SheetDetailSection::RowOutlines => {
+                page.outlines = Some(page.take(&sheet.row_outlines, limit)?);
+            }
+            SheetDetailSection::ColumnOutlines => {
+                page.outlines = Some(page.take(&sheet.column_outlines, limit)?);
+            }
+            SheetDetailSection::TableColumns => {
+                let columns = sheet
+                    .tables
+                    .iter()
+                    .flat_map(|table| table.columns.iter().map(|column| (table.id, column)))
+                    .collect::<Vec<_>>();
+                let columns = page.take(&columns, limit)?;
+                page.table_columns = Some(
+                    columns
+                        .into_iter()
+                        .map(|(table_id, column)| TableColumnEntry {
+                            table_id,
+                            id: column.id,
+                            name: column.name.clone(),
+                            totals_row_function: column.totals_row_function.clone(),
+                        })
+                        .collect(),
+                );
+            }
+        }
+        Ok(page)
+    }
+
+    /// Copies the page's items out of `items` and records where the next page starts.
+    fn take<T: Clone>(&mut self, items: &[T], limit: u32) -> Result<Vec<T>, McpError> {
+        let (page, next_offset) = page_slice(items, self.offset, limit)?;
+        self.total = items.len() as u64;
+        self.next_offset = next_offset;
+        Ok(page.to_vec())
+    }
+
+    pub(crate) fn item_count(&self) -> usize {
+        self.ranges.as_ref().map_or(0, Vec::len)
+            + self.table_columns.as_ref().map_or(0, Vec::len)
+            + self.outlines.as_ref().map_or(0, Vec::len)
+    }
+}
+
 /// Result of creating or opening one resident workbook session.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -575,7 +876,7 @@ pub(crate) struct SessionStarted {
     /// New opaque resident workbook session identifier.
     pub(crate) session_id: String,
     /// Initial workbook and sheet metadata.
-    pub(crate) summary: WorkbookSummaryDto,
+    pub(crate) summary: WorkbookOverview,
 }
 
 impl SessionStarted {
@@ -583,7 +884,7 @@ impl SessionStarted {
         Self {
             schema_version: cellrune_interop::INTEROP_SCHEMA_VERSION,
             session_id,
-            summary,
+            summary: summary.into(),
         }
     }
 }
@@ -597,7 +898,7 @@ pub(crate) struct SessionSummary {
     /// Opaque resident workbook session identifier.
     pub(crate) session_id: String,
     /// Current workbook and sheet metadata.
-    pub(crate) summary: WorkbookSummaryDto,
+    pub(crate) summary: WorkbookOverview,
 }
 
 impl SessionSummary {
@@ -605,7 +906,7 @@ impl SessionSummary {
         Self {
             schema_version: cellrune_interop::INTEROP_SCHEMA_VERSION,
             session_id,
-            summary,
+            summary: summary.into(),
         }
     }
 }

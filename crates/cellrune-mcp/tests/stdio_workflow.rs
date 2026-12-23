@@ -406,7 +406,7 @@ fn stdio_workflow_matches_the_rust_interop_session() {
     let tools = listed["result"]["tools"]
         .as_array()
         .expect("tool list must be an array");
-    assert_eq!(tools.len(), 37);
+    assert_eq!(tools.len(), 38);
     assert!(
         tools
             .iter()
@@ -817,7 +817,19 @@ fn table_authoring_v2_is_available_as_a_separate_stdio_contract() {
         .expect("edited table");
     assert_eq!(table["display_name"], contract["new_display_name"]);
     assert_eq!(table["range"], contract["expected_range"]);
-    assert_eq!(table["columns"][1]["name"], contract["new_column_name"]);
+    let columns = successful_tool(mcp.call_tool(
+        "workbook_sheet_details",
+        json!({"session_id": session_id, "sheet": "Data", "section": "table_columns"}),
+    ));
+    assert!(
+        columns["table_columns"]
+            .as_array()
+            .expect("table columns")
+            .iter()
+            .any(|column| column["table_id"] == contract["table_id"]
+                && column["id"] == contract["column_id"]
+                && column["name"] == contract["new_column_name"])
+    );
     let formula = successful_tool(mcp.call_tool(
         "workbook_read_range",
         json!({
@@ -2364,6 +2376,11 @@ fn surface_authoring_edits_and_limit_figures_are_stdio_visible() {
             "changes": [
                 {"kind": "merge_cells", "sheet": "Data", "range": "F1:G2"},
                 {"kind": "set_columns_hidden", "sheet": "Data", "first": 8, "last": 8, "hidden": true},
+                {"kind": "set_rows_hidden", "sheet": "Data", "first": 20, "last": 21, "hidden": true},
+                {"kind": "set_row_outline", "sheet": "Data", "first": 30, "last": 32, "level": 1,
+                 "collapsed": false},
+                {"kind": "set_column_outline", "sheet": "Data", "first": 10, "last": 11, "level": 2,
+                 "collapsed": false},
                 {"kind": "set_comment", "sheet": "Data", "address": "F4", "text": "Check"},
                 {"kind": "set_tab_color", "sheet": "Data", "color": {"kind": "theme", "index": 4}}
             ]
@@ -2373,10 +2390,60 @@ fn surface_authoring_edits_and_limit_figures_are_stdio_visible() {
     let summary =
         successful_tool(mcp.call_tool("workbook_summary", json!({"session_id": session_id})));
     let sheets = &summary["summary"]["sheets"];
-    assert_eq!(sheets[0]["merged_ranges"], json!(["F1:G2"]));
-    assert_eq!(sheets[0]["hidden_columns"], json!(["H:H"]));
+    let span = |first: u32, last: u32, level: u8| json!([{"first": first, "last": last, "level": level, "collapsed": false}]);
+    for (section, count, list, items) in [
+        (
+            "merged_ranges",
+            "merged_range_count",
+            "ranges",
+            json!(["F1:G2"]),
+        ),
+        (
+            "hidden_rows",
+            "hidden_row_range_count",
+            "ranges",
+            json!(["20:21"]),
+        ),
+        (
+            "hidden_columns",
+            "hidden_column_range_count",
+            "ranges",
+            json!(["H:H"]),
+        ),
+        (
+            "row_outlines",
+            "row_outline_count",
+            "outlines",
+            span(30, 32, 1),
+        ),
+        (
+            "column_outlines",
+            "column_outline_count",
+            "outlines",
+            span(10, 11, 2),
+        ),
+    ] {
+        assert_eq!(sheets[0][count], 1, "{section}");
+        assert!(sheets[1].get(count).is_none_or(|count| count == 0));
+        let page = successful_tool(mcp.call_tool(
+            "workbook_sheet_details",
+            json!({"session_id": session_id, "sheet": "data", "section": section}),
+        ));
+        assert_eq!(page["sheet"], "Data");
+        assert_eq!(
+            (&page["total"], &page["next_offset"]),
+            (&json!(1), &Value::Null)
+        );
+        assert_eq!(page[list], items, "{section}");
+    }
     assert_eq!(sheets[0]["tab_color"]["index"], 4);
-    assert_eq!(sheets[0]["tables"][0]["columns"][2]["name"], "Region");
+    let columns = successful_tool(mcp.call_tool(
+        "workbook_sheet_details",
+        json!({"session_id": session_id, "sheet": "Data", "section": "table_columns",
+               "offset": 2, "limit": 1}),
+    ));
+    assert_eq!(columns["table_columns"][0]["name"], "Region");
+    assert_eq!(columns["total"], sheets[0]["tables"][0]["column_count"]);
     assert_eq!(sheets[1]["auto_filter"], "A1:C3");
     assert_eq!(sheets[1]["frozen_pane"], json!({"rows": 1, "columns": 1}));
     let phonetics = successful_tool(mcp.call_tool(

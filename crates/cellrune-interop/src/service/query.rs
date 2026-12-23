@@ -4,8 +4,9 @@ use cellrune::{
     CellAddress, CellRange, DateSystem, DefinedNameAnalysis, DefinedNameDynamicKind,
     DefinedNameExternalTargetKind, DefinedNameInvalidReason, DefinedNameReferenceArea,
     DefinedNameSheetSpan, DefinedNameUnsupportedReason, DocumentPresentation, FormulaCapability,
-    FunctionSupport, Outline, Row, SheetId, WorkbookSnapshot, analyze_defined_name, check_formula,
-    scan_formula_capabilities_with_options, scan_function_usage, supported_function_catalog,
+    FunctionSupport, Outline, Row, Sheet, SheetId, WorkbookSnapshot, analyze_defined_name,
+    check_formula, scan_formula_capabilities_with_options, scan_function_usage,
+    supported_function_catalog,
 };
 
 use super::WorkbookSession;
@@ -82,62 +83,76 @@ impl WorkbookSession {
             sheets: workbook
                 .sheets()
                 .iter()
-                .map(|sheet| SheetSummaryDto {
-                    id: sheet.id().get(),
-                    name: sheet.name().as_str().to_owned(),
-                    visibility: visibility_name(sheet.visibility()).to_owned(),
-                    cell_count: count_u64(sheet.len()),
-                    used_range: sheet
-                        .used_range()
-                        .map(|range| range_text(range.start(), range.end())),
-                    merged_ranges: sheet
-                        .merged_ranges()
-                        .iter()
-                        .map(|range| range_text(range.start(), range.end()))
-                        .collect(),
-                    tables: sheet.tables().iter().map(table_summary).collect(),
-                    auto_filter: sheet
-                        .auto_filter()
-                        .map(|filter| range_text(filter.range().start(), filter.range().end())),
-                    auto_filter_filtered_columns: sheet
-                        .auto_filter()
-                        .map(|filter| filter.filtered_column_ids().to_vec())
-                        .unwrap_or_default(),
-                    hidden_rows: hidden_row_ranges(sheet.hidden_rows()),
-                    frozen_pane: self
-                        .engine
-                        .draft()
-                        .presentation()
-                        .frozen_pane(sheet.id())
-                        .map(frozen_pane_dto),
-                    tab_color: self
-                        .engine
-                        .draft()
-                        .presentation()
-                        .tab_color(sheet.id())
-                        .map(color_dto),
-                    hidden_columns: hidden_column_ranges(
-                        self.engine.draft().presentation(),
-                        sheet.id(),
-                    ),
-                    row_outlines: outline_spans(
-                        self.engine
-                            .draft()
-                            .presentation()
-                            .row_outlines(sheet.id())
-                            .map(|(row, outline)| (row.get(), row.get(), outline)),
-                    ),
-                    column_outlines: outline_spans(
-                        self.engine
-                            .draft()
-                            .presentation()
-                            .column_outlines(sheet.id())
-                            .iter()
-                            .filter(|span| span.outline() != Outline::default())
-                            .map(|span| (span.first().get(), span.last().get(), span.outline())),
-                    ),
-                })
+                .map(|sheet| self.sheet_summary_dto(sheet))
                 .collect(),
+        }
+    }
+
+    /// Returns the entry of one sheet in [`Self::summary`], without reading the other sheets.
+    ///
+    /// # Errors
+    ///
+    /// Returns a typed input error for an unknown sheet.
+    pub fn sheet_summary(&self, sheet: &str) -> Result<SheetSummaryDto, InteropError> {
+        self.engine
+            .workbook()
+            .sheet_by_name(sheet)
+            .map(|sheet| self.sheet_summary_dto(sheet))
+            .ok_or_else(InteropError::sheet_not_found)
+    }
+
+    fn sheet_summary_dto(&self, sheet: &Sheet) -> SheetSummaryDto {
+        SheetSummaryDto {
+            id: sheet.id().get(),
+            name: sheet.name().as_str().to_owned(),
+            visibility: visibility_name(sheet.visibility()).to_owned(),
+            cell_count: count_u64(sheet.len()),
+            used_range: sheet
+                .used_range()
+                .map(|range| range_text(range.start(), range.end())),
+            merged_ranges: sheet
+                .merged_ranges()
+                .iter()
+                .map(|range| range_text(range.start(), range.end()))
+                .collect(),
+            tables: sheet.tables().iter().map(table_summary).collect(),
+            auto_filter: sheet
+                .auto_filter()
+                .map(|filter| range_text(filter.range().start(), filter.range().end())),
+            auto_filter_filtered_columns: sheet
+                .auto_filter()
+                .map(|filter| filter.filtered_column_ids().to_vec())
+                .unwrap_or_default(),
+            hidden_rows: hidden_row_ranges(sheet.hidden_rows()),
+            frozen_pane: self
+                .engine
+                .draft()
+                .presentation()
+                .frozen_pane(sheet.id())
+                .map(frozen_pane_dto),
+            tab_color: self
+                .engine
+                .draft()
+                .presentation()
+                .tab_color(sheet.id())
+                .map(color_dto),
+            hidden_columns: hidden_column_ranges(self.engine.draft().presentation(), sheet.id()),
+            row_outlines: outline_spans(
+                self.engine
+                    .draft()
+                    .presentation()
+                    .row_outlines(sheet.id())
+                    .map(|(row, outline)| (row.get(), row.get(), outline)),
+            ),
+            column_outlines: outline_spans(
+                self.engine
+                    .draft()
+                    .presentation()
+                    .column_outlines(sheet.id())
+                    .iter()
+                    .filter(|span| span.outline() != Outline::default())
+                    .map(|span| (span.first().get(), span.last().get(), span.outline())),
+            ),
         }
     }
 

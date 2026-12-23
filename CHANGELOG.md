@@ -17,6 +17,8 @@ inventories, and measurements belong in the linked documentation rather than in 
   not stored stays unavailable.
 - `workbook_edit_details` of the MCP server reads the changed cells of the last edit or preview, and
   the changes that undo it, in pages.
+- `workbook_sheet_details` of the MCP server reads the merged ranges, table columns, hidden rows and
+  columns, and outlines of a sheet in pages.
 
 ### Changed
 
@@ -69,6 +71,10 @@ inventories, and measurements belong in the linked documentation rather than in 
   `workbook_import_sheet`, `workbook_preview_changes`, and `workbook_commit_preview`, return counts
   and an `edit_id` instead of the changed cells and the inverse: read those with
   `workbook_edit_details` before the next edit.
+- The summary that `workbook_summary`, `workbook_open`, `workbook_open_csv`, `workbook_create`, and
+  the session resource of the MCP server return counts merged ranges, table columns, hidden rows and
+  columns, and outlines instead of listing them, so that a workbook with many of them opens: read
+  the lists with `workbook_sheet_details`.
 
 ### Removed
 
