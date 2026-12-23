@@ -793,8 +793,8 @@ mod tests {
             5e-14,
             2e-11,
         );
-        // Computing PI*x before the division used to overflow the finite
-        // Hankel amplitude to zero.
+        // PI*x overflows here, so computing it before the division would turn
+        // the finite Hankel amplitude into zero.
         assert_close(
             bessel_y(0, 9e307, never).unwrap(),
             4.066_895_414_404_214e-155,

@@ -1,6 +1,6 @@
-//! Verification for the 0.1.4 Excel-saved-cache boundary of the calculation compatibility modes.
+//! The calculation compatibility modes against the results Excel saves.
 //!
-//! Three tiers, in the order the roadmap fixes:
+//! Three tiers:
 //!
 //! 1. A committed oracle decides what is correct. Arithmetic uses values observed in Excel's saved
 //!    cache; solvers use the residual, which is closed-form even though the root is not.
@@ -556,7 +556,7 @@ fn both_solver_policies_find_the_same_root_when_both_converge() {
     );
 }
 
-/// The default is the Excel-compatible mode on both axes, and 0.1.2's behaviour remains reachable.
+/// The default is the Excel-compatible mode on both axes, and the other mode of each is reachable.
 #[test]
 fn defaults_select_excel_semantics_on_both_axes() {
     let defaults = CalculationOptions::default();

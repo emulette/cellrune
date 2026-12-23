@@ -275,8 +275,7 @@ jobs:
       # Trusted publishing needs the npm CLI to exchange the job's OIDC identity for a registry
       # credential, which npm learned in 11.5.1. Node 22 bundles npm 10, which cannot attempt the
       # exchange at all: it publishes without credentials and the registry masks the rejection as
-      # E404. The dry-run gate below cannot catch this, because a dry run never authenticates —
-      # the 0.1.1 release failed exactly here, on the first real upload.
+      # E404. The dry-run gate below cannot catch this, because a dry run never authenticates.
       - name: Install an npm that can mint OIDC credentials
         run: npm install -g npm@11.18.0
 

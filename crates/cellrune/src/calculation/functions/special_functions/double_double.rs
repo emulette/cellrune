@@ -1,13 +1,11 @@
 //! Double-double (hi + lo) arithmetic for the incomplete-beta continued
 //! fraction.
 //!
-//! The 0.1.13 CF recurrence contract (FORMULAS.md §2.2) evaluates every
-//! recurrence variable in ~106-bit arithmetic and rounds only the final
+//! The recurrence evaluates every variable in ~106-bit arithmetic and rounds only the final
 //! fraction to f64; an ordinary f64 recurrence loses up to 6.8e-9 relative
-//! next to the central band for asymmetric large shapes. The operations are
-//! transcribed from the validated `double_double.py` reference: `TwoSum` with
-//! the `fma`-based product error, and a reciprocal refined by two Newton
-//! iterations.
+//! next to the central band for asymmetric large shapes. The operations
+//! are `TwoSum`, a product whose error comes from `fma`, and a reciprocal
+//! refined by two Newton iterations.
 
 #[derive(Debug, Clone, Copy)]
 pub(super) struct DoubleDouble {

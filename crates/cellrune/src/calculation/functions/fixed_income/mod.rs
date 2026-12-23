@@ -1,4 +1,4 @@
-//! Fixed-income securities function family (0.1.15).
+//! Fixed-income securities function family.
 //!
 //! Worksheet adapters coerce raw scalar arguments to typed dates, basis codes and frequencies,
 //! then delegate to the shared schedule and cash-flow kernels below. No adapter duplicates

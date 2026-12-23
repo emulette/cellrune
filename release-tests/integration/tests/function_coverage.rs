@@ -684,7 +684,7 @@ fn ieee754_rounding_keeps_the_binary_quotient() {
 
 #[test]
 fn ieee754_reads_and_writes_numbers_as_the_default_does() {
-    // Reading numbers from literals and text and writing them as text, and the 0.2.0 function
+    // Reading numbers from literals and text and writing them as text, and the function
     // semantics, do not depend on the arithmetic semantics.
     let cases = [
         text("2/3&\"\"", "0.666666666666667"),

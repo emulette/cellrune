@@ -1,7 +1,7 @@
 //! The public-surface semver invariant.
 //!
 //! Sixteen exported enums are not `#[non_exhaustive]`: adding a variant to any of them is a
-//! breaking change, and under Cargo's 0.x rules a breaking change requires 0.2.0. This is one
+//! breaking change, and under Cargo's 0.x rules a breaking change requires a new minor version. This is one
 //! compile-time invariant inside the normal test suite, not one test per enum. The matches below
 //! deliberately have no wildcard arm, so the invariant grows as data while the test surface stays
 //! fixed. Every variant payload is pinned at its exact type through [`payload`], whose
@@ -16,7 +16,7 @@
 //! same shapes minus the generic parameter and are not separately pinnable as function pointers.
 //! Trait implementations are not pinned here.
 //!
-//! When a change here is intentional, it must ship in 0.2.0 and be recorded in the changelog;
+//! An intentional change here ships in a new minor version and is recorded in the changelog;
 //! updating this file is part of that decision, never a side effect.
 
 use std::marker::PhantomData;

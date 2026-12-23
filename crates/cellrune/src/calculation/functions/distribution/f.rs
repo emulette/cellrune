@@ -4,7 +4,7 @@
 //! z = d1·x/(d1·x + d2) with w = 1 − z, evaluated directly whenever d1·x is
 //! finite (exact at dyadic transforms) and as the ratio r form only when
 //! d1·x would overflow, so neither d1·x nor d2/x can overflow. The exact log
-//! coordinates ln z, ln w are derived from ln x directly (FORMULAS.md) and
+//! coordinates ln z, ln w are derived from ln x directly and
 //! handed to the beta kernels so a coordinate that rounds to an endpoint from
 //! an interior x still yields the representable subnormal tail.
 
@@ -250,7 +250,7 @@ pub(super) fn nonnegative_x(
     }
 }
 
-/// Overflow-safe F transform to (z, w) on the unit interval (FORMULAS.md).
+/// Overflow-safe F transform to (z, w) on the unit interval.
 /// The direct form z = d1·x/(d1·x + d2) is evaluated whenever d1·x is finite;
 /// the ratio form (z = r/(1+r)) would round the exact transform away from
 /// dyadic points (e.g. x = 1, d1 = 1e6, d2 = 999000000 has the exact
@@ -278,7 +278,7 @@ fn f_coordinates(x: f64, df1: f64, df2: f64) -> (f64, f64) {
 }
 
 /// Exact log coordinates of the F transform, derived from ln x so they
-/// survive a coordinate rounding to an endpoint (FORMULAS.md).
+/// survive a coordinate rounding to an endpoint.
 fn f_log_coordinates(x: f64, df1: f64, df2: f64) -> (f64, f64) {
     if x == 0.0 {
         return (f64::NEG_INFINITY, 0.0);
@@ -420,7 +420,7 @@ mod tests {
     use crate::calculation::functions::special_functions::beta_pair;
     use crate::calculation::value::ErrorKind;
 
-    /// Plan §6.2 tolerance policy: CDF/direct tails in [1e-12, 1] use
+    /// Tolerances: CDF/direct tails in [1e-12, 1] use
     /// abs = 2e-14, rel = 2e-12; smaller tails use abs = 2 ULP, rel = 5e-9.
     fn assert_tail(actual: f64, expected: f64, what: &str) {
         if expected >= 1e-12 {
@@ -459,7 +459,7 @@ mod tests {
         restore_f_coordinate(z, w, df1, df2)
     }
 
-    // Cumulative grid. Reference: beta_lib.py (Decimal-110) evaluated at the
+    // Cumulative grid. Reference: 110-digit decimal arithmetic evaluated at the
     // f64 F-coordinate D.from_float(z_f64) of each x literal; endpoints
     // rounded from interior x use the f64 log-coordinate values exp(log_z) /
     // exp(log_w) (the Decimal transform cannot resolve the complement of

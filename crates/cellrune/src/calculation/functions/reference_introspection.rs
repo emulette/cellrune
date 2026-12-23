@@ -90,9 +90,9 @@ pub(super) fn sheets(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr
 /// CELL(info_type, reference) for the info types defined by the workbook alone, as Microsoft
 /// documents them and Excel 16.114 for Mac returns them: `"address"` of the upper-left cell as
 /// `$A$1` text when the reference is on the formula's sheet, `"contents"` (the upper-left cell's
-/// value, 0 for an empty cell), `"row"` of the upper-left cell, for a single cell `"col"` and
-/// `"type"` (`"b"` for an empty cell, `"l"` for text, including a formula's text result, and `"v"`
-/// otherwise), and for the upper-left cell's number format `"format"` (its documented code, such
+/// value, 0 for an empty cell), `"row"`, `"col"`, and `"type"` of the upper-left cell (`"b"` for an
+/// empty cell, `"l"` for text, including a formula's text result, and `"v"` otherwise), and for the
+/// upper-left cell's number format `"format"` (its documented code, such
 /// as `"F2"` or `"D4"`), `"color"` (1 for a code that shows negative values in color, else 0), and
 /// `"parentheses"` (0, since no documented code shows positive values in parentheses). The info
 /// type is matched without regard to ASCII case.
@@ -100,9 +100,9 @@ pub(super) fn sheets(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr
 /// The other info types read the column width, alignment, protection, or file path, which are not
 /// calculation inputs, an omitted or empty reference reads the selection at calculation time, and
 /// Excel prefixes the address of another sheet with the file name, so those are unsupported. So
-/// are a multi-cell `"col"` or `"type"`, which Excel was not measured on, the `"type"` of a formula
-/// with a blank result, and the format of an empty position, whose row or column style is not a
-/// calculation input, or of a format Microsoft does not document a code for.
+/// are the `"type"` of a formula with a blank result, and the format of an empty position, whose
+/// row or column style is not a calculation input, or of a format Microsoft does not document a
+/// code for.
 pub(super) fn cell(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr]) -> Value {
     let [info_type, reference] = args else {
         return Value::Error(ErrorKind::Unsupported);

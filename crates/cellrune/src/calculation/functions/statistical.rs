@@ -269,7 +269,7 @@ fn probability(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr]) -> 
     }
 }
 
-/// Pure Z.TEST core (plan §6.5): p = Q((mean − x)/se) from the sample
+/// Pure Z.TEST core: p = Q((mean − x)/se) from the sample
 /// moments. An explicit sigma uses se = sigma/√n and needs sigma > 0; an
 /// omitted sigma falls back to the sample standard error √(M2/(n·(n−1))),
 /// which requires n ≥ 2 and M2 > 0. The p-value is the direct
@@ -317,7 +317,7 @@ fn z_test_p_value(
 }
 
 /// Z.TEST(array, x, [sigma]): sample moments from the array (the empty sample
-/// is #N/A), then the §6.5 p-value.
+/// is #N/A), then the p-value.
 fn z_test(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr]) -> Value {
     if args.len() < 2 || args.len() > 3 {
         return Value::Error(ErrorKind::Value);
@@ -1121,7 +1121,7 @@ mod tests {
         );
     }
 
-    /// Plan §6.5 tolerance policy: p-values use the direct-tail table
+    /// Tolerances: p-values use the direct-tail table
     /// (abs = 2e-14, rel = 2e-12 in [1e-12, 1]; abs = 2 ULP, rel = 5e-9
     /// below), mirroring T.TEST/F.TEST.
     fn assert_tail(actual: f64, expected: f64, what: &str) {
@@ -1134,7 +1134,7 @@ mod tests {
 
     #[test]
     fn z_test_p_values_match_the_decimal_reference() {
-        // Z.TEST grid. Reference: plan §6.5, mpmath 1.3.0 erfc at mp.dps=100,
+        // Z.TEST grid. Reference: mpmath 1.3.0 erfc at mp.dps=100,
         // z from Decimal-110 Welford moments of the exact f64 literals.
         // Fields: (sample, x, sigma, p). The offset rows verify the Welford
         // mean stays exact at 1e9 scale (kernel result is bit-identical to
@@ -1350,7 +1350,7 @@ mod tests {
 
     #[test]
     fn covariance_s_matches_the_decimal_reference() {
-        // COVARIANCE.S grid. Reference: plan §6.2, Decimal-110 paired
+        // COVARIANCE.S grid. Reference: Decimal-110 paired
         // Welford, C/(n-1) at the exact f64 literals. The offset rows verify
         // the compensated paired moments stay exact beside 1e9-scale values
         // (the kernel result is bit-identical to the reference here).

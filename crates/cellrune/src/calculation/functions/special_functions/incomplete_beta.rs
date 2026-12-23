@@ -7,27 +7,26 @@ use super::{LENTZ_TINY, MAX_REFINEMENT_ITERATIONS};
 
 /// Shape threshold above which `ln_beta`, the direct-tail prefactor, and the
 /// density exponent switch to the cancellation-resistant large-shape
-/// piecewise forms (FORMULAS.md §2.1, DESIGN.md). Below it everything keeps
-/// the established Lanczos path bit for bit.
+/// piecewise forms. Below it the Lanczos path keeps enough digits.
 const LARGE_SHAPE: f64 = 2048.0;
 
 /// Shape threshold at and above which the uniform-asymptotic central path
-/// applies: min(a, b) >= 1_000_000 and |x − p| ≤ 12·σ (DESIGN.md).
+/// applies: min(a, b) >= 1_000_000 and |x − p| ≤ 12·σ.
 const CENTRAL_MIN_SHAPE: f64 = 1_000_000.0;
 const CENTRAL_SIGMA_MULTIPLE: f64 = 12.0;
 
-/// g-series truncation order (DESIGN.md): with |δ| ≤ 12σ and min(a,b) ≥ 1e6,
+/// g-series truncation order: with |δ| ≤ 12σ and min(a,b) ≥ 1e6,
 /// |t| = |δ|/p ≤ 12/√a ≤ 0.012, so the k = 24 remainder is below 2⁻⁶⁰
 /// relative.
 const CENTRAL_SERIES_TERMS: u32 = 24;
 
 /// Termination threshold of the double-double Lentz recurrence:
-/// abs((δ − 1).hi) + abs((δ − 1).lo) < 2⁻¹⁰⁰ (FORMULAS.md §2.2).
+/// abs((δ − 1).hi) + abs((δ − 1).lo) < 2⁻¹⁰⁰.
 const DOUBLE_DOUBLE_TOLERANCE: f64 = 7.888_609_052_210_118e-31;
 
 /// Regularized incomplete beta I_x(a, b) for finite a > 0, b > 0, x ∈ [0, 1]:
-/// the lower-tail entrypoint without log coordinates, kept for the 0.1.12
-/// consumers (BETA.DIST, the binomial kernels, the solver).
+/// the lower-tail entrypoint without log coordinates, for BETA.DIST, the
+/// binomial kernels and the solver.
 pub(in crate::calculation::functions) fn regularized_incomplete_beta(
     a: f64,
     b: f64,
@@ -63,8 +62,8 @@ pub(in crate::calculation::functions) fn regularized_incomplete_beta_lower(
         return Ok(x);
     }
     if a == b && x == 0.5 {
-        // Exact-0.5 fast path (DESIGN.md): the Lanczos reference bias floor
-        // (≈ 2.9e-15) previously made I_0.5(a, a) drift below 0.5.
+        // By symmetry I_0.5(a, a) is exactly 0.5, which the bias of the
+        // Lanczos form (≈ 2.9e-15) would miss.
         return Ok(0.5);
     }
     if in_central_band(a, b, x) {
@@ -128,7 +127,7 @@ pub(in crate::calculation::functions) fn regularized_incomplete_beta_upper(
 /// Solves the lower-tail problem: the (z, w) pair with I_z(a, b) = p, for
 /// 0 ≤ p ≤ 1. When p ≤ 0.5 the quantile is solved on the lower side; the
 /// reflected problem I_w(b, a) = 1 − p is solved above, so the near-one
-/// coordinate survives rounding (FORMULAS.md §2.3).
+/// coordinate survives rounding.
 pub(in crate::calculation::functions) fn beta_pair(
     a: f64,
     b: f64,
@@ -172,8 +171,7 @@ pub(in crate::calculation::functions) fn beta_pair(
 }
 
 /// ln of the beta density (a−1)·ln x + (b−1)·ln(1−x) − lnB(a, b), evaluated
-/// cancellation-resistantly when any shape is large (DESIGN.md "PDF
-/// exponent"); the returned value is the log density. `log_x`/`log_w` are
+/// cancellation-resistantly when any shape is large; the returned value is the log density. `log_x`/`log_w` are
 /// the caller's exact log coordinates (ln x, ln(1−x)).
 pub(in crate::calculation::functions) fn beta_density_exponent(
     a: f64,
@@ -187,7 +185,7 @@ pub(in crate::calculation::functions) fn beta_density_exponent(
     let p = a / total;
     let q = b / total;
     // p and q are divided separately here; a large shape never derives the
-    // small ratio as 1 − p (DESIGN.md, PDF-exponent section). The mean
+    // small ratio as 1 − p. The mean
     // residual correction applies whenever any shape is large, so a rounded
     // p cannot be amplified by the large coefficients.
     let (ratio_x, ratio_w) = if a >= LARGE_SHAPE || b >= LARGE_SHAPE {
@@ -247,8 +245,7 @@ fn validate_domain(a: f64, b: f64, x: f64) -> Result<(), ErrorKind> {
 
 /// ln B(a, b) = lnΓ(a) + lnΓ(b) − lnΓ(a + b) for finite a > 0, b > 0; shared
 /// with the density evaluators so they cannot drift from this kernel. The
-/// two large-shape forms below are cancellation-resistant (FORMULAS.md
-/// §2.1): the Lanczos lnΓ terms would otherwise lose the whole difference
+/// two large-shape forms below are cancellation-resistant: the Lanczos lnΓ terms would otherwise lose the whole difference
 /// when a, b ≳ 2048.
 pub(in crate::calculation::functions) fn ln_beta(a: f64, b: f64) -> Result<f64, ErrorKind> {
     if !a.is_finite() || a <= 0.0 || !b.is_finite() || b <= 0.0 {
@@ -287,7 +284,7 @@ fn stirling_correction(value: f64) -> f64 {
 }
 
 /// True when x lies in the central band |x − p| ≤ 12·σ around the mean
-/// p = a/(a+b) with min(a, b) ≥ 1_000_000 (DESIGN.md). σ uses the f64
+/// p = a/(a+b) with min(a, b) ≥ 1_000_000. σ uses the f64
 /// variance; the grid rows that straddle the boundary are placed at
 /// 12σ·(1 ± 1e-10), far outside any rounding ambiguity.
 fn in_central_band(a: f64, b: f64, x: f64) -> bool {
@@ -304,7 +301,7 @@ fn in_central_band(a: f64, b: f64, x: f64) -> bool {
 }
 
 /// Uniform-asymptotic evaluation of I_x(a, b) and its upper complement in the
-/// central band (DESIGN.md). Returns the (lower, upper) pair computed from
+/// central band. Returns the (lower, upper) pair computed from
 /// the same leading erfc term and correction, so the pair is consistent by
 /// construction.
 fn central_lower_upper(
@@ -319,8 +316,7 @@ fn central_lower_upper(
     // displacement x − p would carry that error and du/dδ = √(N/(2pq))
     // amplifies it into the leading erfc term. Recover the exact mean with a
     // double-double residual: fma(−p, total, a) is exact, so
-    // (x − p) − p_low is the exact displacement (DESIGN.md evaluation
-    // appendix).
+    // (x − p) − p_low is the exact displacement.
     let p_low = f64::mul_add(-p, total, a) / total;
     let delta = (x - p) - p_low;
     let t = 1.0 / total;
@@ -330,9 +326,7 @@ fn central_lower_upper(
     let u = ((-total * g).max(0.0)).sqrt().copysign(delta);
     let p_term = (-u * u).exp() / (2.0 * std::f64::consts::PI * total).sqrt();
     let coefficients = central_coefficients(p);
-    // Series evaluated in the reference order: coefficient · δ^k / k!
-    // (final_validation.py c_series). The coefficient forms themselves are
-    // transcribed verbatim from smalldelta_forms.json.
+    // Taylor series in δ: coefficient · δ^k / k!.
     let c0 = coefficients.c0
         + coefficients.c0_prime * delta
         + coefficients.c0_double_prime * delta.powi(2) / 2.0
@@ -348,8 +342,8 @@ fn central_lower_upper(
     ))
 }
 
-/// g(δ) = Σ_{k≥2} (−1)^(k+1)·(p·t^k + (−1)^k·q·s^k)/k with t = δ/p, s = δ/q
-/// (DESIGN.md evaluation appendix). The log1p form p·log1p(δ/p) +
+/// g(δ) = Σ_{k≥2} (−1)^(k+1)·(p·t^k + (−1)^k·q·s^k)/k with t = δ/p, s = δ/q.
+/// The log1p form p·log1p(δ/p) +
 /// q·log1p(−δ/q) loses ~10 digits to cancellation when |δ| is small
 /// (g ≈ −δ²/(2pq)).
 fn central_g(
@@ -374,11 +368,9 @@ fn central_g(
     Ok(total)
 }
 
-/// The δ-expansion coefficients evaluated at x0 = p. The forms are taken
-/// verbatim from smalldelta_forms.json (validated 751/751); only the
-/// identical `sqrt(-x0*(x0-1))` factor is shared between coefficients. The
-/// coefficients are evaluated against p_hi (the f64 mean); the ≈1e-16
-/// relative difference from the exact mean is negligible (DESIGN.md).
+/// The δ-expansion coefficients evaluated at x0 = p, each in the closed form
+/// beside it with the common `sqrt(-x0*(x0-1))` factor shared. They are evaluated against p_hi (the f64 mean); the ≈1e-16
+/// relative difference from the exact mean is negligible.
 struct CentralCoefficients {
     c0: f64,
     c0_prime: f64,
@@ -436,8 +428,8 @@ fn central_coefficients(x0: f64) -> CentralCoefficients {
     }
 }
 
-/// Direct (small-tail) evaluation of x^a·(1−x)^b/(a·B(a,b))·F in log space
-/// (FORMULAS.md §2.2). `log_x`/`log_w` are the caller's log coordinates
+/// Direct (small-tail) evaluation of x^a·(1−x)^b/(a·B(a,b))·F in log space.
+/// `log_x`/`log_w` are the caller's log coordinates
 /// whenever the coordinate rounded to 0; a rounded-zero coordinate keeps the
 /// fraction at 1 and evaluates the prefactor from the logs, so the
 /// representable subnormal tail survives. The exponent is never pre-truncated
@@ -509,7 +501,7 @@ fn direct_tail(
 }
 
 /// Modified-Lentz evaluation of the incomplete-beta continued fraction with
-/// every recurrence variable in double-double arithmetic (FORMULAS.md §2.2);
+/// every recurrence variable in double-double arithmetic;
 /// only the final fraction rounds to f64. Each loop pass applies one even
 /// and one odd fraction step, and the recurrence stops when
 /// abs((δ−1).hi) + abs((δ−1).lo) < 2⁻¹⁰⁰.
@@ -584,8 +576,8 @@ mod tests {
         regularized_incomplete_beta(a, b, x, || Ok(())).expect("valid domain")
     }
 
-    // The plan's §6.2 tolerance policy, as applied by the 0.1.13 validation
-    // scripts (final_validation.py `allowed_cdf`).
+    // Tails below 1e-12 allow two subnormal steps or 5e-9 relative; larger ones
+    // 2e-14 absolute or 2e-12 relative.
     fn allowed_cdf(reference: f64) -> f64 {
         if reference > 0.0 && reference < 1e-12 {
             let two_subnormal = 2.0 * f64::from_bits(1);
@@ -599,11 +591,9 @@ mod tests {
         2e-14_f64.max(2e-11 * reference.abs())
     }
 
-    // Fixtures generated by 0.1.13-math-prep/generate_fixtures.py:
-    // central-path grid and transition rows (beta_lib.py, Decimal-110),
-    // ln_beta (mpmath gammaln, dps=60), PDF exponent (Decimal-110), and
-    // double-double direct-CF regressions (Decimal-110). Fields match the
-    // generator's comments per section.
+    // Reference values: the central-path grid, transition rows, density
+    // exponents and continued-fraction rows from 110-digit decimal arithmetic,
+    // and ln_beta from mpmath's gammaln at 60 digits.
     const CENTRAL_GRID: [(f64, f64, f64, f64, f64); 53] = [
         (1000000.0, 1000000.0, 0.5, 0.5, 0.5),
         (
@@ -1260,10 +1250,8 @@ mod tests {
     #[test]
     fn deep_tails_preserve_representable_subnormals() {
         // reference: mpmath 1.4.1 — I_0.05(500, 700) ≈ 1.11e-314 is
-        // representable as a subnormal. The 0.1.13 log-space direct tail
-        // (FORMULAS.md §2.2) no longer truncates at ln(f64::MIN_POSITIVE), so
-        // the tail survives instead of being reported as exact zero (0.1.12
-        // reported 0.0 here).
+        // representable as a subnormal. The direct tail stays in log space until
+        // its last step, so it is not truncated to zero at ln(f64::MIN_POSITIVE).
         let tail = incomplete_beta(500.0, 700.0, 0.05);
         assert!(tail > 0.0 && tail < 5e-314, "deep tail: {tail}");
         // The complement rounds back to exactly one; the symmetry floor

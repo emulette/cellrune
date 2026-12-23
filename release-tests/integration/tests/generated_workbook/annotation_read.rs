@@ -229,7 +229,7 @@ fn annotation_reads_never_spend_the_budget_a_required_part_needs() {
         .map(|(name, contents)| (*name, contents.as_str()))
         .collect::<Vec<_>>();
     let bytes = crate::support::generated_xlsx::generated_package(&entries);
-    // Every part fits the limit once, as 0.1.26 read it; the hyperlinks need the relationship
+    // Every part fits the limit once; the hyperlinks need the relationship
     // part a second time.
     let total = parts
         .iter()

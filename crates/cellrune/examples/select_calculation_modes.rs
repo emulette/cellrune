@@ -1,8 +1,8 @@
 //! The two numeric compatibility axes, shown by calculating the same cells under both settings.
 //!
 //! Both default to matching Excel. `ArithmeticSemantics::Ieee754` keeps binary values where Excel
-//! applies its fifteen-digit rules, and `FinancialSolverSemantics::ExtendedSearch` searches as
-//! releases up to 0.1.2 did. This example builds its own workbook so the difference is visible
+//! applies its fifteen-digit rules, and `FinancialSolverSemantics::ExtendedSearch` searches longer
+//! than Excel does. This example builds its own workbook so the difference is visible
 //! without an input file.
 
 use std::error::Error;

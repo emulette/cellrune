@@ -1,10 +1,9 @@
-//! Shared standard-normal kernel (plan §6.5).
+//! Shared standard-normal kernel.
 //!
 //! NORM.S.DIST, NORM.DIST, GAUSS, and Z.TEST all evaluate through these three
 //! functions so the density/lower/upper pair cannot drift apart. The
-//! expressions preserve the pre-0.1.13 evaluation order bit for bit
-//! (statistical.rs `standard_normal_distribution` and
-//! statistical_additional.rs private helpers).
+//! evaluation order of the expressions fixes the results' last bits, so
+//! reordering them changes published values.
 
 /// Standard-normal density φ(z) = exp(−z²/2)/√(2π).
 pub(in crate::calculation::functions) fn standard_normal_density(value: f64) -> f64 {

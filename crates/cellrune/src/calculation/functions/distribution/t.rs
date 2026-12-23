@@ -2,7 +2,7 @@
 //! TDIST and T.TEST.
 //!
 //! All names share one overflow-safe transform to the unit interval:
-//! z = df/(df + x²) with w = 1 − z. T² ~ F(1, df) (FORMULAS.md) gives the
+//! z = df/(df + x²) with w = 1 − z. T² ~ F(1, df) gives the
 //! two-sided tail P(|T| > x) = I_z(df/2, 1/2, z) — the beta lower at the z
 //! coordinate — and the density ((df+1)/2)·ln z − ln(df)/2 − lnB(1/2, df/2),
 //! finite at x = 0 unlike the F. The exact log coordinates ln z, ln w are
@@ -315,7 +315,7 @@ fn t_coordinates(x: f64, df: f64) -> (f64, f64) {
 }
 
 /// Exact log coordinates of the t transform, derived from ln x so they
-/// survive a coordinate rounding to an endpoint (FORMULAS.md).
+/// survive a coordinate rounding to an endpoint.
 fn t_log_coordinates(x: f64, df: f64) -> (f64, f64) {
     if x == 0.0 {
         return (0.0, f64::NEG_INFINITY);
@@ -618,7 +618,7 @@ mod tests {
     };
     use crate::calculation::functions::moments::NumericMoments;
 
-    /// Plan §6.2 tolerance policy: CDF/direct tails in [1e-12, 1] use
+    /// Tolerances: CDF/direct tails in [1e-12, 1] use
     /// abs = 2e-14, rel = 2e-12; smaller tails use abs = 2 ULP, rel = 5e-9.
     fn assert_tail(actual: f64, expected: f64, what: &str) {
         if expected >= 1e-12 {
@@ -632,7 +632,7 @@ mod tests {
         assert_within(actual, expected, 2e-14, 2e-11, what);
     }
 
-    /// Plan §6.4 inverse policy: x-space abs = 2e-12, rel = 2e-9, plus the
+    /// Inverse tolerances: x-space abs = 2e-12, rel = 2e-9, plus the
     /// f64 z-grid floor of the solve. The best ẑ lies within half a ULP of
     /// the Decimal-110 crossing — the CDF value quantizes at f_z·2⁻⁵³ per
     /// ULP, above the solver budget at the large-shape rows — and the restore
@@ -680,7 +680,7 @@ mod tests {
         restore_t_coordinate(z, w, df)
     }
 
-    // Cumulative grid. Reference: beta_lib.py (Decimal-110) evaluated at the
+    // Cumulative grid. Reference: 110-digit decimal arithmetic evaluated at the
     // f64 t-coordinate D.from_float(z_f64) of each x literal, with the
     // reflected rows evaluated at the Decimal exp of the exact transform log
     // (the kernel's fine complement). The x = 1e300 / 1e307 rows sit below

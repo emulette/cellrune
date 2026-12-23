@@ -463,7 +463,7 @@ fn capability_usage_catalog_and_incomplete_write_contracts_are_explicit() {
     let unrelated = serde_json::to_value(InteropError::session_closed()).expect("serializes");
     assert!(
         unrelated["details"].get("cells").is_none(),
-        "errors without cells keep their 0.1.24 shape"
+        "errors without cells have no cells field"
     );
 
     let (_, invalidated) = session

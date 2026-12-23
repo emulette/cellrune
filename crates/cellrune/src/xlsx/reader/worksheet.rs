@@ -970,8 +970,8 @@ fn declared_row(attributes: &XmlAttributes, implied_row: u32) -> Option<Row> {
 /// Records the style of a row that declares `customFormat`, which a cell written into the row
 /// receives ahead of its column's style; a row without the optional `r` is `implied_row`.
 ///
-/// Row styles were ignored before new cells inherited them, so a row whose `r`, `customFormat`,
-/// or `s` does not resolve records nothing instead of failing the read.
+/// A row whose `r`, `customFormat`, or `s` does not resolve records nothing instead of failing the
+/// read, because its style affects no cell the workbook holds.
 fn process_row_style(
     attributes: &XmlAttributes,
     implied_row: u32,
@@ -997,8 +997,8 @@ fn process_row_style(
 /// Records the style of a column span, which a cell written into the span receives when its row
 /// declares no `customFormat`.
 ///
-/// Column styles were ignored before new cells inherited them, so a span whose `min`, `max`, or
-/// `style` does not resolve records nothing instead of failing the read.
+/// A span whose `min`, `max`, or `style` does not resolve records nothing instead of failing the
+/// read, because its style affects no cell the workbook holds.
 fn process_column_style(
     attributes: &XmlAttributes,
     capture: PresentationCapture,
