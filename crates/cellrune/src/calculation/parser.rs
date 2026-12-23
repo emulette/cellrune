@@ -126,7 +126,7 @@ fn parse_formula(
             limit: None,
         });
     }
-    let source_map = FormulaSourceMap::new(token_spans, lexed.trivia_spans, node_tree);
+    let source_map = FormulaSourceMap::new(token_spans, node_tree);
     Ok((ParsedFormula::new(root.expr), Some(source_map)))
 }
 
@@ -1473,9 +1473,7 @@ fn can_be_postfix_invoked(expr: &Expr) -> bool {
 mod tests {
     use super::{parse_formula_for_calculation, parse_formula_with_limits};
     use crate::calculation::CalculationLimits;
-    use crate::calculation::ast::{
-        Expr, FormulaDisplayMode, StructuredColumns, StructuredItem, UnaryOp,
-    };
+    use crate::calculation::ast::{Expr, StructuredColumns, StructuredItem, UnaryOp};
     use crate::calculation::error::ParseErrorCode;
     use crate::calculation::syntax::{SourceComponentKind, SourceSpan};
     use crate::calculation::value::ErrorKind;
@@ -1491,10 +1489,6 @@ mod tests {
     #[test]
     fn keeps_a_utf8_source_map() {
         let parsed = parse("표[금액] \t B1");
-        assert_eq!(
-            parsed.source_map().trivia_spans(),
-            [SourceSpan::new(11, 14)]
-        );
         assert_eq!(
             parsed.source_map().node_tree().span(),
             SourceSpan::new(0, 16)
@@ -1681,11 +1675,10 @@ mod tests {
         assert!(matches!(args[1], Expr::BuiltinCallable(_)));
         assert_eq!(authored.root().to_string(), "BYROW({1,2;3,4},SUM)");
 
-        let storage = authored
-            .display_with_mode(FormulaDisplayMode::Storage)
-            .to_string();
-        assert_eq!(storage, "BYROW({1,2;3,4},_xleta.SUM)");
-        assert_eq!(authored.root(), parse_calculation(&storage).root());
+        assert_eq!(
+            authored.root(),
+            parse_calculation("BYROW({1,2;3,4},_xleta.SUM)").root()
+        );
 
         assert!(matches!(parse_calculation("SUM").root(), Expr::Name(_)));
         assert!(matches!(
@@ -1713,34 +1706,16 @@ mod tests {
         let invoked = parse_calculation("_xleta.SUM(1,2)");
         assert!(matches!(invoked.root(), Expr::Invoke { .. }));
         assert_eq!(invoked.root().to_string(), "SUM(1,2)");
-        assert_eq!(
-            invoked
-                .display_with_mode(FormulaDisplayMode::Storage)
-                .to_string(),
-            "_xleta.SUM(1,2)"
-        );
-
-        let prefixed = parse_calculation("_xlfn._xlws.BYROW({1},_xleta.SUM)");
-        assert_eq!(
-            prefixed
-                .display_with_mode(FormulaDisplayMode::Storage)
-                .to_string(),
-            "_xlfn._xlws.BYROW({1},_xleta.SUM)"
-        );
 
         let grouped = parse_calculation("GROUPBY({\"A\";\"B\"},{1;2},PERCENTOF)");
         let Expr::Call { args, .. } = grouped.root() else {
             panic!("GROUPBY call expected");
         };
         assert!(matches!(args[2], Expr::BuiltinCallable(_)));
-        let grouped_storage = grouped
-            .display_with_mode(FormulaDisplayMode::Storage)
-            .to_string();
         assert_eq!(
-            grouped_storage,
-            "GROUPBY({\"A\";\"B\"},{1;2},_xleta.PERCENTOF)"
+            grouped.root(),
+            parse_calculation("GROUPBY({\"A\";\"B\"},{1;2},_xleta.PERCENTOF)").root()
         );
-        assert_eq!(grouped.root(), parse_calculation(&grouped_storage).root());
     }
 
     #[test]
@@ -1749,21 +1724,9 @@ mod tests {
         let storage = parse_calculation("_xlfn.ANCHORARRAY(A1)");
         assert_eq!(postfix.root(), storage.root());
         assert_eq!(postfix.root().to_string(), "A1#");
-        assert_eq!(
-            postfix
-                .display_with_mode(FormulaDisplayMode::Storage)
-                .to_string(),
-            "_xlfn.ANCHORARRAY(A1)"
-        );
 
         let implicit = parse_calculation("_xlfn.SINGLE(A1)");
         assert_eq!(implicit.root().to_string(), "@A1");
-        assert_eq!(
-            implicit
-                .display_with_mode(FormulaDisplayMode::Storage)
-                .to_string(),
-            "_xlfn.SINGLE(A1)"
-        );
 
         for storage in ["_xlfn.ANCHORARRAY(A1 B1)", "_xlfn.ANCHORARRAY(@A1)"] {
             let parsed = parse_calculation(storage);
@@ -1775,32 +1738,16 @@ mod tests {
             );
         }
 
-        let union_spill = parse_calculation("(A1,B1)#");
-        let storage = union_spill
-            .display_with_mode(FormulaDisplayMode::Storage)
-            .to_string();
-        assert_eq!(storage, "_xlfn.ANCHORARRAY((A1,B1))");
-        assert_eq!(union_spill.root(), parse_calculation(&storage).root());
-
-        let union_intersection = parse_calculation("@A1,B1");
-        let storage = union_intersection
-            .display_with_mode(FormulaDisplayMode::Storage)
-            .to_string();
-        assert_eq!(storage, "_xlfn.SINGLE((A1,B1))");
-        assert_eq!(
-            union_intersection.root(),
-            parse_calculation(&storage).root()
-        );
-
-        for input in ["@-A1,B1", "@+A1,B1"] {
-            let parsed = parse_calculation(input);
-            let storage = parsed
-                .display_with_mode(FormulaDisplayMode::Storage)
-                .to_string();
+        for (authored, storage) in [
+            ("(A1,B1)#", "_xlfn.ANCHORARRAY((A1,B1))"),
+            ("@A1,B1", "_xlfn.SINGLE((A1,B1))"),
+            ("@-A1,B1", "_xlfn.SINGLE((-A1,B1))"),
+            ("@+A1,B1", "_xlfn.SINGLE((+A1,B1))"),
+        ] {
             assert_eq!(
-                parsed.root(),
-                parse_calculation(&storage).root(),
-                "{input} -> {storage}"
+                parse_calculation(authored).root(),
+                parse_calculation(storage).root(),
+                "{authored} -> {storage}"
             );
         }
     }

@@ -72,7 +72,6 @@ pub(super) struct SpannedToken {
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct LexedFormula {
     pub tokens: Vec<SpannedToken>,
-    pub trivia_spans: Vec<SourceSpan>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -300,7 +299,6 @@ fn may_start_reference(previous: &[SpannedToken], token: &Token) -> bool {
 pub(super) fn lex_spanned(input: &str, max_tokens: u64) -> Result<LexedFormula, LexError> {
     let bytes = input.as_bytes();
     let mut tokens = Vec::new();
-    let mut trivia_spans = Vec::new();
     let mut index = 0_usize;
 
     macro_rules! push_token {
@@ -322,7 +320,6 @@ pub(super) fn lex_spanned(input: &str, max_tokens: u64) -> Result<LexedFormula, 
                 {
                     index += next.len_utf8();
                 }
-                trivia_spans.push(SourceSpan::new(start, index));
             }
             '"' => {
                 let mut text = String::new();
@@ -565,10 +562,7 @@ pub(super) fn lex_spanned(input: &str, max_tokens: u64) -> Result<LexedFormula, 
             limit: Some(CalculationLimitKind::FormulaTokens),
         });
     }
-    Ok(LexedFormula {
-        tokens: semantic,
-        trivia_spans,
-    })
+    Ok(LexedFormula { tokens: semantic })
 }
 
 #[cfg(test)]
@@ -578,10 +572,9 @@ mod tests {
     use crate::calculation::syntax::SourceSpan;
 
     #[test]
-    fn preserves_utf8_byte_spans_and_whitespace_trivia() {
+    fn keeps_utf8_byte_spans_and_reads_whitespace_as_intersection() {
         let lexed = lex_spanned("표[A]  B1", 100).expect("lexed");
         assert_eq!(lexed.tokens[0].span, SourceSpan::new(0, 6));
-        assert_eq!(lexed.trivia_spans, [SourceSpan::new(6, 8)]);
         assert!(matches!(lexed.tokens[1].token, Token::Intersection));
     }
 

@@ -177,13 +177,6 @@ impl ExternalWorkbookReference {
     }
 }
 
-#[allow(dead_code)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FormulaDisplayMode {
-    Authored,
-    Storage,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct NumberLiteral {
     value: f64,
@@ -366,17 +359,6 @@ impl Expr {
             _ => false,
         }
     }
-
-    #[allow(dead_code)]
-    pub(super) const fn display_with_mode(&self, mode: FormulaDisplayMode) -> ExprDisplay<'_> {
-        ExprDisplay { expr: self, mode }
-    }
-}
-
-#[allow(dead_code)]
-pub(super) struct ExprDisplay<'a> {
-    expr: &'a Expr,
-    mode: FormulaDisplayMode,
 }
 
 pub fn column_label(column: u32) -> String {
@@ -618,36 +600,14 @@ impl fmt::Display for StructuredReference {
     }
 }
 
-fn write_arguments(
-    formatter: &mut fmt::Formatter<'_>,
-    args: &[Expr],
-    mode: FormulaDisplayMode,
-) -> fmt::Result {
+fn write_arguments(formatter: &mut fmt::Formatter<'_>, args: &[Expr]) -> fmt::Result {
     for (index, arg) in args.iter().enumerate() {
         if index > 0 {
             formatter.write_str(",")?;
         }
-        arg.fmt_mode(formatter, mode)?;
+        fmt::Display::fmt(arg, formatter)?;
     }
     Ok(())
-}
-
-fn write_storage_wrapper(
-    formatter: &mut fmt::Formatter<'_>,
-    function: &str,
-    operand: &Expr,
-    mode: FormulaDisplayMode,
-) -> fmt::Result {
-    write!(formatter, "{function}(")?;
-    let needs_argument_grouping = storage_argument_needs_grouping(operand);
-    if needs_argument_grouping {
-        formatter.write_str("(")?;
-    }
-    operand.fmt_mode(formatter, mode)?;
-    if needs_argument_grouping {
-        formatter.write_str(")")?;
-    }
-    formatter.write_str(")")
 }
 
 pub(super) fn storage_argument_needs_grouping(operand: &Expr) -> bool {
@@ -659,12 +619,8 @@ pub(super) fn storage_argument_needs_grouping(operand: &Expr) -> bool {
     }
 }
 
-impl Expr {
-    fn fmt_mode(
-        &self,
-        formatter: &mut fmt::Formatter<'_>,
-        mode: FormulaDisplayMode,
-    ) -> fmt::Result {
+impl fmt::Display for Expr {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         crate::calculation::stack::grow(|| match self {
             Expr::Number(number) => {
                 formatter.write_str(&super::value::number_to_general_text(number.value()))
@@ -676,39 +632,34 @@ impl Expr {
             Expr::Ref(reference) => fmt::Display::fmt(reference, formatter),
             Expr::StructuredRef(reference) => write_structured_reference(formatter, reference),
             Expr::ReferenceUnion { left, right } => {
-                left.fmt_mode(formatter, mode)?;
+                left.fmt(formatter)?;
                 formatter.write_str(",")?;
-                right.fmt_mode(formatter, mode)
+                right.fmt(formatter)
             }
             Expr::ReferenceIntersection { left, right } => {
-                left.fmt_mode(formatter, mode)?;
+                left.fmt(formatter)?;
                 formatter.write_str(" ")?;
-                right.fmt_mode(formatter, mode)
+                right.fmt(formatter)
             }
-            Expr::SpillRef(anchor) => match mode {
-                FormulaDisplayMode::Authored => {
-                    let needs_grouping = matches!(
-                        anchor.as_ref(),
-                        Expr::ReferenceUnion { .. }
-                            | Expr::ReferenceIntersection { .. }
-                            | Expr::Range { .. }
-                            | Expr::ImplicitIntersection(_)
-                            | Expr::Unary { .. }
-                            | Expr::Binary { .. }
-                    );
-                    if needs_grouping {
-                        formatter.write_str("(")?;
-                    }
-                    anchor.fmt_mode(formatter, mode)?;
-                    if needs_grouping {
-                        formatter.write_str(")")?;
-                    }
-                    formatter.write_str("#")
+            Expr::SpillRef(anchor) => {
+                let needs_grouping = matches!(
+                    anchor.as_ref(),
+                    Expr::ReferenceUnion { .. }
+                        | Expr::ReferenceIntersection { .. }
+                        | Expr::Range { .. }
+                        | Expr::ImplicitIntersection(_)
+                        | Expr::Unary { .. }
+                        | Expr::Binary { .. }
+                );
+                if needs_grouping {
+                    formatter.write_str("(")?;
                 }
-                FormulaDisplayMode::Storage => {
-                    write_storage_wrapper(formatter, "_xlfn.ANCHORARRAY", anchor, mode)
+                anchor.fmt(formatter)?;
+                if needs_grouping {
+                    formatter.write_str(")")?;
                 }
-            },
+                formatter.write_str("#")
+            }
             Expr::ExternalReference(reference) => {
                 if reference.quoted {
                     let mut prefix = reference.workbook.to_string();
@@ -755,68 +706,57 @@ impl Expr {
                 formatter.write_str(name)
             }
             Expr::Range { start, end } => {
-                start.fmt_mode(formatter, mode)?;
+                start.fmt(formatter)?;
                 formatter.write_str(":")?;
-                end.fmt_mode(formatter, mode)
+                end.fmt(formatter)
             }
             Expr::Name(name) => formatter.write_str(name),
-            Expr::BuiltinCallable(callable) => match mode {
-                FormulaDisplayMode::Authored => formatter.write_str(callable.canonical_name()),
-                FormulaDisplayMode::Storage => {
-                    formatter.write_str("_xleta.")?;
-                    formatter.write_str(callable.canonical_name())
-                }
-            },
+            Expr::BuiltinCallable(callable) => formatter.write_str(callable.canonical_name()),
             Expr::Call { name, args } => {
                 formatter.write_str(name)?;
                 formatter.write_str("(")?;
-                write_arguments(formatter, args, mode)?;
+                write_arguments(formatter, args)?;
                 formatter.write_str(")")
             }
             Expr::Invoke { callee, args } => {
-                callee.fmt_mode(formatter, mode)?;
+                callee.fmt(formatter)?;
                 formatter.write_str("(")?;
-                write_arguments(formatter, args, mode)?;
+                write_arguments(formatter, args)?;
                 formatter.write_str(")")
             }
-            Expr::ImplicitIntersection(operand) => match mode {
-                FormulaDisplayMode::Authored => {
-                    formatter.write_str("@")?;
-                    operand.fmt_mode(formatter, mode)
-                }
-                FormulaDisplayMode::Storage => {
-                    write_storage_wrapper(formatter, "_xlfn.SINGLE", operand, mode)
-                }
-            },
+            Expr::ImplicitIntersection(operand) => {
+                formatter.write_str("@")?;
+                operand.fmt(formatter)
+            }
             Expr::Unary {
                 op: UnaryOp::Negate,
                 operand,
             } => {
                 formatter.write_str("-")?;
-                operand.fmt_mode(formatter, mode)
+                operand.fmt(formatter)
             }
             Expr::Unary {
                 op: UnaryOp::Plus,
                 operand,
             } => {
                 formatter.write_str("+")?;
-                operand.fmt_mode(formatter, mode)
+                operand.fmt(formatter)
             }
             Expr::Unary {
                 op: UnaryOp::Percent,
                 operand,
             } => {
-                operand.fmt_mode(formatter, mode)?;
+                operand.fmt(formatter)?;
                 formatter.write_str("%")
             }
             Expr::Binary { op, left, right } => {
-                left.fmt_mode(formatter, mode)?;
+                left.fmt(formatter)?;
                 formatter.write_str(op.symbol())?;
-                right.fmt_mode(formatter, mode)
+                right.fmt(formatter)
             }
             Expr::Paren(inner) => {
                 formatter.write_str("(")?;
-                inner.fmt_mode(formatter, mode)?;
+                inner.fmt(formatter)?;
                 formatter.write_str(")")
             }
             Expr::Array(rows) => {
@@ -829,24 +769,12 @@ impl Expr {
                         if col_index > 0 {
                             formatter.write_str(",")?;
                         }
-                        element.fmt_mode(formatter, mode)?;
+                        element.fmt(formatter)?;
                     }
                 }
                 formatter.write_str("}")
             }
             Expr::Missing => Ok(()),
         })
-    }
-}
-
-impl fmt::Display for ExprDisplay<'_> {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.expr.fmt_mode(formatter, self.mode)
-    }
-}
-
-impl fmt::Display for Expr {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.fmt_mode(formatter, FormulaDisplayMode::Authored)
     }
 }

@@ -1,7 +1,6 @@
-use std::fmt;
 use std::sync::Arc;
 
-use super::ast::{Expr, FormulaDisplayMode};
+use super::ast::Expr;
 use super::prepared_arguments::{ArgumentOwner, PreparedArguments};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -62,7 +61,6 @@ impl NodeSpanTree {
         &self.children
     }
 
-    #[allow(dead_code)]
     pub fn components(&self) -> &[SourceComponent] {
         &self.components
     }
@@ -157,12 +155,10 @@ impl SourceComponent {
         Self { kind, span }
     }
 
-    #[allow(dead_code)]
     pub const fn kind(self) -> SourceComponentKind {
         self.kind
     }
 
-    #[allow(dead_code)]
     pub const fn span(self) -> SourceSpan {
         self.span
     }
@@ -202,16 +198,11 @@ impl PendingNodeSource {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FormulaSourceMap {
     token_spans: Arc<[SourceSpan]>,
-    trivia_spans: Arc<[SourceSpan]>,
     node_tree: NodeSpanTree,
 }
 
 impl FormulaSourceMap {
-    pub(super) fn new(
-        token_spans: Vec<SourceSpan>,
-        trivia_spans: Vec<SourceSpan>,
-        node_tree: NodeSpanTree,
-    ) -> Self {
+    pub(super) fn new(token_spans: Vec<SourceSpan>, node_tree: NodeSpanTree) -> Self {
         debug_assert!(
             node_tree
                 .children()
@@ -221,22 +212,14 @@ impl FormulaSourceMap {
         );
         Self {
             token_spans: token_spans.into(),
-            trivia_spans: trivia_spans.into(),
             node_tree,
         }
     }
 
-    #[allow(dead_code)]
     pub fn token_spans(&self) -> &[SourceSpan] {
         &self.token_spans
     }
 
-    #[allow(dead_code)]
-    pub fn trivia_spans(&self) -> &[SourceSpan] {
-        &self.trivia_spans
-    }
-
-    #[allow(dead_code)]
     pub fn node_tree(&self) -> &NodeSpanTree {
         &self.node_tree
     }
@@ -299,43 +282,15 @@ impl ParsedFormula {
     pub fn root(&self) -> &Expr {
         &self.root
     }
-
-    #[allow(dead_code)]
-    pub(super) const fn display_with_mode(
-        &self,
-        mode: FormulaDisplayMode,
-    ) -> ParsedFormulaDisplay<'_> {
-        ParsedFormulaDisplay {
-            formula: self,
-            mode,
-        }
-    }
-}
-
-#[allow(dead_code)]
-pub(super) struct ParsedFormulaDisplay<'a> {
-    formula: &'a ParsedFormula,
-    mode: FormulaDisplayMode,
-}
-
-impl fmt::Display for ParsedFormulaDisplay<'_> {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.formula
-            .root
-            .display_with_mode(self.mode)
-            .fmt(formatter)
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[allow(dead_code)]
 pub struct SourceEdit {
     pub span: SourceSpan,
     pub replacement: Box<str>,
 }
 
 impl SourceEdit {
-    #[allow(dead_code)]
     pub fn new(span: SourceSpan, replacement: impl Into<Box<str>>) -> Self {
         Self {
             span,
@@ -345,25 +300,12 @@ impl SourceEdit {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code)]
 pub enum SourceEditError {
     InvalidSpan,
     NonUtf8Boundary,
     OverlappingEdits,
 }
 
-impl SourceEditError {
-    #[allow(dead_code)]
-    pub const fn message(self) -> &'static str {
-        match self {
-            Self::InvalidSpan => "source edit span is outside the formula",
-            Self::NonUtf8Boundary => "source edit span is not on UTF-8 boundaries",
-            Self::OverlappingEdits => "source edits overlap",
-        }
-    }
-}
-
-#[allow(dead_code)]
 pub fn apply_source_edits(original: &str, edits: &[SourceEdit]) -> Result<String, SourceEditError> {
     let mut ordered: Vec<&SourceEdit> = edits.iter().collect();
     ordered.sort_by_key(|edit| (edit.span.start, edit.span.end));
