@@ -213,9 +213,10 @@ pub(crate) const fn is_xml_char(character: char) -> bool {
 /// One worksheet data validation rule and the ranges it applies to.
 ///
 /// Formulas keep their stored text, without a leading `=`, and a sheet rename rewrites their
-/// sheet qualifiers as it does in the saved part. [`DataValidation::new`] and the `with_`
-/// methods build a rule for [`crate::WorkbookChange::SetDataValidation`]; a rule starts with the
-/// values OOXML gives an attribute the source omits, which the reader also returns.
+/// sheet qualifiers as it does in the saved part. A rename leaves a formula that does not parse,
+/// but saving that rename fails where the formula names the sheet. [`DataValidation::new`] and the
+/// `with_` methods build a rule for [`crate::WorkbookChange::SetDataValidation`]; a rule starts
+/// with the values OOXML gives an attribute the source omits, which the reader also returns.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DataValidation {
     ranges: Vec<CellRange>,

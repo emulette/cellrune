@@ -78,7 +78,8 @@ impl CalculationLimits {
     }
 
     /// Returns the maximum length of one calculated text value in UTF-16 code units, the unit Excel
-    /// counts characters in (an emoji outside the Basic Multilingual Plane is two).
+    /// counts characters in (an emoji outside the Basic Multilingual Plane is two). The default is
+    /// Excel's limit, 32,767.
     pub const fn max_text_length(self) -> u64 {
         self.max_text_length
     }

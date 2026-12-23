@@ -111,7 +111,8 @@ impl CsvError {
         self.code
     }
 
-    /// Returns the position or cell the failure concerns, such as `line 3` or `B2`.
+    /// Returns the position, cell, limit, or count the failure concerns, such as `line 3`, `B2`,
+    /// `byte 7`, or `limit 1000`.
     pub fn detail(&self) -> Option<&str> {
         self.detail.as_deref()
     }

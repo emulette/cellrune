@@ -131,9 +131,8 @@ impl TryFrom<u32> for TableColumnId {
 /// programmatic object-model name. Excel compares both case-insensitively; the original spelling
 /// is retained for byte-accurate round trips.
 ///
-/// [`TableName::new`] retains the validation contract shipped by CellRune 0.1.8. XLSX readers and
-/// canonical writers additionally enforce the complete OOXML identifier grammar at the format
-/// boundary.
+/// [`TableName::new`] does not check the complete OOXML identifier grammar; XLSX readers and
+/// canonical writers enforce it at the format boundary.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct TableName {
     original: Box<str>,
@@ -803,11 +802,18 @@ impl Table {
     }
 
     /// Returns table-owned auto-filter metadata, when present.
+    ///
+    /// A source filter range outside the table reads as the table's own filter range, with an
+    /// `xlsx.table.metadata_outside_range` diagnostic.
     pub const fn auto_filter(&self) -> Option<&TableAutoFilter> {
         self.auto_filter.as_ref()
     }
 
     /// Returns table-level sort metadata, when present.
+    ///
+    /// A source sort state outside its table or filter is left out with an
+    /// `xlsx.table.metadata_outside_range` diagnostic; a save into the source package keeps it as
+    /// it was.
     pub const fn sort_state(&self) -> Option<&TableSortState> {
         self.sort_state.as_ref()
     }

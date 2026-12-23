@@ -68,6 +68,9 @@ impl CsvWriteOptions {
 /// follow the rule documented on the [`crate::csv`] module, so reading the output with
 /// [`crate::csv::read_csv`] yields the same literal values at the same addresses.
 ///
+/// Text is written unchanged, so text starting with `=`, `+`, `-`, or `@` opens as a formula in
+/// Excel. Neutralize untrusted text before writing a file that will be opened there.
+///
 /// # Errors
 ///
 /// Returns [`CsvErrorCode::UnknownSheet`], [`CsvErrorCode::StaleCalculation`],

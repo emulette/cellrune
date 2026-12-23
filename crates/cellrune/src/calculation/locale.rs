@@ -9,15 +9,21 @@ pub enum Locale {
     #[default]
     EnUs,
     /// Korean (Korea).
+    ///
+    /// The month, weekday, and `AM`/`PM` names `TEXT` shows and the total label over several
+    /// grouping levels are not established, so a formula that needs one is
+    /// [`UnsupportedExpression`](crate::CalculationIssueCode::UnsupportedExpression).
+    /// A `[$-409]` format section shows the English names.
     KoKr,
 }
 
 /// The locale conventions a calculation follows.
 ///
-/// `locale` stands for Excel's regional format: the `DOLLAR` currency symbol, the month, weekday, and `AM`/`PM` names of `TEXT`, the
-/// double-byte character rules of `LENB`, `LEFTB`, `RIGHTB`, `MIDB`, `FINDB`, `SEARCHB`,
-/// `REPLACEB`, `ASC`, and `DBCS`, and how text reads as a number: the currency symbol it may carry
-/// and whether a date may begin with its month (`1/15/2024` reads only under [`Locale::EnUs`]).
+/// `locale` stands for Excel's regional format: the `DOLLAR` currency symbol, the month, weekday,
+/// and `AM`/`PM` names of `TEXT`, the double-byte character rules of `LENB`, `LEFTB`, `RIGHTB`,
+/// `MIDB`, `FINDB`, `SEARCHB`, `REPLACEB`, `ASC`, and `DBCS`, and how text reads as a number: the
+/// currency symbol it may carry and whether a date may begin with its month (`1/15/2024` reads
+/// only under [`Locale::EnUs`]).
 /// `display_language` stands for the language of the labels Excel generates, such as the
 /// `GROUPBY` and `PIVOTBY` total row; it follows `locale` unless set. Both built-in locales use
 /// `.` as the decimal separator and `,` as the thousands separator.

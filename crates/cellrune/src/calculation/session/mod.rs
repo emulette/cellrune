@@ -51,9 +51,38 @@ pub use transaction::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum RecalculationMode {
     /// Select incremental calculation when its complete impact boundary is known, otherwise full.
+    ///
+    /// Edits of values and formulas evaluate the edited formulas and their dependents. A formula
+    /// whose references depend on values, such as one calling `INDIRECT`, is evaluated with every
+    /// edit, with its dependents. Edits of rows, columns, ranges, sheets, tables, and defined names
+    /// also evaluate the formulas they rewrote and those reading what changed. When only the
+    /// `TODAY()` serial, the `NOW()` serial, or the random seed differs from the installed
+    /// calculation's options, the formulas reading the changed input and their dependents are
+    /// evaluated.
+    ///
+    /// The whole workbook is calculated instead, for the [`CalculationDecisionReason`] the delta
+    /// reports:
+    ///
+    /// - [`OptionsChanged`](CalculationDecisionReason::OptionsChanged) when any other option or
+    ///   limit differs;
+    /// - [`TopologyChanged`](CalculationDecisionReason::TopologyChanged) when an edited cell is or
+    ///   was part of an array formula; when an edit leaves a formula whose references depend on
+    ///   values in or behind a cycle; when the dependency graph could reach the limit
+    ///   `max_dependency_edges`; when an edit of rows, columns, ranges, or sheets also rewrites a
+    ///   defined name or a table; when such an edit, or one of tables or defined names, reaches
+    ///   more than half of the formulas; when a defined name reads a sheet or table name an edit
+    ///   changes; or when defined names change in a workbook that calls `INDIRECT`;
+    /// - [`DynamicTopology`](CalculationDecisionReason::DynamicTopology) when a formula's
+    ///   references move to other cells, when one whose references depend on values is in or behind
+    ///   a cycle, or when a dynamic-array formula has no declared spill range.
     #[default]
     Auto,
     /// Require a safe incremental pass and return an error instead of falling back.
+    ///
+    /// It fails with [`SessionErrorCode::IncrementalUnsafe`] after formula or topology edits, with
+    /// changed options other than the `TODAY()` serial, the `NOW()` serial, and the random seed,
+    /// and, when anything changed, in a workbook holding a formula whose references depend on
+    /// values or a dynamic-array formula without a declared spill range.
     Incremental,
     /// Evaluate every formula cell.
     Full,
@@ -93,6 +122,9 @@ pub enum CalculationDecisionReason {
 }
 
 /// Stateful workbook editor and persistent calculation engine.
+///
+/// The session keeps the draft, its parsed formulas and dependency graph, the installed
+/// calculation, and a bounded history of deltas. A failed operation leaves all of them unchanged.
 #[derive(Debug)]
 pub struct WorkbookCalculationSession {
     draft: WorkbookDraft,
@@ -537,8 +569,9 @@ impl WorkbookCalculationSession {
     /// # Errors
     ///
     /// Returns [`SessionErrorCode::RevisionMismatch`] without changing the session when another
-    /// edit was installed after the batch was prepared, or [`SessionErrorCode::StaleResult`]
-    /// when a calculation was installed after the batch was prepared.
+    /// edit, a presentation-only one included, was installed after the batch was prepared, or
+    /// [`SessionErrorCode::StaleResult`] when a calculation was installed after the batch was
+    /// prepared.
     pub fn install_changes(
         &mut self,
         prepared: PreparedEditBatch,
@@ -592,7 +625,9 @@ impl WorkbookCalculationSession {
     ///
     /// # Errors
     ///
-    /// Returns a stable error when forced incremental calculation lacks a complete safe state.
+    /// Returns [`SessionErrorCode::CalculationUninitialized`] or
+    /// [`SessionErrorCode::IncrementalUnsafe`] when forced incremental calculation lacks a complete
+    /// safe state, and [`SessionErrorCode::Cancelled`] when cancelled.
     pub fn prepare_recalculation(
         &self,
         mode: RecalculationMode,

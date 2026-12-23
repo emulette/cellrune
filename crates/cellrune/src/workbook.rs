@@ -665,7 +665,8 @@ impl Sheet {
     /// Returns merged ranges sorted by top-left address, then by bottom-right address.
     ///
     /// The reader stores only validated, pairwise non-overlapping, multi-cell ranges; entries
-    /// that fail those checks are reported as diagnostics and dropped.
+    /// that fail those checks are dropped with an `xlsx.merged_range.invalid`,
+    /// `xlsx.merged_range.single_cell`, or `xlsx.merged_range.overlap` diagnostic.
     pub fn merged_ranges(&self) -> &[CellRange] {
         self.merged_ranges.as_slice()
     }
@@ -680,6 +681,11 @@ impl Sheet {
     }
 
     /// Returns this sheet's tables in XLSX declaration order.
+    ///
+    /// The reader drops a table whose definition is invalid, whose ID or display name another table
+    /// holds, whose display name is also a defined name, whose programmatic name another table of
+    /// the sheet holds, or whose range overlaps an earlier table, with an `xlsx.table.*`
+    /// diagnostic, and keeps the others.
     pub fn tables(&self) -> &[Table] {
         self.tables.as_slice()
     }
@@ -709,7 +715,8 @@ impl Sheet {
 
     /// Returns the rows the worksheet hides, in ascending order. Rows a filter hides are stored the
     /// same way, so a hidden row inside an [`Self::auto_filter`] or table auto-filter that has a
-    /// filter condition may have been hidden by that filter.
+    /// filter condition may have been hidden by that filter. Only a row that declares itself hidden
+    /// counts: a sheet that hides rows by default (`zeroHeight`) adds none.
     pub fn hidden_rows(&self) -> &[Row] {
         &self.hidden_rows
     }
@@ -789,7 +796,9 @@ impl Sheet {
 
     /// Returns the sheet's hyperlinks in worksheet order.
     ///
-    /// A hyperlink whose `ref` does not parse is left unmodeled; its XML is preserved either way.
+    /// A hyperlink whose `ref` does not parse is left unmodeled; its XML is preserved either way. A
+    /// worksheet relationships part that does not read leaves external targets out instead of
+    /// failing the read.
     /// Hyperlinks do not affect calculation and are not part of the semantic fingerprint.
     pub fn hyperlinks(&self) -> &[Hyperlink] {
         self.hyperlinks.as_slice()
@@ -902,11 +911,16 @@ impl Sheet {
         Arc::make_mut(&mut self.hyperlinks).as_mut_slice()
     }
 
-    /// Returns the sheet's cell comments (notes) in comments-part order.
+    /// Returns the sheet's cell comments: notes, and threads as their first comment with its
+    /// [`Comment::replies`].
     ///
-    /// Comments come from the legacy comments part, which Excel also writes for threaded
-    /// comments. A comments part that does not read leaves the sheet without comments instead of
-    /// failing the read. Comments are not part of the semantic fingerprint.
+    /// Notes keep comments-part order; a sheet with a threaded comments part lists all its comments
+    /// by cell address, and a thread replaces the placeholder note Excel writes for its cell.
+    ///
+    /// A part that does not read leaves its comments out instead of failing the read. So does one
+    /// larger than what remains of [`crate::ReadLimits::max_total_uncompressed_bytes`] once every
+    /// required part is read, with an `xlsx.annotations.skipped` presentation diagnostic. Comments
+    /// are not part of the semantic fingerprint.
     pub fn comments(&self) -> &[Comment] {
         self.comments.as_slice()
     }
@@ -1729,6 +1743,9 @@ impl WorkbookSnapshot {
     }
 
     /// Returns defined names in workbook XML order.
+    ///
+    /// A built-in name (`_xlnm.`) the source repeats in one scope reads as its last definition,
+    /// with an `xlsx.defined_name.superseded` diagnostic; repeating any other name fails the read.
     pub fn defined_names(&self) -> &[DefinedName] {
         &self.defined_names
     }
@@ -1745,6 +1762,17 @@ impl WorkbookSnapshot {
     }
 
     /// Returns deterministic read-time compatibility diagnostics.
+    ///
+    /// They report workbook content the snapshot does not model or read differently:
+    ///
+    /// - `xlsx.external_link` and `xlsx.macro`: links to other workbooks and VBA content, never
+    ///   followed or executed.
+    /// - `xlsx.sheet.non_worksheet`: a tab that is not a worksheet, as
+    ///   [`Self::non_worksheet_tab_ids`] lists.
+    /// - `xlsx.defined_name.superseded`: a repeated built-in name, as [`Self::defined_names`]
+    ///   describes.
+    /// - `xlsx.merged_range.*` and `xlsx.table.*`: entries [`Sheet::merged_ranges`] and
+    ///   [`Sheet::tables`] leave out, and table metadata read differently.
     pub fn diagnostics(&self) -> &[Diagnostic] {
         &self.diagnostics
     }
@@ -1853,8 +1881,10 @@ impl WorkbookSnapshot {
 
     /// Returns the ID of each tab that is not a worksheet, such as a chartsheet, in tab order.
     ///
-    /// Such a tab holds no cells, but its ID stays taken: an added sheet receives an ID above every
-    /// worksheet and tab ID.
+    /// Chartsheets, dialog sheets, macro sheets, and Excel 5 module sheets are such tabs. They hold
+    /// no cells and are not calculated, but keep their position on save and count in SHEET, SHEETS,
+    /// and the tab order. Their IDs stay taken: an added sheet receives an ID above every worksheet
+    /// and tab ID.
     pub fn non_worksheet_tab_ids(&self) -> impl ExactSizeIterator<Item = SheetId> {
         self.non_worksheet_tabs.iter().map(NonWorksheetTab::id)
     }

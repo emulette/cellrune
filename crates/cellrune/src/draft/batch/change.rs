@@ -34,6 +34,14 @@ impl ClearedContent {
 #[non_exhaustive]
 pub enum WorkbookChange {
     /// Sets a literal value, or clears the sparse cell when the value is blank.
+    ///
+    /// Text written to a table's header cell renames its column; another value there fails with
+    /// [`crate::ValidationError::TableHeaderRequiresText`], and a blank one with
+    /// [`crate::ValidationError::TableColumnNameEmpty`]. A different value over text with phonetics
+    /// fails with [`crate::ValidationError::AnnotatedTextReplacementRequired`] until
+    /// [`Self::ClearPhonetics`] removes them; a blank value removes them itself. A cell of a legacy
+    /// array formula other than its anchor fails with
+    /// [`crate::ValidationError::ArrayFormulaPartEdit`].
     SetCellValue {
         /// Target sheet.
         sheet_id: SheetId,
@@ -43,6 +51,9 @@ pub enum WorkbookChange {
         value: CellValue,
     },
     /// Sets a normal formula with no trusted saved result.
+    ///
+    /// Fails on a table's header cell, on text with phonetics, and on part of a legacy array
+    /// formula, with the errors of [`Self::SetCellValue`].
     SetCellFormula {
         /// Target sheet.
         sheet_id: SheetId,
@@ -51,7 +62,10 @@ pub enum WorkbookChange {
         /// Formula text without a leading equals sign.
         formula: FormulaText,
     },
-    /// Sets a dynamic-array formula and its optional declared spill range.
+    /// Sets a dynamic-array formula and its optional declared spill range. Fails where
+    /// [`Self::SetCellFormula`] fails.
+    ///
+    /// A draft opened from a document cannot save a dynamic formula it added or replaced.
     SetCellDynamicFormula {
         /// Target sheet.
         sheet_id: SheetId,
@@ -62,7 +76,10 @@ pub enum WorkbookChange {
         /// Optional producer-declared spill range.
         range: Option<CellRange>,
     },
-    /// Removes one sparse cell.
+    /// Removes one sparse cell with its phonetics.
+    ///
+    /// Fails on a table's header cell with [`crate::ValidationError::TableColumnNameEmpty`] and on
+    /// part of a legacy array formula with [`crate::ValidationError::ArrayFormulaPartEdit`].
     ClearCell {
         /// Target sheet.
         sheet_id: SheetId,
@@ -117,7 +134,9 @@ pub enum WorkbookChange {
         /// New unique sheet name.
         name: SheetName,
     },
-    /// Renames a sheet and rewrites matching formula and defined-name references.
+    /// Renames a sheet and rewrites matching references in formulas, defined names, data validation
+    /// rules, and internal hyperlink locations. A rule formula or location that does not parse
+    /// keeps its text.
     RenameSheet {
         /// Target sheet.
         sheet_id: SheetId,
@@ -125,7 +144,11 @@ pub enum WorkbookChange {
         name: SheetName,
     },
     /// Deletes a sheet, the names scoped to it, and its tables, turning references to them in the
-    /// remaining formulas and names into `#REF!` while retaining at least one visible sheet.
+    /// remaining formulas and names into `#REF!`. The last visible sheet fails with
+    /// [`crate::ValidationError::LastVisibleSheet`].
+    ///
+    /// A deleted end of a 3-D reference moves to the nearest remaining worksheet toward the other
+    /// end. `INDIRECT` text and references to other workbooks keep their text.
     DeleteSheet {
         /// Target sheet.
         sheet_id: SheetId,
@@ -137,6 +160,9 @@ pub enum WorkbookChange {
     /// A 3-D reference's tabs follow tab order, so it gains or loses the tabs moved across its
     /// ends and keeps its text, unless the move puts its ends out of order: the moved end then
     /// becomes its neighbour inside the old span, as Excel does.
+    ///
+    /// A position past the last tab fails with
+    /// [`crate::ValidationError::SheetPositionOutOfRange`].
     MoveSheet {
         /// Target tab.
         sheet_id: SheetId,
@@ -158,6 +184,10 @@ pub enum WorkbookChange {
     },
     /// Adds a worksheet read from another workbook at a tab position, with its tables and names,
     /// as Excel copies a sheet into another workbook. Reports a topology change.
+    ///
+    /// The sheet and its tables keep their names unless the workbook has them, and then take the
+    /// names [`Self::CopySheet`] gives. Workbooks with different date systems fail with
+    /// [`crate::ValidationError::SheetImportUnsupported`].
     ImportSheet {
         /// The sheet read with [`crate::ImportedSheet::from_draft`].
         sheet: crate::ImportedSheet,
@@ -172,6 +202,11 @@ pub enum WorkbookChange {
         visibility: SheetVisibility,
     },
     /// Adds or replaces a defined name.
+    ///
+    /// A new name fails with [`crate::ValidationError::DefinedNameSyntaxInvalid`] unless it starts
+    /// with a letter, underscore, or backslash, holds no other ASCII characters than letters,
+    /// digits, `.`, `_`, `\`, and `?`, and does not read as a cell reference, a logical value, or
+    /// another expression. Built-in `_xlnm.` names are accepted.
     SetDefinedName {
         /// Complete validated name definition.
         defined_name: DefinedName,
@@ -189,6 +224,11 @@ pub enum WorkbookChange {
     /// A use resolves to a sheet's own name on that sheet or qualified with it, else to the
     /// workbook name, so only those uses are rewritten; `INDIRECT` text and other workbooks'
     /// names keep their text.
+    ///
+    /// The new name follows the rules of [`Self::SetDefinedName`]. A name taken in the same scope
+    /// fails with [`crate::ValidationError::DuplicateDefinedName`], and one that a name of the other
+    /// scope would take uses from fails with
+    /// [`crate::ValidationError::DefinedNameRenameShadowed`].
     RenameDefinedName {
         /// Workbook or sheet scope of the renamed name.
         scope: DefinedNameScope,
@@ -207,14 +247,16 @@ pub enum WorkbookChange {
         /// New calculation hints.
         calculation_hints: CalculationHints,
     },
-    /// Renames a table while retaining its stable identifier.
+    /// Renames a table while retaining its stable identifier, and rewrites every structured
+    /// reference to it.
     RenameTable {
         /// Target table.
         table_id: TableId,
         /// New programmatic and display name.
         new_display_name: TableName,
     },
-    /// Renames one table column while retaining its stable identifier.
+    /// Renames one table column while retaining its stable identifier, and rewrites its header cell
+    /// and every structured reference to it.
     RenameTableColumn {
         /// Target table.
         table_id: TableId,
@@ -239,6 +281,11 @@ pub enum WorkbookChange {
     /// which the cell then holds. The table gets the next free table ID, a filter over its range,
     /// Excel's default style, and `name`, or by default `Table` and the number after the
     /// workbook's table count.
+    ///
+    /// Fails with [`crate::ValidationError::TableRangeInvalid`] without a row below the header, and
+    /// where the range overlaps a table, a sheet auto-filter, a merged range, or a legacy array
+    /// formula. A header cell holding anything but text fails with
+    /// [`crate::ValidationError::TableHeaderRequiresText`].
     CreateTable {
         /// Target sheet.
         sheet_id: SheetId,
@@ -263,6 +310,11 @@ pub enum WorkbookChange {
     /// A new column is named by the text in its header cell. A removed column's cells keep their
     /// content, and a structured reference that names it, alone or as an end of a column range,
     /// becomes `#REF!`, as Excel does.
+    ///
+    /// Fails with [`crate::ValidationError::TableRangeInvalid`] when the range moves the header row,
+    /// keeps none of the columns, or leaves no data row, and with
+    /// [`crate::ValidationError::UnsupportedTableAuthoringMetadata`] when the columns change on a
+    /// query or XML table or on a table with filter criteria or a sort state.
     SetTableRange {
         /// Target table.
         table_id: TableId,
@@ -288,7 +340,8 @@ pub enum WorkbookChange {
     /// `_xlnm._FilterDatabase` name Excel keeps equal to its range.
     ///
     /// A changed filter keeps the settings of the filter columns whose worksheet columns it still
-    /// covers; rows a filter hid stay hidden.
+    /// covers; rows a filter hid stay hidden. A range over a table fails with
+    /// [`crate::ValidationError::SheetAutoFilterOverlapsTable`].
     SetSheetAutoFilter {
         /// Target sheet.
         sheet_id: SheetId,
@@ -551,8 +604,20 @@ pub enum WorkbookChange {
     /// cells leave every other rule, a rule left without cells goes, and the rule becomes the
     /// sheet's last. Data validation is not a calculation input.
     ///
-    /// Fails when the ranges reach a rule the reader could not model, whose cells the workbook
-    /// model cannot take out of it.
+    /// Fails with [`crate::ValidationError::DataValidationOverlapsUnmodeledRule`] when the ranges
+    /// reach a rule the reader could not model, whose cells the workbook model cannot take out of
+    /// it; a rule whose range list could not be read reaches every cell.
+    ///
+    /// The rule itself fails with [`crate::ValidationError::DataValidationRangesInvalid`] without a
+    /// range or with more than 32,767, [`crate::ValidationError::DataValidationFormulaMissing`] or
+    /// [`crate::ValidationError::DataValidationFormulaInvalid`] for its formulas, and
+    /// [`crate::ValidationError::DataValidationTextTooLong`] or
+    /// [`crate::ValidationError::DataValidationTextInvalid`] for its texts. Titles hold at most 32
+    /// UTF-16 code units, the prompt and a quoted list 255, and the error message 224.
+    ///
+    /// A save keeps the markup of a source rule this leaves unchanged or only narrows, including
+    /// attributes the model does not read, and writes a rule naming another sheet or workbook to
+    /// the Excel 2010 `x14:dataValidations` extension.
     SetDataValidation {
         /// Target sheet.
         sheet_id: SheetId,
@@ -562,7 +627,8 @@ pub enum WorkbookChange {
     /// Takes the cells of `ranges` out of every data validation rule, as Excel's Clear All does,
     /// removing a rule left without cells.
     ///
-    /// Fails when the ranges reach a rule the reader could not model.
+    /// Fails when the ranges reach a rule the reader could not model, as
+    /// [`Self::SetDataValidation`] does.
     ClearDataValidations {
         /// Target sheet.
         sheet_id: SheetId,

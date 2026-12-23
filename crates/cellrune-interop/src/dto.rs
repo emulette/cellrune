@@ -22,7 +22,7 @@ pub enum FinancialSolverSemanticsDto {
     /// Apply Microsoft's function-specific iteration budget and tolerance.
     #[default]
     ExcelIterationBudget,
-    /// Use the longer, tighter search used through CellRune 0.1.2.
+    /// Search longer and converge tighter than Excel.
     ExtendedSearch,
 }
 
@@ -528,13 +528,13 @@ pub struct EditReceiptDto {
     pub topology_changed: bool,
     /// Whether workbook-wide calculation interpretation changed.
     pub calculation_metadata_changed: bool,
-    /// The changes that undo a batch that inserted, deleted, or moved rows, columns, or ranges,
-    /// or copied ranges; omitted for any other batch.
+    /// The changes that undo the batch; omitted when it holds only changes whose old values the
+    /// caller can read beforehand, such as cell values and formats, or when changes cannot undo it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub inverse: Option<EditInverseDto>,
 }
 
-/// The changes that undo one structural batch, as far as changes can express them.
+/// The changes that undo one batch, as far as changes can express them.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EditInverseDto {

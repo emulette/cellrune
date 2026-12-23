@@ -165,7 +165,8 @@ impl PhoneticWriteOptions {
         Self::new(false)
     }
 
-    /// Replaces the string-item display properties.
+    /// Replaces the string-item display properties. Setting phonetics fails with
+    /// [`crate::ValidationError::PhoneticFontIdUnsupported`] unless they name font 0.
     pub const fn with_properties(mut self, properties: PhoneticProperties) -> Self {
         self.properties = Some(properties);
         self

@@ -23,9 +23,9 @@ pub enum ClearedContentDto {
     All,
 }
 
-/// Sheet authoring operations added to edit schema v2. `clear_range`, `merge_cells`, and
-/// `set_rows_hidden` change what formulas read and advance the semantic revision; the others
-/// change presentation only.
+/// Sheet authoring operations added to edit schema v2. `clear_range`, `merge_cells`,
+/// `unmerge_cells`, and `set_rows_hidden` advance the semantic revision; the others change
+/// presentation only.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum SheetChangeV2Dto {

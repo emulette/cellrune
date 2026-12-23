@@ -16,8 +16,7 @@ dependency. You do not need to select a platform package yourself.
 `workbook.functionUsage()` returns static function demand with `schemaVersion: 2`.
 Each entry's `callCount` is a `bigint`. Values below `18446744073709551615n` are
 exact; that maximum means at least that many calls. Use bigint arithmetic and
-`entry.callCount.toString()` when writing a count to JSON. This replaces the
-previous `number` field so large defined-name graphs do not lose precision.
+`entry.callCount.toString()` when writing a count to JSON.
 
 ## Install
 
@@ -89,8 +88,10 @@ one published preview. A failed, cancelled, stale, or oversized replacement
 leaves a prior published preview available. Pre-commit cancellation or a
 resource error is retryable; a stale or successful commit consumes the preview.
 Pass an opaque `PreviewCursor` from `previewChangesPage` back unchanged for the
-same preview and section. The complete shared lifecycle and page contract is in
-[`llms.txt`](https://github.com/emulette/cellrune/blob/main/llms.txt).
+same preview and section.
+
+[docs/SESSIONS.md](https://github.com/emulette/cellrune/blob/main/docs/SESSIONS.md)
+describes reading, every kind of change, calculating, previews and saving in full.
 
 Calculate a few outputs before any full calculation with:
 
@@ -119,13 +120,10 @@ calculation deltas, deterministic `todaySerial` and `nowSerial` inputs, a `rando
 in won and counts Hangul as two bytes in `LENB`), and explicit
 `arithmeticSemantics` / `financialSolverSemantics` compatibility policies. The latter accept
 `"ieee_754"`, which uses binary values unchanged for near-zero correction, comparison, and
-rounding, and `"extended_search"`, which searches longer as 0.1.2 did; omitted fields select the
+rounding, and `"extended_search"`, which searches longer than Excel does; omitted fields select the
 Excel-compatible defaults.
 `formatDisplayText(value, formatCode, { dateSystem, localeProfile })` returns the text a cell
 shows for a `{ kind, value }` cell value and an Excel number-format code.
-The 0.1.14 calculation surface adds `CONVERT`, the four `BESSEL*` functions, and fourteen
-`COMPLEX`/`IM*` functions. They return scalar numbers or Excel-compatible complex text and expose
-the same catalog and calculation contract as Rust and Python.
 `inspectDefinedName` returns typed static, dynamic, empty, external, invalid, and unsupported
 defined-name results, and `definedNames({ offset, limit })` pages through every name in the shape
 `setDefinedName` takes. `diagnostics({ offset, limit })` pages through what opening the workbook

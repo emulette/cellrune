@@ -139,8 +139,12 @@ calculation unless `invalidate_unavailable` is set.
 - **Safe on files you didn't write.** Macros never run, external links are never followed, and
   reading stops at size limits (by default 256 MiB of archive and 5 million cells).
 
-[docs/NUMERICS.md](https://github.com/emulette/cellrune/blob/main/docs/NUMERICS.md) lists where
-results differ from Excel.
+[docs/SESSIONS.md](https://github.com/emulette/cellrune/blob/main/docs/SESSIONS.md) describes
+reading, editing, calculating and saving from Python, Node.js and MCP,
+[docs/FUNCTIONS.md](https://github.com/emulette/cellrune/blob/main/docs/FUNCTIONS.md) how
+formulas and individual functions behave, and
+[docs/NUMERICS.md](https://github.com/emulette/cellrune/blob/main/docs/NUMERICS.md) where results
+differ from Excel.
 
 ## MCP server
 

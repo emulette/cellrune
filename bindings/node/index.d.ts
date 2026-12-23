@@ -1268,9 +1268,9 @@ export interface EditReceipt {
   readonly topologyChanged: boolean;
   readonly calculationMetadataChanged: boolean;
   /**
-   * For a batch that inserted, deleted, or moved rows, columns, or ranges, or copied ranges: the
-   * `applyChangesV2` changes that undo it when applied as one batch, and what they cannot bring
-   * back. Absent for other batches and for one no changes can undo.
+   * The `applyChangesV2` changes that undo the batch when applied as one batch, and what they
+   * cannot bring back. Absent when the batch holds only changes whose old values can be read
+   * beforehand, such as cell values and formats, and when no changes can undo it.
    */
   readonly inverse?: EditInverse;
 }
@@ -1787,10 +1787,6 @@ export class Workbook {
   addSheet(name: string): number;
   renameSheet(currentName: string, newName: string): void;
   /**
-   * Deletes a sheet with its scoped names and tables; references to them in the remaining
-   * formulas and names become `#REF!`.
-   */
-  /**
    * Imports the worksheet `sheet` of `source` at zero-based tab `position`, as Excel copies a
    * sheet into another workbook; `source` may be this workbook.
    */
@@ -1800,6 +1796,10 @@ export class Workbook {
     sheet: string,
     position: number,
   ): EditReceipt;
+  /**
+   * Deletes a sheet with its scoped names and tables; references to them in the remaining
+   * formulas and names become `#REF!`.
+   */
   deleteSheet(name: string): void;
   /**
    * Reads the workbook when the save runs on a worker, so do not edit it until the Promise

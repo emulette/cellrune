@@ -18,9 +18,10 @@ use crate::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum XlsxDocumentKind {
-    /// Ordinary macro-free XLSX package.
+    /// Ordinary macro-free XLSX package, or a macro-free template.
     Xlsx,
-    /// Macro-enabled XLSM package whose VBA content is preserved but never executed.
+    /// Macro-enabled XLSM package, template, or add-in whose VBA content is preserved but never
+    /// executed.
     Xlsm,
 }
 
@@ -176,7 +177,8 @@ impl fmt::Debug for XlsxDocument {
 /// Opens a bounded package-backed workbook from a seekable reader.
 ///
 /// The exact input archive is retained privately for later round-trip writing. No host path is
-/// retained and no macro or external relationship is executed.
+/// retained and no macro or external relationship is executed. The workbook is read as
+/// [`crate::read_xlsx`] reads it.
 ///
 /// # Errors
 ///
@@ -190,6 +192,8 @@ pub fn open_xlsx_document<R: Read + Seek + Send + 'static>(
 }
 
 /// Opens a bounded package-backed workbook from in-memory XLSX or XLSM bytes.
+///
+/// `bytes` are copied once into the retained archive; [`open_xlsx_document_vec`] avoids the copy.
 ///
 /// # Errors
 ///

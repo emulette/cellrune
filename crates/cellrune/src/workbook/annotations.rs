@@ -15,7 +15,8 @@ pub(crate) const MAX_SHEET_HYPERLINKS: usize = 65_530;
 /// An external hyperlink names its target through a worksheet relationship; an internal one
 /// names a place in this workbook through `location`, which a sheet rename rewrites as it does in
 /// the saved part. [`crate::WorkbookChange::SetHyperlink`] sets one built with
-/// [`Self::external`] or [`Self::internal`].
+/// [`Self::external`] or [`Self::internal`]. A rename leaves a location that does not parse, and
+/// the location of an external hyperlink, which points into its target.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Hyperlink {
     range: CellRange,
@@ -134,7 +135,8 @@ impl Hyperlink {
         self.range
     }
 
-    /// Returns the external target, such as a URL or file path, from the worksheet relationship.
+    /// Returns the external target, such as a URL or file path, from the worksheet relationship;
+    /// `None` for an internal hyperlink or a relationship that does not resolve.
     pub fn target(&self) -> Option<&str> {
         self.target.as_deref()
     }
@@ -293,7 +295,7 @@ impl Comment {
         self.address
     }
 
-    /// Returns the author.
+    /// Returns the author, `None` when the source names none or an empty one.
     pub fn author(&self) -> Option<&str> {
         self.author.as_deref()
     }

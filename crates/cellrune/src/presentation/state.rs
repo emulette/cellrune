@@ -197,6 +197,8 @@ impl<'a> CellPhonetics<'a> {
 }
 
 /// XLSX presentation metadata kept separate from calculation semantics.
+///
+/// Opening a document captures it; [`crate::read_xlsx`] does not.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct DocumentPresentation {
     pub(crate) sheets: BTreeMap<SheetId, SheetPresentation>,
@@ -281,6 +283,11 @@ impl DocumentPresentation {
     }
 
     /// Returns presentation-only compatibility diagnostics.
+    ///
+    /// `xlsx.pane.invalid` and `xlsx.pane.preserved` report a sheet view pane that is malformed or
+    /// is split rather than frozen: it is not modeled and stays in the saved part.
+    /// `xlsx.annotations.skipped` reports hyperlink targets or comments that did not read within
+    /// the limits.
     pub fn diagnostics(&self) -> &[Diagnostic] {
         &self.diagnostics
     }

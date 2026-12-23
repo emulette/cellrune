@@ -7,12 +7,15 @@ use crate::{
 impl WorkbookDraft {
     /// Sets a literal value, retaining an existing cell's number format.
     ///
-    /// `CellValue::Blank` clears the sparse cell.
+    /// `CellValue::Blank` clears the sparse cell. Text written to a table's header cell renames its
+    /// column.
     ///
     /// # Errors
     ///
-    /// Returns [`ValidationError::UnknownSheetId`] for a missing sheet or
-    /// [`ValidationError::SemanticRevisionExhausted`] if the revision cannot advance.
+    /// Returns [`ValidationError::UnknownSheetId`] for a missing sheet,
+    /// [`ValidationError::SemanticRevisionExhausted`] if the revision cannot advance, or an error
+    /// [`WorkbookChange::SetCellValue`] names for a table header, annotated text, or part of an
+    /// array formula.
     pub fn set_cell_value(
         &mut self,
         sheet_id: SheetId,
@@ -29,8 +32,10 @@ impl WorkbookDraft {
     ///
     /// # Errors
     ///
-    /// Returns [`ValidationError::UnknownSheetId`] for a missing sheet or
-    /// [`ValidationError::SemanticRevisionExhausted`] if the revision cannot advance.
+    /// Returns [`ValidationError::UnknownSheetId`] for a missing sheet,
+    /// [`ValidationError::SemanticRevisionExhausted`] if the revision cannot advance, or an error
+    /// [`WorkbookChange::SetCellFormula`] names for a table header, annotated text, or part of an
+    /// array formula.
     pub fn set_cell_formula(
         &mut self,
         sheet_id: SheetId,
@@ -51,8 +56,9 @@ impl WorkbookDraft {
     /// # Errors
     ///
     /// Returns [`ValidationError::RangeStartAfterEnd`] when the declared range has another
-    /// anchor, [`ValidationError::UnknownSheetId`] for a missing sheet, or
-    /// [`ValidationError::SemanticRevisionExhausted`] if the revision cannot advance.
+    /// anchor, [`ValidationError::UnknownSheetId`] for a missing sheet,
+    /// [`ValidationError::SemanticRevisionExhausted`] if the revision cannot advance, or an error
+    /// of [`Self::set_cell_formula`].
     pub fn set_cell_dynamic_formula(
         &mut self,
         sheet_id: SheetId,
@@ -90,8 +96,9 @@ impl WorkbookDraft {
     ///
     /// # Errors
     ///
-    /// Returns [`ValidationError::UnknownSheetId`] for a missing sheet or
-    /// [`ValidationError::SemanticRevisionExhausted`] if the revision cannot advance.
+    /// Returns [`ValidationError::UnknownSheetId`] for a missing sheet,
+    /// [`ValidationError::SemanticRevisionExhausted`] if the revision cannot advance, or an error
+    /// [`WorkbookChange::ClearCell`] names for a table header or part of an array formula.
     pub fn clear_cell(
         &mut self,
         sheet_id: SheetId,
@@ -241,7 +248,7 @@ impl WorkbookDraft {
     /// Changes the workbook date system.
     ///
     /// This changes how numeric date serials are interpreted; existing numeric values are not
-    /// converted.
+    /// converted. A save writes a cell the source stored as an ISO 8601 date as its serial.
     ///
     /// # Errors
     ///

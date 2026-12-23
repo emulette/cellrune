@@ -48,7 +48,8 @@ impl Error for DisplayFormatError {}
 /// # Errors
 ///
 /// Returns [`DisplayFormatError::Unsupported`] when the code uses a construct whose Excel display
-/// has not been established or the number needs more digits than the engine renders.
+/// has not been established, the number needs more digits than the engine renders, or `TEXT` gives
+/// `#VALUE!` for the value and code.
 pub fn format_display_text(
     value: &CellValue,
     format_code: &str,

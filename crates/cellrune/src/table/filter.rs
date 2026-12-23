@@ -738,7 +738,7 @@ impl TableDynamicFilter {
         self.iso_value.as_ref()
     }
 
-    /// Returns the optional upper comparison value.
+    /// Returns the optional upper comparison value. Strict SpreadsheetML has no attribute for it.
     pub const fn max_value(&self) -> Option<&TableNumericValue> {
         self.max_value.as_ref()
     }

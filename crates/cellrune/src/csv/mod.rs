@@ -3,10 +3,11 @@
 //! # Value interpretation
 //!
 //! Reading treats every field as a literal; it never creates a formula. An empty unquoted field
-//! is an empty cell. A quoted field is always text, so `"007"` stays the text `007`. An unquoted
-//! field is a number when it is a decimal number such as `-12`, `3.5`, `.5`, or `1e-3`; a logical
-//! when it is `TRUE` or `FALSE` in any letter case; an error when it is exactly an Excel error such
-//! as `#N/A`; and text otherwise, with no date or locale parsing.
+//! is an empty cell, and a delimiter at the end of a record starts one more. A quoted field is
+//! always text, so `"007"` stays the text `007`. An unquoted field is a number when it is a decimal
+//! number such as `-12`, `+3.5`, `.5`, `5.`, or `1e-3`; a logical when it is `TRUE` or `FALSE` in
+//! any letter case; an error when it is exactly an Excel error such as `#N/A`; and text otherwise,
+//! with no date or locale parsing.
 //!
 //! Writing quotes a text field when it would read back as anything but the same text, including
 //! text that starts with U+FEFF, which would otherwise read back as a byte-order mark. Numbers use

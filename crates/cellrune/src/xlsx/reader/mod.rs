@@ -73,6 +73,38 @@ pub(super) struct ReadWorkbook {
 /// Reads workbook metadata, sparse literal cells, formulas, and saved results from a bounded XLSX
 /// stream.
 ///
+/// The snapshot carries no cell formats, column widths, row heights, phonetics, or frozen panes;
+/// [`crate::open_xlsx_document`] reads those as well.
+///
+/// # Package
+///
+/// Workbooks, templates, and add-ins are read, macro-enabled or not. Part names match regardless of
+/// ASCII case, and namespaces may use any prefix. An archive entry whose name is no part name, a
+/// content-type override naming one, and a relationship of a type the reader does not follow whose
+/// target does not resolve are skipped.
+///
+/// In the styles part, `mc:AlternateContent` reads as its first choice whose required namespaces
+/// are SpreadsheetML or Markup Compatibility, else as its fallback.
+///
+/// # Cells
+///
+/// A row or cell without a reference follows the previous one. An empty `<v/>` leaves a literal
+/// cell without a value, except that a `str` cell reads as empty text. `_xHHHH_` escapes in text
+/// are decoded, and the writers encode a character XML cannot carry the same way.
+///
+/// An ISO 8601 date cell (`t="d"`) reads as a serial in the workbook's date system. It holds
+/// `YYYY-MM-DD`, `YYYY-MM-DDThh:mm[:ss[.fff]]`, or `hh:mm[:ss[.fff]]`, optionally followed by `Z`
+/// and surrounded by ASCII whitespace. As in Excel, `24:00` ends the day, the end of 9999-12-31
+/// reads as 0, 1900-02-29 exists, and a date before the first day of the date system reads as
+/// `#VALUE!`.
+///
+/// A literal that does not fit its cell type fails with [`XlsxErrorCode::InvalidCellValue`], while
+/// such a saved formula result reads as [`crate::SavedResult::Invalid`].
+///
+/// A cell of a shared formula holds the group's formula moved to its position, where a relative
+/// reference that passes the edge of the grid wraps to the opposite edge. A formula element without
+/// text inside the range of an array formula read before it is a cell of that array, not a formula.
+///
 /// # Errors
 ///
 /// Returns an [`XlsxReadError`] when the package cannot be read into a valid bounded workbook
@@ -92,7 +124,8 @@ pub fn read_xlsx<R: Read + Seek>(
     .map(|result| result.workbook)
 }
 
-/// Opens and reads an XLSX workbook from a filesystem path without retaining the host path.
+/// Opens and reads an XLSX workbook from a filesystem path, as [`read_xlsx`] does, without
+/// retaining the host path.
 ///
 /// # Errors
 ///
@@ -115,7 +148,8 @@ pub fn read_xlsx_path(
     .map(|result| result.workbook)
 }
 
-/// Reads workbook metadata, sparse cells, formulas, and saved results from in-memory XLSX bytes.
+/// Reads workbook metadata, sparse cells, formulas, and saved results from in-memory XLSX bytes, as
+/// [`read_xlsx`] does.
 ///
 /// # Errors
 ///

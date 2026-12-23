@@ -140,13 +140,13 @@ impl Error for ReadOptionsError {}
 pub enum XlsxErrorCode {
     /// The input could not be read or sought.
     Io,
-    /// ZIP structures are malformed.
+    /// ZIP structures are malformed, or an entry's compressed size exceeds the archive length.
     InvalidZip,
-    /// Input archive bytes exceed the configured limit.
+    /// Input archive bytes exceed the configured limit, or no buffer for them can be reserved.
     ArchiveTooLarge,
     /// ZIP entry count exceeds the configured limit.
     TooManyEntries,
-    /// One uncompressed entry exceeds the configured limit.
+    /// One uncompressed entry exceeds the configured limit, or no buffer for it can be reserved.
     EntryTooLarge,
     /// Total uncompressed bytes exceed the configured limit.
     TotalUncompressedTooLarge,
@@ -162,7 +162,8 @@ pub enum XlsxErrorCode {
     UnsupportedCompression,
     /// A package part name is malformed or escapes the package root.
     InvalidPartName,
-    /// Two ZIP entries normalize to the same package part.
+    /// Two ZIP entries normalize to the same package part, whose names match regardless of ASCII
+    /// case.
     DuplicatePart,
     /// A required package part is missing.
     MissingPart,

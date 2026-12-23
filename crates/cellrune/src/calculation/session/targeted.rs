@@ -13,6 +13,10 @@ use crate::{
 impl WorkbookCalculationSession {
     /// Captures a bounded partial request for execution without holding the session lock.
     ///
+    /// The request reuses the installed complete calculation when that was made for the current
+    /// revision with the same `options`, limits included. A partial result is never kept for
+    /// reuse.
+    ///
     /// # Errors
     /// Rejects invalid targets, excessive result counts, or cancellation.
     pub fn prepare_target_calculation(

@@ -20,12 +20,14 @@ use crate::{
     TableName,
 };
 
-/// The changes that undo one committed batch, as far as workbook changes can express them.
+/// The changes that undo one committed batch, as far as workbook changes can express them. The
+/// workbook keeps no undo stack; a caller that wants one keeps these.
 ///
 /// Applied as one batch to the workbook the batch produced, [`Self::changes`] bring back its
-/// cells, formulas, number and cell formats, defined names, sheet names and visibility, table
-/// names and data rows, row heights, and column widths, and the data validation rules of a sheet
-/// a data validation edit changed. [`Self::unrestored`] lists the content they cannot bring back.
+/// cells, formulas, number and cell formats, merged ranges, defined names, sheet names, visibility,
+/// and tab colors, table names and data rows, row heights, column widths, hidden rows and columns,
+/// outlines, hyperlinks, and notes, and the data validation rules of a sheet a data validation edit
+/// changed. [`Self::unrestored`] lists the content they cannot bring back.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EditInverse {
     changes: Vec<WorkbookChange>,
@@ -1198,8 +1200,8 @@ pub(super) const fn moves_preserved_content(edit: GridEdit) -> bool {
 }
 
 /// Reports whether a change makes the batch's receipt carry an inverse: the structural edits of
-/// sheets, defined names, tables, and the grid that 0.1.27 added, and the data validation edits.
-/// Batches of earlier changes alone keep the receipts they had.
+/// sheets, defined names, tables, and the grid, and the data validation edits. The receipt of a
+/// batch with only other changes carries none.
 pub(super) const fn has_inverse(change: &WorkbookChange) -> bool {
     matches!(
         change,

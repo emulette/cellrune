@@ -86,7 +86,8 @@ impl EditReceipt {
         self.base_revision
     }
 
-    /// Returns the revision installed after the batch.
+    /// Returns the revision after the batch, which is the base revision when the batch changed
+    /// presentation only or nothing.
     pub const fn result_revision(&self) -> u64 {
         self.result_revision
     }
@@ -132,7 +133,6 @@ impl EditReceipt {
         self.calculation_metadata_changed
     }
 
-    /// Returns whether a cell's number format changed while its value and formula stayed.
     /// Returns the sheets whose cells moved, as [`Self::cell_formulas_changed_topology_only`] counts
     /// them: the cells that moved changed as formula and value edits would change them.
     pub(crate) fn moved_cell_sheets(&self) -> &[SheetId] {
@@ -175,12 +175,19 @@ impl EditReceipt {
         self.hidden_rows_changed
     }
 
-    /// Returns the changes that undo the batch and what they cannot restore, for a batch that
-    /// inserted, deleted, or moved rows, columns, or ranges, copied ranges, deleted, moved, or
-    /// copied a sheet, renamed a defined name, created a table, changed its range, converted it to
-    /// a range, or set a sheet auto-filter. `None` for any other batch, and for one whose
-    /// structural edits cannot be undone by changes, as when a later change in it filled the rows
-    /// a deletion freed.
+    /// Returns the changes that undo the batch and what they cannot restore, for a batch holding at
+    /// least one of these changes:
+    ///
+    /// - Inserting, deleting, or moving rows or columns, and moving, copying, or clearing a range.
+    /// - Deleting, moving, copying, or importing a sheet, and setting its tab color.
+    /// - Renaming a defined name.
+    /// - Creating a table, changing its range, converting it to a range, and setting a sheet
+    ///   auto-filter.
+    /// - Merging or unmerging cells, hiding or showing rows or columns, and setting their outline.
+    /// - Setting or clearing hyperlinks, notes, or data validation rules.
+    ///
+    /// `None` for any other batch, and for one whose structural edits cannot be undone by changes,
+    /// as when a later change in it filled the rows a deletion freed.
     pub fn inverse(&self) -> Option<&EditInverse> {
         self.inverse.as_deref()
     }

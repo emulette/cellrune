@@ -141,18 +141,21 @@ pub enum CalculationIssueCode {
     UnsupportedFunction,
     /// A referenced defined name cannot be resolved or evaluated.
     UnsupportedName,
-    /// A reference spans a 3-D sheet range, for example `Sheet1:Sheet3!A1`.
+    /// A reference spans a 3-D sheet range, for example `Sheet1:Sheet3!A1`, where the function
+    /// reading it does not take one.
     UnsupportedSheetRange,
     /// A structured table reference reached a context without resolvable table geometry.
     ///
     /// This legacy classification remains stable for serialized reports. Supported structured
     /// references now calculate normally or produce the corresponding Excel error.
     UnsupportedStructuredReference,
-    /// A parsed expression is not supported by the current engine.
+    /// A parsed expression is not supported by the current engine, such as a reference to another
+    /// workbook, which is never opened.
     UnsupportedExpression,
     /// Formula parsing, dependency scheduling, or array evaluation exceeded a configured limit.
     ResourceLimitExceeded,
-    /// A supported volatile function lacks an explicit deterministic input.
+    /// A supported volatile function lacks an explicit deterministic input: the serial of
+    /// `TODAY()` or `NOW()`, or the seed of the random functions, in [`CalculationOptions`].
     VolatileInputMissing,
     /// The formula belongs to a dependency cycle.
     CircularReference,
@@ -268,8 +271,9 @@ impl CalculationIssue {
 
     /// Returns, for [`CalculationIssueCode::BlockedByUpstream`], the cell the formula depends on
     /// that could not be calculated: among the formula's direct precedents that could not be, the
-    /// first in sheet-ID, row, and column order. That cell may itself be blocked, so following
-    /// the causes reaches the cell that failed. `None` for every other issue.
+    /// first in sheet-ID, row, and column order, whichever way the formula was calculated. That
+    /// cell may itself be blocked, so following the causes reaches the cell that failed. `None` for
+    /// every other issue.
     pub const fn cause(&self) -> Option<CalculationCellId> {
         self.cause
     }
@@ -359,7 +363,8 @@ impl FormulaCapabilityReport {
     }
 }
 
-/// Whether a function name found in a workbook is implemented by the current engine.
+/// Whether a function name found in a workbook is implemented by the current engine, whatever a
+/// particular call of it returns.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum FunctionSupport {
     /// The normalized function name is connected to a validated calculation kernel.
@@ -443,7 +448,9 @@ impl FunctionCatalogEntry {
         self.alias
     }
 
-    /// Returns whether the kernel can produce a multi-cell array result.
+    /// Returns whether the kernel can produce a multi-cell array result of its own, as `FILTER`,
+    /// `IF`, and `INDEX` do. A function that only gives one result per element of an array
+    /// argument, such as `SQRT`, is not marked.
     pub const fn returns_array(&self) -> bool {
         self.array_result
     }
@@ -600,12 +607,15 @@ pub enum FinancialSolverSemantics {
     /// Excel abandons produce `#NUM!` here too.
     #[default]
     ExcelIterationBudget,
-    /// Search longer and converge tighter than Excel, as releases up to 0.1.2 did. Returns a value
-    /// for some inputs where Excel returns `#NUM!`.
+    /// Search longer and converge tighter than Excel. Returns a value for some inputs where Excel
+    /// returns `#NUM!`.
     ExtendedSearch,
 }
 
 /// Deterministic inputs for volatile calculation behavior.
+///
+/// Calculation never reads the host clock, randomness, or locale. A formula calling a volatile
+/// function whose input is not supplied is [`CalculationIssueCode::VolatileInputMissing`].
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct CalculationOptions {
     today_serial: Option<FiniteNumber>,
@@ -644,8 +654,10 @@ impl CalculationOptions {
     ///
     /// Each draw is derived from the seed, the formula cell's stable sheet ID and address, the
     /// call's position in the formula (through defined names and LAMBDA calls), the LAMBDA
-    /// iteration or aggregated group that reached it, and the array element, never from
-    /// calculation order. Wherever full calculation produces a value, targeted, incremental, and
+    /// iteration, aggregated group, or database record that reached it, and the array element,
+    /// never from calculation order. `=RAND()-RAND()` therefore draws twice, while a `LET` name
+    /// draws once however often it is read, and edits to unrelated cells leave a draw unchanged.
+    /// Wherever full calculation produces a value, targeted, incremental, and
     /// preview calculation with the same seed produce the same one; supply a different seed for a
     /// new draw. The generator is a small counter-based mixer and is not cryptographically secure.
     pub const fn with_random_seed(mut self, random_seed: u32) -> Self {
@@ -715,7 +727,9 @@ impl CalculationOptions {
 pub enum CalculationCellResult {
     /// A typed Excel-compatible value was produced.
     Value(CellValue),
-    /// Calculation was deliberately withheld with a structured reason.
+    /// Calculation was deliberately withheld with a structured reason. This is never an Excel
+    /// error value: `IFERROR` and `IFNA` do not catch it, and the formulas reading the cell are
+    /// [`CalculationIssueCode::BlockedByUpstream`].
     Unavailable(CalculationIssue),
 }
 
@@ -1406,13 +1420,18 @@ fn build_materialized_owner_index(
 }
 
 /// Scans formula grammar and function-surface support without returning calculated values.
+///
+/// The scan is static: it neither calculates nor reads saved results, and calculation does not
+/// need it.
 pub fn scan_formula_capabilities(workbook: &WorkbookSnapshot) -> FormulaCapabilityReport {
     scan_formula_capabilities_with_options(workbook, CalculationOptions::default())
 }
 
 /// Scans formula support under caller-provided deterministic parse, name, and dependency limits.
 ///
-/// Evaluation-only limits can still produce issues during calculation.
+/// Pass the limits the calculation will use, so that both apply the same budgets. Evaluation-only
+/// limits, such as array cells, text length, and function iterations, can still produce issues
+/// during calculation.
 pub fn scan_formula_capabilities_with_options(
     workbook: &WorkbookSnapshot,
     options: CalculationOptions,
@@ -1429,6 +1448,9 @@ pub fn supported_function_catalog() -> Vec<FunctionCatalogEntry> {
 }
 
 /// Counts normalized function demand using default calculation limits.
+///
+/// Counts are static: the workbook is not calculated, and calls inside a defined name count at each
+/// reference to it.
 pub fn scan_function_usage(workbook: &WorkbookSnapshot) -> FunctionUsageReport {
     scan_function_usage_with_options(workbook, CalculationOptions::default())
 }
@@ -1442,6 +1464,13 @@ pub fn scan_function_usage_with_options(
 }
 
 /// Calculates formulas without mutating the source snapshot and records runtime issues per cell.
+///
+/// Every formula is calculated anew; saved results are neither read nor changed. A formula that
+/// cannot be calculated is [`CalculationCellResult::Unavailable`], and formulas that do not depend
+/// on it still get their values.
+///
+/// [`docs/FUNCTIONS.md`](https://github.com/emulette/cellrune/blob/main/docs/FUNCTIONS.md) describes
+/// how formulas are evaluated: arrays, references, text read as numbers, and individual functions.
 pub fn calculate_workbook(
     workbook: &WorkbookSnapshot,
     options: CalculationOptions,

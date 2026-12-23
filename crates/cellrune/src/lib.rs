@@ -77,7 +77,7 @@
 //!   budget Microsoft documents, or search longer and return values where Excel reports `#NUM!`.
 //!
 //! [`ArithmeticSemantics::Ieee754`] keeps the binary values in those places, and
-//! [`FinancialSolverSemantics::ExtendedSearch`] searches as releases up to 0.1.2 did.
+//! [`FinancialSolverSemantics::ExtendedSearch`] searches longer.
 
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]

@@ -124,6 +124,9 @@ impl TryFrom<f64> for FiniteNumber {
 }
 
 /// An error value stored by a spreadsheet cell.
+///
+/// A formula that reads `#GETTING_DATA`, `#FIELD!`, `#BLOCKED!`, `#CONNECT!`, `#BUSY!`,
+/// `#UNKNOWN!`, or `#PYTHON!` calculates to no value: it reports an unsupported capability.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ExcelError {

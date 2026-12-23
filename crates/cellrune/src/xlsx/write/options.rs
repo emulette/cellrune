@@ -515,6 +515,8 @@ pub enum RecalculationWritePolicy {
     #[default]
     RequireComplete,
     /// Remove stale caches for unavailable formulas and request host recalculation on load.
+    /// [`WriteReport::invalidated_cells`](crate::WriteReport::invalidated_cells) lists the
+    /// formulas.
     InvalidateUnavailable,
 }
 

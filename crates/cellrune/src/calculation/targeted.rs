@@ -54,9 +54,12 @@ pub enum UncalculablePrecedents {
     Unavailable,
     /// The precedent takes its saved result, the value the spreadsheet app that saved the file
     /// calculated, when that result is still current: the file does not ask its host to
-    /// recalculate on open, and no edit of the session reaches the precedent. A precedent CellRune
-    /// calculates is calculated either way. A requested cell CellRune cannot calculate still
-    /// reports so, while the requested cells reading it take its saved result.
+    /// recalculate on open, or only because a marked minimal write set that, the file is not in
+    /// manual calculation mode, and no edit of the session reaches the precedent. The precedent
+    /// must be a single-cell formula on a sheet of the file, not one the session added, copied, or
+    /// imported, that reads no volatile function, directly or through other formulas. A precedent
+    /// CellRune calculates is calculated either way. A requested cell CellRune cannot calculate
+    /// still reports so, while the requested cells reading it take its saved result.
     /// [`TargetCalculationResult::saved_precedents`] names the precedents a value went through.
     SavedResult,
 }
@@ -129,6 +132,8 @@ impl SavedResultTrust {
 }
 
 /// Request-wide limits independent of per-formula calculation limits.
+///
+/// The defaults are 1,024 targets, 10,000 result cells, and 100,000 evaluated cells.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TargetCalculationLimits {
     max_targets: usize,
@@ -182,6 +187,9 @@ impl TargetCalculationLimits {
 }
 
 /// Immutable values for explicitly requested cells, never a complete workbook calculation.
+///
+/// It holds the requested cells only, so it cannot stand in for the [`crate::CalculationSnapshot`]
+/// that saving a recalculated workbook needs.
 #[derive(Debug, Clone)]
 pub struct TargetCalculationResult {
     pub(super) cells: BTreeMap<CalculationCellId, CalculationCellResult>,
@@ -245,7 +253,8 @@ impl TargetCalculationResult {
     pub const fn limits(&self) -> TargetCalculationLimits {
         self.limits
     }
-    /// Returns evaluator invocations, including precedents and dynamic-reference retries.
+    /// Returns evaluator invocations, including precedents, dynamic-reference retries, and the
+    /// second pass that follows the discovery of a spill.
     pub const fn evaluated_count(&self) -> usize {
         self.evaluated_count
     }
@@ -261,8 +270,18 @@ impl TargetCalculationResult {
 
 /// Calculates requested cells and their required precedents without changing the source.
 ///
+/// No earlier calculation is needed. Only the requested formulas and the precedents they need are
+/// parsed and evaluated, so a cycle or an unsupported formula elsewhere has no effect. Overlapping
+/// targets count once. A requested literal returns its value and an empty cell a blank. Saved
+/// formula results are never read.
+///
+/// A requested cell of a legacy array or of a declared spill range calculates the whole array. A
+/// spill without a declared range is found only when its anchor is a target or a precedent: request
+/// the anchor too, or calculate the workbook, when cells it may fill are read.
+///
 /// # Errors
-/// Returns a stable request error for invalid targets, resource limits or cancellation.
+/// Returns a stable request error for invalid targets, resource limits or cancellation, never part
+/// of the requested cells.
 pub fn calculate_targets(
     workbook: &WorkbookSnapshot,
     targets: &[CalculationTarget],
@@ -335,7 +354,8 @@ impl std::error::Error for FormulaEvaluationError {}
 ///
 /// Returns a validation error when the formula cannot be entered in the cell, or a targeted
 /// calculation error when the work, the spilled cells, or the request exceeds `limits` or the
-/// calculation is cancelled.
+/// calculation is cancelled. A spill of more than [`TargetCalculationLimits::max_result_cells`]
+/// cells is [`TargetCalculationErrorCode::TargetLimitExceeded`].
 pub fn evaluate_formula(
     draft: &WorkbookDraft,
     cell: CalculationCellId,
