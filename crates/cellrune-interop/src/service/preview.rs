@@ -212,69 +212,6 @@ impl WorkbookSession {
         ))
     }
 
-    /// Returns the longest complete transaction-detail prefix that fits `max_response_bytes`.
-    ///
-    /// The core owns cursor progression, validation, and the count ceiling. If the requested page
-    /// is too large on the wire, this method uses bounded binary subdivision to retain the exact
-    /// cursor for the longest prefix instead of repeatedly rebuilding every shorter prefix.
-    ///
-    /// # Errors
-    ///
-    /// Returns an explicit response-limit error when even an empty page or one detail item cannot
-    /// be serialized within the supplied byte limit.
-    pub fn preview_changes_page_bounded(
-        &self,
-        preview_id: u64,
-        section: TransactionDetailSectionDto,
-        cursor: Option<PreviewCursorDto>,
-        limit: u32,
-        max_response_bytes: usize,
-    ) -> Result<TransactionImpactPageDto, InteropError> {
-        let published = self.published(preview_id)?;
-        let cursor_token = preview_cursor_token(preview_id, cursor)?;
-        let core_section = transaction_detail_section(section);
-        let requested = preview_page_limit(limit)?;
-        let total_count = published.completed.report().detail_count(core_section);
-
-        let page_for = |item_limit: usize| -> Result<TransactionImpactPageDto, InteropError> {
-            let page = published.completed.page_from_token(
-                core_section,
-                cursor_token.as_deref(),
-                item_limit,
-            )?;
-            Ok(transaction_page(
-                preview_id,
-                section,
-                total_count,
-                page.items().iter().cloned(),
-                page.next_cursor().map(|value| value.to_token()),
-                &published.base,
-                &published.candidate,
-            ))
-        };
-
-        let full = page_for(usize::try_from(requested).unwrap_or(usize::MAX))?;
-        if serialized_bytes(&full)? <= max_response_bytes {
-            return Ok(full);
-        }
-
-        let mut lower = 0_usize;
-        let mut upper = full.items.len().saturating_sub(1);
-        let mut accepted = None;
-        while lower < upper {
-            let candidate_count = lower + (upper - lower).div_ceil(2);
-            let candidate = page_for(candidate_count)?;
-            if serialized_bytes(&candidate)? <= max_response_bytes {
-                lower = candidate_count;
-                accepted = Some(candidate);
-            } else {
-                upper = candidate_count - 1;
-            }
-        }
-
-        accepted.ok_or_else(InteropError::preview_response_limit)
-    }
-
     /// Installs a published preview once and returns the exact committed receipt.
     ///
     /// Retryable pre-commit errors keep the preview published. A stale result is terminal and
@@ -473,10 +410,4 @@ fn preview_page_limit(limit: u32) -> Result<u32, InteropError> {
     } else {
         Ok(limit)
     }
-}
-
-fn serialized_bytes(page: &TransactionImpactPageDto) -> Result<usize, InteropError> {
-    serde_json::to_vec(page)
-        .map(|value| value.len())
-        .map_err(|_| InteropError::preview_response_limit())
 }

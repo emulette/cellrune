@@ -378,7 +378,6 @@ These codes come from `cellrune-interop`, the contract Python, Node.js, and MCP 
 | `interop.defined_name.sheet_identity_invalid` | Defined-name analysis returned an unknown sheet identity. |
 | `interop.preview.not_found` | Workbook preview is not published in this session. |
 | `interop.preview.cursor_invalid` | Preview cursor does not belong to this preview. |
-| `interop.preview.response_limit_exceeded` | Preview response cannot contain one complete detail item within the byte limit. |
 | `interop.preview.id_exhausted` | Workbook preview identifier is exhausted. |
 | `interop.preview.section_invalid` | Preview detail section is not recognized. |
 | `interop.dto.serialization` | Interop DTO serialization failed. |

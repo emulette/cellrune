@@ -1,13 +1,14 @@
 use rmcp::handler::server::router::tool::ToolRouter;
 use rmcp::model::{
-    Implementation, InitializeResult, ListResourceTemplatesResult, ListResourcesResult,
-    PaginatedRequestParams, ProtocolVersion, ReadResourceRequestParams, ReadResourceResponse,
-    ReadResourceResult, ResourceContents, ServerCapabilities,
+    CallToolResult, Implementation, InitializeResult, ListResourceTemplatesResult,
+    ListResourcesResult, PaginatedRequestParams, ProtocolVersion, ReadResourceRequestParams,
+    ReadResourceResponse, ReadResourceResult, ResourceContents, ServerCapabilities,
 };
 use rmcp::service::RequestContext;
 use rmcp::{ErrorData, Json, RoleServer, ServerHandler};
 use schemars::JsonSchema;
 use serde::Serialize;
+use serde_json::Value;
 
 use crate::config::ServerConfig;
 use crate::error::McpError;
@@ -46,12 +47,16 @@ impl CellruneMcpServer {
     where
         T: Serialize + JsonSchema + 'static,
     {
-        self.ensure_json_size(&value)?;
+        self.ensure_result_fits(&value)?;
         Ok(Json(value))
     }
 
-    pub(crate) fn ensure_json_size<T: Serialize>(&self, value: &T) -> Result<(), McpError> {
-        let actual_bytes = json_size(value)?;
+    /// Rejects a tool answer whose result would exceed the configured response limit.
+    pub(crate) fn ensure_result_fits<T: Serialize>(&self, value: &T) -> Result<(), McpError> {
+        self.ensure_size(tool_result_size(value)?)
+    }
+
+    fn ensure_size(&self, actual_bytes: usize) -> Result<(), McpError> {
         if actual_bytes > self.config.max_response_bytes() {
             return Err(McpError::response_too_large(
                 actual_bytes as u64,
@@ -136,7 +141,9 @@ impl ServerHandler for CellruneMcpServer {
         let result = ReadResourceResult::new(vec![
             ResourceContents::text(text, request.uri).with_mime_type(JSON_MIME_TYPE),
         ]);
-        self.ensure_json_size(&result).map_err(protocol_error)?;
+        json_size(&result)
+            .and_then(|size| self.ensure_size(size))
+            .map_err(protocol_error)?;
         Ok(result.into())
     }
 }
@@ -152,8 +159,17 @@ fn protocol_error(error: McpError) -> ErrorData {
     }
 }
 
-/// Returns the serialized byte count checked against the configured response limit.
-pub(crate) fn json_size<T: Serialize>(value: &T) -> Result<usize, McpError> {
+/// Returns the serialized size of the result a tool answers with: `value` as structured content,
+/// and again as the text the protocol asks for beside it.
+pub(crate) fn tool_result_size<T: Serialize>(value: &T) -> Result<usize, McpError> {
+    let text =
+        serde_json::to_string(value).map_err(|error| McpError::serialization(error.to_string()))?;
+    let null_result = json_size(&CallToolResult::structured(Value::Null))?;
+    let envelope = null_result - "null".len() - "\"null\"".len();
+    Ok(envelope + text.len() + json_size(&text)?)
+}
+
+fn json_size<T: Serialize>(value: &T) -> Result<usize, McpError> {
     serde_json::to_vec(value)
         .map(|bytes| bytes.len())
         .map_err(|error| McpError::serialization(error.to_string()))
@@ -165,13 +181,27 @@ mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     use rmcp::ServerHandler;
-    use serde_json::{Map, Value};
+    use serde_json::Map;
 
     use super::*;
     use crate::config::{
         DEFAULT_MAX_RESPONSE_BYTES, DEFAULT_MAX_SESSIONS, DEFAULT_MAX_WORKBOOK_BYTES,
         DEFAULT_SESSION_TTL_SECONDS,
     };
+
+    #[test]
+    fn a_tool_result_counts_its_text_copy() {
+        for value in [
+            serde_json::json!({"text": "\"quoted\"\n한글\u{1}", "number": 0.1, "empty": null}),
+            serde_json::json!([]),
+            Value::Null,
+        ] {
+            assert_eq!(
+                tool_result_size(&value).expect("size"),
+                json_size(&CallToolResult::structured(value)).expect("sent result")
+            );
+        }
+    }
 
     #[test]
     fn tool_catalog_is_high_level_and_schema_backed() {

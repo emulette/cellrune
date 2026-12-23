@@ -27,7 +27,7 @@ use crate::model::{
     RecalculateArgs, SaveEditsArgs, SaveWorkbookArgs, SessionArgs, SessionClosed, SessionStarted,
     SessionSummary, SheetPageArgs, WorkbookEditsSaved, WorkbookPageArgs, WorkbookSaved,
 };
-use crate::server::{CellruneMcpServer, json_size};
+use crate::server::{CellruneMcpServer, tool_result_size};
 
 #[tool_router(vis = "pub(crate)")]
 impl CellruneMcpServer {
@@ -112,7 +112,7 @@ impl CellruneMcpServer {
                 return Err(error);
             }
         };
-        if let Err(error) = self.ensure_json_size(completed.response()) {
+        if let Err(error) = self.ensure_result_fits(completed.response()) {
             handle
                 .workbook()
                 .lock()
@@ -156,7 +156,7 @@ capacity, this may evict the least-recently-used idle session; active sessions a
         let summary = workbook.summary();
         let prepared = self.sessions.prepare_insert(workbook)?;
         let response = SessionStarted::new(prepared.id().to_owned(), summary);
-        self.ensure_json_size(&response)?;
+        self.ensure_result_fits(&response)?;
         prepared.commit();
         Ok(Json(response))
     }
@@ -196,7 +196,7 @@ least-recently-used idle session; active sessions are never evicted.",
         let summary = workbook.summary();
         let prepared = self.sessions.prepare_insert(workbook)?;
         let response = SessionStarted::new(prepared.id().to_owned(), summary);
-        self.ensure_json_size(&response)?;
+        self.ensure_result_fits(&response)?;
         prepared.commit();
         Ok(Json(response))
     }
@@ -221,7 +221,7 @@ is rejected as busy instead of being removed underneath that operation.",
         Parameters(args): Parameters<SessionArgs>,
     ) -> Result<Json<SessionClosed>, McpError> {
         let response = SessionClosed::new(args.session_id);
-        self.ensure_json_size(&response)?;
+        self.ensure_result_fits(&response)?;
         self.sessions.close(&response.session_id)?;
         Ok(Json(response))
     }
@@ -345,7 +345,7 @@ are never evicted.",
         let summary = workbook.summary();
         let prepared = self.sessions.prepare_insert(workbook)?;
         let response = SessionStarted::new(prepared.id().to_owned(), summary);
-        self.ensure_json_size(&response)?;
+        self.ensure_result_fits(&response)?;
         prepared.commit();
         Ok(Json(response))
     }
@@ -1024,7 +1024,7 @@ workbook_apply_changes_v2, and the content they cannot restore.",
                 return Err(McpError::cancelled());
             }
         };
-        self.ensure_json_size(prepared.receipt())?;
+        self.ensure_result_fits(prepared.receipt())?;
         let receipt = workbook.install_changes(prepared)?;
         drop(workbook);
         self.sessions.touch(&args.session_id)?;
@@ -1082,7 +1082,7 @@ carries an inverse that removes the sheet through workbook_apply_changes_v2.",
             })
             .await,
         )?;
-        self.ensure_json_size(&receipt)?;
+        self.ensure_result_fits(&receipt)?;
         self.sessions.touch(&args.session_id)?;
         self.sessions.touch(&args.source_session_id)?;
         Ok(Json(receipt))
@@ -1148,7 +1148,7 @@ tables create_table and copy_sheet create.",
                 return Err(McpError::cancelled());
             }
         };
-        self.ensure_json_size(prepared.receipt())?;
+        self.ensure_result_fits(prepared.receipt())?;
         let receipt = workbook.install_changes_v2(prepared)?;
         drop(workbook);
         self.sessions.touch(&args.session_id)?;
@@ -1362,7 +1362,7 @@ that recalculation and the later ones, until next_cursor is null.",
                 return Err(error);
             }
         };
-        if let Err(error) = self.ensure_json_size(completed.summary()) {
+        if let Err(error) = self.ensure_result_fits(completed.summary()) {
             handle
                 .workbook()
                 .lock()
@@ -1394,17 +1394,20 @@ that recalculation and the later ones, until next_cursor is null.",
         Parameters(args): Parameters<PreviewChangesPageArgs>,
     ) -> Result<Json<TransactionImpactPageDto>, McpError> {
         let handle = self.sessions.get(&args.session_id)?;
-        let page = handle
-            .workbook()
-            .lock()
-            .await
-            .preview_changes_page_bounded(
-                args.preview_id,
-                args.section,
-                args.cursor,
-                args.limit,
-                self.config.max_response_bytes(),
-            )?;
+        let workbook = handle.workbook().lock().await;
+        let page = self.fitting_page(
+            args.limit,
+            |page: &TransactionImpactPageDto| page.items.len(),
+            |limit| {
+                Ok(workbook.preview_changes_page(
+                    args.preview_id,
+                    args.section,
+                    args.cursor.clone(),
+                    limit,
+                )?)
+            },
+        )?;
+        drop(workbook);
         self.sessions.touch(&args.session_id)?;
         Ok(Json(page))
     }
@@ -1437,7 +1440,7 @@ that recalculation and the later ones, until next_cursor is null.",
             .lock()
             .await
             .preview_commit_receipt(args.preview_id)?;
-        self.ensure_json_size(&preview_receipt)?;
+        self.ensure_result_fits(&preview_receipt)?;
         let workbook = handle.workbook().clone();
         let commit_cancellation = WorkbookCancellationToken::new();
         let worker_cancellation = commit_cancellation.clone();
@@ -1489,7 +1492,7 @@ that recalculation and the later ones, until next_cursor is null.",
         Parameters(args): Parameters<PreviewIdArgs>,
     ) -> Result<Json<PreviewDiscarded>, McpError> {
         let response = PreviewDiscarded::new(args.session_id.clone(), args.preview_id);
-        self.ensure_json_size(&response)?;
+        self.ensure_result_fits(&response)?;
         let handle = self.sessions.get(&args.session_id)?;
         handle
             .workbook()
@@ -1540,7 +1543,7 @@ also requires server-level overwrite opt-in. Returns the shared CellRune write r
             destination.display_path().to_string_lossy().into_owned(),
             prepared.report().clone(),
         );
-        self.ensure_json_size(&response)?;
+        self.ensure_result_fits(&response)?;
         join_result(
             tokio::task::spawn_blocking(move || {
                 prepared.commit_in_directory(destination.parent(), destination.file_name())
@@ -1596,7 +1599,7 @@ false by default and also requires server-level overwrite opt-in.",
             destination.display_path().to_string_lossy().into_owned(),
             prepared.report().clone(),
         );
-        self.ensure_json_size(&response)?;
+        self.ensure_result_fits(&response)?;
         join_result(
             tokio::task::spawn_blocking(move || {
                 prepared.commit_in_directory(destination.parent(), destination.file_name())
@@ -1680,17 +1683,17 @@ impl CellruneMcpServer {
     ) -> Result<T, McpError> {
         let maximum = self.config.max_response_bytes();
         let full = page_for(limit)?;
-        if json_size(&full)? <= maximum {
+        if tool_result_size(&full)? <= maximum {
             return Ok(full);
         }
         let mut accepted = page_for(1)?;
-        self.ensure_json_size(&accepted)?;
+        self.ensure_result_fits(&accepted)?;
         let mut lower = 1;
         let mut upper = u32::try_from(items(&full).saturating_sub(1)).unwrap_or(u32::MAX);
         while lower < upper {
             let candidate = lower + (upper - lower).div_ceil(2);
             let page = page_for(candidate)?;
-            if json_size(&page)? <= maximum {
+            if tool_result_size(&page)? <= maximum {
                 lower = candidate;
                 accepted = page;
             } else {
@@ -1808,7 +1811,7 @@ mod tests {
         let mut pages = 0;
         while let Some(next) = {
             let Json(page) = read(offset).await.expect("a fitting page");
-            assert!(json_size(&page).expect("size") <= maximum);
+            assert!(tool_result_size(&page).expect("size") <= maximum);
             assert!(!page.cells.is_empty());
             assert_eq!(page.offset, offset);
             let consumed = offset + page.cells.len() as u64;

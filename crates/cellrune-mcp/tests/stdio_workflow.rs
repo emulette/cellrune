@@ -1437,7 +1437,7 @@ fn stdio_numbers_reach_the_workbook_exactly() {
 #[test]
 fn response_limit_failures_do_not_commit_session_edit_or_file_state() {
     let root = TestDirectory::new("response-limit");
-    let mut mcp = McpProcess::start(&root.path, &["--max-response-bytes", "1024"]);
+    let mut mcp = McpProcess::start(&root.path, &["--max-response-bytes", "8192"]);
     mcp.initialize();
     let created = successful_tool(mcp.call_tool("workbook_create", json!({})));
     let session_id = created["session_id"]
@@ -1481,19 +1481,13 @@ fn response_limit_failures_do_not_commit_session_edit_or_file_state() {
         .as_str()
         .expect("create must return a session ID")
         .to_owned();
-    for index in 0..40 {
-        successful_tool(mcp.call_tool(
-            "workbook_apply_changes",
-            json!({
-                "session_id": save_session,
-                "expected_revision": index,
-                "changes": [{
-                    "kind": "add_sheet",
-                    "name": format!("Sheet{}", index + 2)
-                }]
-            }),
-        ));
-    }
+    let sheets = (2..=200)
+        .map(|index| json!({"kind": "add_sheet", "name": format!("Sheet{index}")}))
+        .collect::<Vec<_>>();
+    successful_tool(mcp.call_tool(
+        "workbook_apply_changes",
+        json!({"session_id": save_session, "expected_revision": 0, "changes": sheets}),
+    ));
     successful_tool(mcp.call_tool(
         "workbook_recalculate",
         json!({"session_id": save_session, "mode": "full"}),
@@ -1515,7 +1509,7 @@ fn response_limit_failures_do_not_commit_session_edit_or_file_state() {
 
     let input = root.path.join("large-summary.xlsx");
     let mut direct = WorkbookSession::create();
-    for index in 0..40 {
+    for index in 0..100 {
         direct
             .add_sheet(&format!("DirectSheet{}", index + 2))
             .expect("direct sheet add must succeed");
@@ -1548,7 +1542,7 @@ fn response_limit_failures_do_not_commit_session_edit_or_file_state() {
 #[test]
 fn a_recalculation_larger_than_a_response_pages_its_changed_cells() {
     let root = TestDirectory::new("recalculation-response-limit");
-    let mut mcp = McpProcess::start(&root.path, &["--max-response-bytes", "1024"]);
+    let mut mcp = McpProcess::start(&root.path, &["--max-response-bytes", "8192"]);
     mcp.initialize();
     let session_id = successful_tool(mcp.call_tool("workbook_create", json!({})))["session_id"]
         .as_str()
@@ -1601,7 +1595,7 @@ fn a_recalculation_larger_than_a_response_pages_its_changed_cells() {
         position["cursor"] = page["next_cursor"].clone();
         position["offset"] = page["next_offset"].clone();
     }
-    assert!(pages > 1, "40 cells exceed one 1024-byte response");
+    assert!(pages > 1, "40 cells exceed one 8192-byte response");
     assert_eq!(
         addresses,
         (1..=40).map(|row| format!("A{row}")).collect::<Vec<_>>()
@@ -1616,11 +1610,11 @@ fn resource_protocol_errors_and_byte_bounded_pagination_are_stdio_visible() {
     let root = TestDirectory::new("resource-pagination");
     let mut mcp = McpProcess::start(
         &root.path,
-        &["--max-sessions", "32", "--max-response-bytes", "1024"],
+        &["--max-sessions", "64", "--max-response-bytes", "8192"],
     );
     mcp.initialize();
     let mut session_ids = Vec::new();
-    for _ in 0..20 {
+    for _ in 0..60 {
         let created = successful_tool(mcp.call_tool("workbook_create", json!({})));
         session_ids.push(
             created["session_id"]
@@ -1643,7 +1637,7 @@ fn resource_protocol_errors_and_byte_bounded_pagination_are_stdio_visible() {
             serde_json::to_vec(result)
                 .expect("resource result must serialize")
                 .len()
-                <= 1_024,
+                <= 8_192,
             "each result must honor the configured serialized-byte limit"
         );
         let resources = result["resources"]

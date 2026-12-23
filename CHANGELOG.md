@@ -60,6 +60,9 @@ inventories, and measurements belong in the linked documentation rather than in 
   calculation, and `workbook_changes_since` returns the changed cells in pages that fit a response,
   where a change larger than a response could not be read: read the cells with
   `workbook_changes_since` and pass both `next_cursor` and `next_offset` back.
+- `--max-response-bytes` of the MCP server counts the whole result of a tool, its text copy
+  included, where a response could be over twice the limit, and it takes at least 8192: raise the
+  limit if a response that used to fit now fails with `mcp.response.byte_limit_exceeded`.
 
 ### Removed
 
@@ -79,6 +82,8 @@ inventories, and measurements belong in the linked documentation rather than in 
 - The MCP error code `mcp.recalculation.response_byte_limit_exceeded` and the `result_revision` and
   `delta_cursor` error details are removed, because a recalculation response no longer grows with
   the workbook.
+- The error code `interop.preview.response_limit_exceeded` is removed:
+  `workbook_preview_changes_page` reports `mcp.response.byte_limit_exceeded` like the other tools.
 
 ### Fixed
 

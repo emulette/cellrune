@@ -64,8 +64,6 @@ pub(crate) enum InteropCode {
     PreviewNotFound,
     /// Preview cursor does not belong to this preview.
     PreviewCursorInvalid,
-    /// Preview response cannot contain one complete detail item within the byte limit.
-    PreviewResponseLimitExceeded,
     /// Workbook preview identifier is exhausted.
     PreviewIdExhausted,
     /// Preview detail section is not recognized.
@@ -112,7 +110,6 @@ impl InteropCode {
             Self::DefinedNameSheetIdentityInvalid => "interop.defined_name.sheet_identity_invalid",
             Self::PreviewNotFound => "interop.preview.not_found",
             Self::PreviewCursorInvalid => "interop.preview.cursor_invalid",
-            Self::PreviewResponseLimitExceeded => "interop.preview.response_limit_exceeded",
             Self::PreviewIdExhausted => "interop.preview.id_exhausted",
             Self::PreviewSectionInvalid => "interop.preview.section_invalid",
             Self::DtoSerialization => "interop.dto.serialization",

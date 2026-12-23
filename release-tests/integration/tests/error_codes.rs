@@ -62,7 +62,6 @@ fn interop_codes() -> Vec<&'static str> {
         DefinedNameSheetIdentityInvalid,
         PreviewNotFound,
         PreviewCursorInvalid,
-        PreviewResponseLimitExceeded,
         PreviewIdExhausted,
         PreviewSectionInvalid,
         DtoSerialization,

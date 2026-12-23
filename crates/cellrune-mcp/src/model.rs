@@ -232,7 +232,8 @@ pub(crate) struct ReadRangeArgs {
     #[serde(default)]
     pub(crate) compact: bool,
     /// Largest serialized page in bytes; the page is then the longest prefix that fits and
-    /// `next_offset` continues after it.
+    /// `next_offset` continues after it. The page counts once here, without the text copy a tool
+    /// result carries beside it.
     #[serde(default)]
     #[schemars(range(min = 1))]
     pub(crate) max_bytes: Option<u64>,

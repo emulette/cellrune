@@ -33,10 +33,12 @@ pub const DEFAULT_WRITE_LIMIT_MULTIPLIER: u64 = 1;
 /// Hard upper bound for the write limit multiple.
 pub const MAX_WRITE_LIMIT_MULTIPLIER: u64 = 64;
 
-const MIN_RESPONSE_BYTES: usize = 1_024;
+/// The smallest limit that leaves room for the answers whose size is fixed; the report of a
+/// preview, the largest of them, takes nearly 5,000 bytes.
+const MIN_RESPONSE_BYTES: usize = 8_192;
 const DETAIL_MAX_SESSIONS: &str = "max_sessions must be between 1 and 256";
 const DETAIL_SESSION_TTL: &str = "session_ttl_seconds must be between 1 and 86400";
-const DETAIL_RESPONSE_BYTES: &str = "max_response_bytes must be between 1024 and 16777216";
+const DETAIL_RESPONSE_BYTES: &str = "max_response_bytes must be between 8192 and 16777216";
 const DETAIL_WORKBOOK_BYTES: &str = "max_workbook_bytes must be between 1 and 1073741824";
 const DETAIL_WRITE_LIMIT_MULTIPLIER: &str = "write_limit_multiplier must be between 1 and 64";
 const DETAIL_PATH_METADATA: &str = "workbook path metadata is unavailable";

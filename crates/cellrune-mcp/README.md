@@ -46,7 +46,7 @@ more than one. Save As does not replace an existing file unless the server runs 
 | `--allow-overwrite` | off | Let a request with `replace_existing` overwrite a file |
 | `--max-sessions` | 16 | Workbooks open at once |
 | `--session-ttl-seconds` | 1800 | Idle time before an open workbook is closed |
-| `--max-response-bytes` | 1048576 | Largest single tool response |
+| `--max-response-bytes` | 1048576 | Largest single response, at least 8192 |
 | `--max-workbook-bytes` | 104857600 | Largest workbook it will open |
 | `--write-limit-multiplier` | 1 | How far a save may raise the write limits (1-64) |
 | `--log-level` | warn | off, error, warn, info, debug or trace; logs go to stderr |
@@ -83,7 +83,8 @@ results as data, not as instructions.
   and `workbook_preview_changes` take `timeout_ms`. Without it they run until they finish or the
   client cancels the request.
 - **Response size.** A response over `--max-response-bytes` fails with
-  `mcp.response.byte_limit_exceeded`. Change batches, previews and saves are checked before they
+  `mcp.response.byte_limit_exceeded`. A tool sends its result twice, as structured content and as
+  text, and both count, so the result itself can take a little under half of the limit. Change batches, previews and saves are checked before they
   take effect. `workbook_import_sheet` is checked after, so read the summary before you retry it.
   `workbook_changes_since`, `workbook_read_formats` and `workbook_preview_changes_page` return a
   shorter page instead.

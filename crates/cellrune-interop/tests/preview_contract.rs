@@ -95,32 +95,6 @@ fn retained_preview_pages_with_lossless_cursor_and_commits_once() {
     assert_eq!(second.items.len(), 1);
     assert!(second.next_cursor.is_none());
 
-    let first_page_bytes = serde_json::to_vec(&first)
-        .expect("detail page serializes")
-        .len();
-    let exact_prefix = session
-        .preview_changes_page_bounded(
-            preview.preview_id,
-            TransactionDetailSectionDto::PreviewResults,
-            None,
-            100,
-            first_page_bytes,
-        )
-        .expect("byte bound selects the longest complete prefix");
-    assert_eq!(exact_prefix, first);
-
-    let bounded = session
-        .preview_changes_page_bounded(
-            preview.preview_id,
-            TransactionDetailSectionDto::PreviewResults,
-            None,
-            100,
-            1_024,
-        )
-        .expect("byte-bounded page");
-    assert_eq!(bounded.items.len(), 2);
-    assert!(bounded.next_cursor.is_none());
-
     let cancelled = CancellationToken::new();
     cancelled.cancel();
     let cancellation = session
@@ -456,19 +430,6 @@ fn cancelled_publish_and_too_small_page_preserve_the_existing_preview() {
     );
     assert!(!session.preview_or_calculation_active());
 
-    assert_eq!(
-        session
-            .preview_changes_page_bounded(
-                published.preview_id,
-                TransactionDetailSectionDto::PreviewResults,
-                None,
-                1,
-                1,
-            )
-            .expect_err("one item cannot fit in one byte")
-            .code(),
-        "interop.preview.response_limit_exceeded"
-    );
     let page = session
         .preview_changes_page(
             published.preview_id,
@@ -476,6 +437,6 @@ fn cancelled_publish_and_too_small_page_preserve_the_existing_preview() {
             None,
             1,
         )
-        .expect("failed bounded page must not advance the cursor");
+        .expect("the earlier preview stays published");
     assert_eq!(page.items.len(), 1);
 }

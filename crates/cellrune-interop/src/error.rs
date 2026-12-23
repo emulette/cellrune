@@ -55,8 +55,6 @@ const MESSAGE_DEFINED_NAME_SHEET_IDENTITY: &str =
     "defined-name analysis returned an unknown sheet identity";
 const MESSAGE_PREVIEW_NOT_FOUND: &str = "workbook preview is not published in this session";
 const MESSAGE_PREVIEW_CURSOR_INVALID: &str = "preview cursor does not belong to this preview";
-const MESSAGE_PREVIEW_RESPONSE_LIMIT: &str =
-    "preview response cannot contain one complete detail item within the byte limit";
 const MESSAGE_PREVIEW_ID_EXHAUSTED: &str = "workbook preview identifier is exhausted";
 const MESSAGE_PREVIEW_SECTION_INVALID: &str = "preview detail section is not recognized";
 const MESSAGE_SERIALIZATION: &str = "interop DTO serialization failed";
@@ -440,13 +438,6 @@ impl InteropError {
         Self::input(
             InteropCode::PreviewCursorInvalid,
             MESSAGE_PREVIEW_CURSOR_INVALID,
-        )
-    }
-
-    pub(crate) fn preview_response_limit() -> Self {
-        Self::state(
-            InteropCode::PreviewResponseLimitExceeded,
-            MESSAGE_PREVIEW_RESPONSE_LIMIT,
         )
     }
 
