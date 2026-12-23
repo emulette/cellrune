@@ -622,9 +622,7 @@ function assertDisplayFormat() {
   assert.equal(formatDisplayText({ kind: "logical", value: true }, "0"), "TRUE");
   for (const [operation, code] of [
     [
-      () => formatDisplayText({ kind: "number", value: 46230 }, "mmmm", {
-        localeProfile: { locale: "ko-KR" },
-      }),
+      () => formatDisplayText({ kind: "number", value: 5 }, "*-0"),
       "display_format.unsupported",
     ],
     [
