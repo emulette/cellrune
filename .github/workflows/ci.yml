@@ -1,9 +1,23 @@
 name: CI
 
+# A change to documentation alone runs nothing here, except to the two documents these jobs check
+# against the code and the dependencies.
 on:
   pull_request:
+    paths:
+      - "**"
+      - "!**/*.md"
+      - "!llms.txt"
+      - "docs/ERROR_CODES.md"
+      - "**/THIRD_PARTY_LICENSES.md"
   push:
     branches: [main]
+    paths:
+      - "**"
+      - "!**/*.md"
+      - "!llms.txt"
+      - "docs/ERROR_CODES.md"
+      - "**/THIRD_PARTY_LICENSES.md"
   workflow_dispatch:
 
 permissions:
