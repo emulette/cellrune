@@ -1,7 +1,7 @@
 use super::super::super::value::ErrorKind;
 use super::{
     MAX_BRACKET_STEPS, MAX_SOLVER_ITERATIONS, SOLVER_P_ABSOLUTE_TOLERANCE, SOLVER_P_GRID_CEILING,
-    SOLVER_P_RELATIVE_TOLERANCE, SOLVER_X_ABSOLUTE_TOLERANCE, SOLVER_X_RELATIVE_TOLERANCE,
+    SOLVER_P_RELATIVE_TOLERANCE, SOLVER_X_RELATIVE_TOLERANCE,
 };
 
 /// Bracketing policy for [`invert_monotone_cdf`]. Each distribution support
@@ -12,9 +12,11 @@ pub(in crate::calculation::functions) enum DomainPolicy {
     /// Support (0, ∞): grow or shrink a bracket geometrically from a positive
     /// initial guess until the target probability is enclosed.
     PositiveHalfLine { initial_guess: f64 },
-    /// Support [low, high]: the endpoints themselves are the bracket. The CDF
-    /// is evaluated once at each end and a residual on the wrong side is a
-    /// typed failure, not the start of a search.
+    /// Support [low, high]: the endpoints must enclose the target, and the CDF
+    /// is evaluated once at each; a residual on the wrong side is a typed
+    /// failure. The bracket then shrinks geometrically toward `low`, where the
+    /// quantile of a small probability can lie hundreds of binary orders below
+    /// `high`.
     FiniteInterval { low: f64, high: f64 },
 }
 
@@ -27,7 +29,7 @@ pub(in crate::calculation::functions) enum DomainPolicy {
 /// failure, a non-finite CDF value, and refinement that cannot converge all
 /// surface as typed errors; `on_iteration` is charged before every bracket
 /// step and every refinement step, and its error (the engine budget) passes
-/// through unchanged.
+/// through unchanged. A quantile between 0 and the smallest positive f64 is 0.
 pub(in crate::calculation::functions) fn invert_monotone_cdf(
     mut cdf: impl FnMut(f64) -> Result<f64, ErrorKind>,
     probability: f64,
@@ -140,12 +142,36 @@ fn bracket_finite_interval(
     if low_residual > 0.0 || high_residual < 0.0 {
         return Err(ErrorKind::Num);
     }
-    Ok(Bracket {
+    let mut bracket = Bracket {
         low,
         low_residual,
         high,
         high_residual,
-    })
+    };
+    // Walk down by 1, 2, 4, … binary orders until the target is enclosed, then
+    // bisect the orders in between until they are down to one.
+    let mut orders = 1_i32;
+    let mut enclosed = false;
+    while bracket.high > low && (!enclosed || orders > 1) {
+        if enclosed {
+            orders /= 2;
+        }
+        on_iteration()?;
+        let point = low + (bracket.high - low) * 2.0_f64.powi(-orders);
+        let residual = residual_at(cdf, point, probability)?;
+        if residual <= 0.0 {
+            bracket.low = point;
+            bracket.low_residual = residual;
+            enclosed = true;
+        } else {
+            bracket.high = point;
+            bracket.high_residual = residual;
+            if !enclosed {
+                orders *= 2;
+            }
+        }
+    }
+    Ok(bracket)
 }
 
 fn refine(
@@ -176,20 +202,21 @@ fn refine(
         // endpoints) — so the target may lie between the endpoint values with
         // neither residual within tolerance. Return the closer endpoint
         // instead of exhausting the iteration cap — but only while that
-        // residual stays within the grid ceiling. A target that lies below
-        // (or above) the entire grid — e.g. GAMMA.INV(0.5, 1e-8, 1), whose
-        // quantile underflows to zero while the CDF steps from 0 to 1 within
-        // one ULP of the boundary — leaves the endpoint residuals near 0.5,
-        // and fabricating an endpoint value there would mask the convergence
-        // failure that Excel reports as #N/A. (An exact root is caught here
-        // too: the zero-residual endpoint wins the closer comparison.)
+        // residual stays within the grid ceiling: a CDF that steps across the
+        // target within one ULP does not resolve it. (An exact root is caught
+        // here too: the zero-residual endpoint wins the closer comparison.)
         if candidate == low || candidate == high {
+            // The quantile is below the smallest positive f64 and underflows,
+            // as that of GAMMA.INV(0.5, 1e-8, 1) does in Excel.
+            if low == 0.0 {
+                return Ok(0.0);
+            }
             let closer = if low_residual.abs() <= high_residual.abs() {
                 low_residual.abs()
             } else {
                 high_residual.abs()
             };
-            if closer <= SOLVER_P_GRID_CEILING {
+            if closer <= SOLVER_P_GRID_CEILING * probability {
                 return Ok(if low_residual.abs() <= high_residual.abs() {
                     low
                 } else {
@@ -206,8 +233,7 @@ fn refine(
             high_residual = candidate_residual;
         }
         let scale = low.abs().max(high.abs());
-        let width_converged =
-            high - low <= SOLVER_X_ABSOLUTE_TOLERANCE + SOLVER_X_RELATIVE_TOLERANCE * scale;
+        let width_converged = high - low <= SOLVER_X_RELATIVE_TOLERANCE * scale;
         let residual_converged = candidate_residual.abs()
             <= SOLVER_P_ABSOLUTE_TOLERANCE + SOLVER_P_RELATIVE_TOLERANCE * probability;
         if width_converged && residual_converged {

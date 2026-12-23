@@ -7,7 +7,8 @@ use super::array_common::poll_cancellation;
 use super::kernel::StatisticalAdditionalFunction;
 use super::moments::{NumericMoments, VarianceKind};
 use super::special_functions::{
-    ln_gamma, regularized_gamma_q, standard_normal_density, standard_normal_lower,
+    LARGE_SHAPE, gamma_density_large_shape, ln_gamma, regularized_gamma_q, standard_normal_density,
+    standard_normal_lower,
 };
 use super::statistical::{numeric_arguments, numeric_arguments_with_policy, variance_value};
 use super::util::{ExcelSum, collect_argument_values_with_policy, required_number};
@@ -451,6 +452,9 @@ fn poisson_distribution(engine: &Engine<'_>, context: EvalContext<'_>, args: &[E
             poll_cancellation(context)?;
             engine.charge_function_iterations(context, 1)
         })
+    } else if events + 1.0 >= LARGE_SHAPE {
+        // The mass at k is the gamma density of shape k + 1 at the mean.
+        Ok(gamma_density_large_shape(events + 1.0, mean))
     } else {
         ln_gamma(events + 1.0)
             .map(|log_factorial| (events * mean.ln() - mean - log_factorial).exp())

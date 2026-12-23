@@ -90,7 +90,7 @@ fn finite(number: f64) -> Value {
 }
 
 /// Microsoft documents #N/A when an inverse-distribution search fails to
-/// converge (GAMMA.INV; BETA.INV shares the contract). Domain violations are
+/// converge, except that BETA.INV was measured to give #NUM!. Domain violations are
 /// rejected before the solve, so any non-budget failure out of the quantile
 /// driver is by construction a convergence failure; engine resource errors
 /// pass through unchanged.

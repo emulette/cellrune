@@ -198,7 +198,8 @@ accepted; others are `#NUM!`. A left tail of 0 or a right tail of 1 is 0. The in
 
 ### GAMMA.INV, BETA.INV
 
-A search that does not converge is `#N/A`, the error Microsoft documents.
+A search that does not converge is `#N/A` in `GAMMA.INV`, the error Microsoft documents, and `#NUM!`
+in `BETA.INV`, as is a quantile below the smallest double.
 
 ### BINOM.INV, CRITBINOM, BINOM.DIST.RANGE
 

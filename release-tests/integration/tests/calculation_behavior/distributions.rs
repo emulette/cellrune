@@ -14,7 +14,6 @@ fn gamma_family_matches_the_excel_oracle() {
         (1, 4, "GAMMA.DIST(2,3,1.5,TRUE)"),
         (1, 5, "GAMMA.DIST(\"2\",3,1.5,TRUE)"),
         (1, 6, "GAMMA.DIST(2,3,1.5,FALSE)"),
-        (1, 7, "GAMMA.DIST(0,1,2,FALSE)"),
         (1, 8, "GAMMA.DIST(0,2,2,FALSE)"),
         (1, 9, "GAMMA.DIST(0,3,1.5,TRUE)"),
         (1, 10, "GAMMA.INV(0.7,3,1.5)"),
@@ -44,7 +43,6 @@ fn gamma_family_matches_the_excel_oracle() {
         (4, 0.15063144384932486, 1.6e-10),
         (5, 0.15063144384932486, 1.6e-10),
         (6, 0.15620571147598625, 1.6e-10),
-        (7, 0.5, 1e-12),
         (8, 0.0, 0.0),
         (9, 0.0, 0.0),
         // Oracle prints 5.4233514987989846; same f64 as this shortest form.
@@ -119,21 +117,6 @@ fn gamma_family_rejects_domain_violations_with_excel_errors() {
             "unexpected coercion result in column {column}",
         );
     }
-}
-
-#[test]
-fn gamma_inverse_reports_na_when_the_quantile_search_cannot_converge() {
-    // The Gamma(1e-8, 1) median underflows below the smallest f64, so the
-    // solver cannot converge; Microsoft documents #N/A for this outcome.
-    let workbook = workbook_with_formulas(&[(1, 1, "GAMMA.INV(0.5,0.00000001,1)")]);
-    assert!(scan_formula_capabilities(&workbook).is_supported());
-    let calculation = calculate_workbook(&workbook, CalculationOptions::default());
-    assert_eq!(
-        calculation.cell(cell_id(1)),
-        Some(&CalculationCellResult::Value(CellValue::Error(
-            ExcelError::NotAvailable
-        ))),
-    );
 }
 
 #[test]
@@ -309,24 +292,6 @@ fn beta_density_endpoints_mirror_the_gamma_origin_contract() {
     ] {
         assert_number(&calculation, column, expected, 0.0);
     }
-}
-
-#[test]
-fn beta_inverse_reports_na_when_the_quantile_search_cannot_converge() {
-    // Beta(1e-8, 1e-8) concentrates half its mass at each endpoint: the
-    // p = 0.25 quantile satisfies ln u* ≈ −5e7, far below the smallest
-    // positive double (the CDF is already ≈ 0.4999963 at 5e-324), so no
-    // representable bracket can meet the residual tolerance and Microsoft
-    // documents #N/A for the failed search.
-    let workbook = workbook_with_formulas(&[(1, 1, "BETA.INV(0.25,0.00000001,0.00000001)")]);
-    assert!(scan_formula_capabilities(&workbook).is_supported());
-    let calculation = calculate_workbook(&workbook, CalculationOptions::default());
-    assert_eq!(
-        calculation.cell(cell_id(1)),
-        Some(&CalculationCellResult::Value(CellValue::Error(
-            ExcelError::NotAvailable
-        ))),
-    );
 }
 
 #[test]

@@ -30,7 +30,7 @@ pub(super) use incomplete_gamma::{
     regularized_gamma_p, regularized_gamma_p_from_log, regularized_gamma_q,
 };
 pub(super) use inverse::{DomainPolicy, invert_monotone_cdf};
-pub(super) use large_shape_gamma::{LARGE_SHAPE, regularized_gamma_large_shape};
+pub(super) use large_shape_gamma::{LARGE_SHAPE, gamma_density_large_shape};
 pub(super) use log_gamma::{ln_gamma, signed_gamma};
 pub(super) use normal::{
     standard_normal_density, standard_normal_inverse, standard_normal_lower, standard_normal_upper,
@@ -54,11 +54,11 @@ pub(super) fn bounded_probability(value: f64) -> Result<f64, ErrorKind> {
 const CONVERGENCE_EPSILON: f64 = f64::EPSILON;
 
 /// Hard cap on refinement steps for one series or continued-fraction
-/// evaluation. The series branch needs ≈ 8.6·√a steps when x is near a, so
-/// this cap covers alpha up to ≈ 1.35e8; beyond that the kernel fails closed
-/// with a typed error. Every step still charges the caller-supplied work
-/// budget and polls cancellation through it, so the engine resource limits
-/// govern pathological workloads long before this cap does.
+/// evaluation. Both need on the order of 8.6·√a steps when x is near a, under
+/// a thousand below [`large_shape_gamma::LARGE_SHAPE`], where the quadrature
+/// takes over, so only an evaluation that does not converge reaches the cap.
+/// Every step still charges the caller-supplied work budget and polls
+/// cancellation through it.
 const MAX_REFINEMENT_ITERATIONS: u32 = 100_000;
 
 /// Modified-Lentz floor that keeps continued-fraction denominators away from
@@ -79,19 +79,18 @@ const MAX_BRACKET_STEPS: u32 = 1_100;
 const MAX_SOLVER_ITERATIONS: u32 = 256;
 
 /// The solver stops only when the bracket width and the probability residual
-/// both meet their absolute + relative tolerances.
-const SOLVER_X_ABSOLUTE_TOLERANCE: f64 = 1e-300;
+/// both meet their tolerances. The width has only a relative one, because the
+/// quantile of a small probability can be as small as any f64.
 const SOLVER_X_RELATIVE_TOLERANCE: f64 = 4.0 * f64::EPSILON;
 const SOLVER_P_ABSOLUTE_TOLERANCE: f64 = 1e-16;
 const SOLVER_P_RELATIVE_TOLERANCE: f64 = 1e-9;
 
 /// A quantile bracket locked on the f64 grid (adjacent floats) accepts the
-/// closer endpoint only while its probability residual stays under this
-/// ceiling. Legitimate grid locks carry residuals bounded by the CDF
+/// closer endpoint only while its probability residual, relative to the target,
+/// stays under this ceiling. Legitimate grid locks carry residuals bounded by the CDF
 /// quantization span f·2⁻⁵³, which grows ~1e-16·df with the shape: the
 /// verified t grid reaches 5.2e-7 at df = 1e10. A residual of ~0.5 instead
-/// means the CDF steps across the whole probability range within one ULP —
-/// e.g. GAMMA.INV with an alpha so small the quantile underflows to zero —
+/// means the CDF steps across the whole probability range within one ULP,
 /// where the target is not resolved by the grid at all and the solve must
 /// fail like Excel's #N/A. The ceiling sits a wide margin above the largest
 /// verified lock and far below the step-residual scale.

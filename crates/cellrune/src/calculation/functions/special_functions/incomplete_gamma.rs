@@ -1,25 +1,22 @@
 use super::super::super::value::ErrorKind;
 use super::bounded_probability;
+use super::large_shape_gamma::{LARGE_SHAPE, regularized_gamma_large_shape};
 use super::log_gamma::ln_gamma;
 use super::{CONVERGENCE_EPSILON, LENTZ_TINY, LN_UNDERFLOW_LIMIT, MAX_REFINEMENT_ITERATIONS};
 
 /// Regularized lower incomplete gamma P(a, x) for finite a > 0, x ≥ 0.
 ///
-/// Branch policy: the power series converges fastest for x < a + 1 and the
-/// modified-Lentz continued fraction for x ≥ a + 1. The small tail is always
-/// the directly computed quantity, so the complement subtraction never
-/// cancels: P is small only on the series branch and Q only on the fraction
-/// branch. `on_iteration` is charged before every refinement step.
+/// Branch policy: below [`LARGE_SHAPE`] the power series converges fastest for
+/// x < a + 1 and the modified-Lentz continued fraction for x ≥ a + 1; from it
+/// the quadrature of the large-shape kernel takes over. The small tail is
+/// always the directly computed quantity, so the complement subtraction never
+/// cancels. `on_iteration` is charged before every refinement step.
 pub(in crate::calculation::functions) fn regularized_gamma_p(
     a: f64,
     x: f64,
     on_iteration: impl FnMut() -> Result<(), ErrorKind>,
 ) -> Result<f64, ErrorKind> {
-    let (value, branch) = regularized_gamma(a, x, on_iteration)?;
-    Ok(match branch {
-        Branch::LowerSeries => value,
-        Branch::UpperContinuedFraction => 1.0 - value,
-    })
+    Ok(regularized_gamma(a, x, on_iteration)?.0)
 }
 
 /// Regularized lower incomplete gamma P(a, x) when the caller has x in log
@@ -37,12 +34,7 @@ pub(in crate::calculation::functions) fn regularized_gamma_p_from_log(
     if log_x > f64::MAX.ln() {
         return Ok(1.0);
     }
-    let x = log_x.exp();
-    let (value, branch) = regularized_gamma_positive(a, x, log_x, &mut on_iteration)?;
-    Ok(match branch {
-        Branch::LowerSeries => value,
-        Branch::UpperContinuedFraction => 1.0 - value,
-    })
+    Ok(regularized_gamma_positive(a, log_x.exp(), log_x, &mut on_iteration)?.0)
 }
 
 /// Complement Q(a, x) = 1 − P(a, x), computed on the same branch policy.
@@ -51,29 +43,20 @@ pub(in crate::calculation::functions) fn regularized_gamma_q(
     x: f64,
     on_iteration: impl FnMut() -> Result<(), ErrorKind>,
 ) -> Result<f64, ErrorKind> {
-    let (value, branch) = regularized_gamma(a, x, on_iteration)?;
-    Ok(match branch {
-        Branch::LowerSeries => 1.0 - value,
-        Branch::UpperContinuedFraction => value,
-    })
+    Ok(regularized_gamma(a, x, on_iteration)?.1)
 }
 
-#[derive(Debug, Clone, Copy)]
-enum Branch {
-    LowerSeries,
-    UpperContinuedFraction,
-}
-
+/// (P(a, x), Q(a, x)).
 fn regularized_gamma(
     a: f64,
     x: f64,
     mut on_iteration: impl FnMut() -> Result<(), ErrorKind>,
-) -> Result<(f64, Branch), ErrorKind> {
+) -> Result<(f64, f64), ErrorKind> {
     if !a.is_finite() || a <= 0.0 || !x.is_finite() || x < 0.0 {
         return Err(ErrorKind::Num);
     }
     if x == 0.0 {
-        return Ok((0.0, Branch::LowerSeries));
+        return Ok((0.0, 1.0));
     }
     regularized_gamma_positive(a, x, x.ln(), &mut on_iteration)
 }
@@ -83,17 +66,15 @@ fn regularized_gamma_positive(
     x: f64,
     log_x: f64,
     on_iteration: &mut impl FnMut() -> Result<(), ErrorKind>,
-) -> Result<(f64, Branch), ErrorKind> {
-    if x < a + 1.0 {
-        Ok((
-            lower_series(a, x, log_x, on_iteration)?,
-            Branch::LowerSeries,
-        ))
+) -> Result<(f64, f64), ErrorKind> {
+    if a >= LARGE_SHAPE {
+        regularized_gamma_large_shape(a, x, on_iteration)
+    } else if x < a + 1.0 {
+        let lower = lower_series(a, x, log_x, on_iteration)?;
+        Ok((lower, 1.0 - lower))
     } else {
-        Ok((
-            upper_continued_fraction(a, x, log_x, on_iteration)?,
-            Branch::UpperContinuedFraction,
-        ))
+        let upper = upper_continued_fraction(a, x, log_x, on_iteration)?;
+        Ok((1.0 - upper, upper))
     }
 }
 
@@ -267,23 +248,16 @@ mod tests {
     }
 
     #[test]
-    fn large_alpha_series_converges_within_the_refinement_cap() {
-        // x near a is the series branch's worst case (≈ 8.6·√a steps; ~12k
-        // here). reference: mpmath 1.4.1, 40-digit series and continued
-        // fraction agreeing to 1e-35. Accuracy at large alpha is bounded by
-        // the ULP of the log-space exponent a·ln x (≈ 3.7e-9 at 2.9e7), not
-        // by machine precision, so the tolerance is absolute at that scale.
-        let p = regularized_gamma_p(2_000_000.0, 2_000_000.0, || Ok(())).expect("within coverage");
-        let expected = 0.5000940315975192;
-        assert!(
-            (p - expected).abs() <= 1e-8,
-            "P(2e6, 2e6): {p} vs {expected}",
-        );
-        // Beyond the ≈ 1.35e8 coverage bound the kernel fails closed.
-        assert_eq!(
-            regularized_gamma_p(1e9, 1e9, || Ok(())),
-            Err(ErrorKind::Num),
-        );
+    fn tails_agree_on_both_sides_of_the_large_shape_threshold() {
+        for x in [9_700.0, 9_999.5, 10_000.0, 10_300.0] {
+            let below = f64::from_bits(1e4_f64.to_bits() - 1);
+            let series = regularized_gamma_p(below, x, || Ok(())).expect("valid domain");
+            let quadrature = regularized_gamma_p(1e4, x, || Ok(())).expect("valid domain");
+            assert!(
+                (series - quadrature).abs() <= 1e-10 * quadrature,
+                "x={x}: {series} vs {quadrature}",
+            );
+        }
     }
 
     #[test]

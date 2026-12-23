@@ -582,6 +582,88 @@ fn rate_and_irr_find_the_rate_of_a_long_loan() {
 }
 
 #[test]
+fn gamma_probabilities_of_large_shapes_keep_their_digits() {
+    assert_results_within(
+        1e-10,
+        &[],
+        &[
+            ("GAMMA.DIST(1E8*1,1E8,1,TRUE)", "0.5000132980760141"),
+            ("GAMMA.DIST(5E8*1.0001,5E8,1,TRUE)", "0.9873243880050644"),
+            ("GAMMA.DIST(1E12,1E12,1,TRUE)", "0.5000001329807602"),
+            (
+                "GAMMA.DIST(2*1E8*1.0001,1E8,2,FALSE)",
+                "1.2097729703914488E-05",
+            ),
+            ("CHISQ.DIST(1E9,1E9,TRUE)", "0.5000059470803873"),
+            ("CHISQ.DIST.RT(2*5E9*1.0001,2*5E9)", "7.700106542859544E-13"),
+            ("GAMMA.INV(0.5,5E8,2)", "999999999.3333334"),
+            ("GAMMA.INV(0.001,1E8,2)", "199938201.05352333"),
+            ("POISSON.DIST(5E8,5E8*1,TRUE)", "0.5000118941607713"),
+            ("POISSON.DIST(1E9,1E9,FALSE)", "1.2615662609049496E-05"),
+            ("GAMMA.DIST(1E300,1E5,2,TRUE)", "1"),
+            ("GAMMA.DIST(1E300,1E5,2,FALSE)", "0"),
+        ],
+    );
+}
+
+#[test]
+fn chi_squared_and_gamma_quantiles_of_large_shapes_round_trip() {
+    for probability in ["0.001", "0.5", "0.975"] {
+        for shape in ["15000", "1E6", "5E8"] {
+            let formulas = [
+                format!("CHISQ.DIST(CHISQ.INV({probability},{shape}),{shape},TRUE)"),
+                format!("CHISQ.DIST.RT(CHISQ.INV.RT({probability},{shape}),{shape})"),
+                format!("GAMMA.DIST(GAMMA.INV({probability},{shape},2),{shape},2,TRUE)"),
+            ];
+            let cases = formulas
+                .each_ref()
+                .map(|formula| (formula.as_str(), probability));
+            assert_results_within(1e-9, &[], &cases);
+        }
+    }
+}
+
+#[test]
+fn quantiles_of_the_smallest_probabilities_are_found() {
+    assert_results_within(
+        1e-10,
+        &[],
+        &[
+            ("BETA.INV(1E-200,2,3)", "4.082482904638641E-101"),
+            ("BETA.INV(1E-300,1,1)", "1.0000000000000237E-300"),
+            ("BETA.INV(1E-300,3,1)", "1.0000000000000174E-100"),
+            ("BETA.INV(1E-300,0.1,3)", "#NUM!"),
+            ("BETA.INV(0.5,1E-8,1)", "#NUM!"),
+            ("BETA.INV(1-1E-16,2,3)", "0.999996972270482"),
+            ("F.INV(1E-300,5,10)", "5.660982999334263E-121"),
+            ("F.INV.RT(1E-300,5,10)", "3.2726010774973434E+60"),
+            ("F.INV(1E-300,2,1E9)", "1.0000000000000539E-300"),
+            ("T.INV.2T(1E-300,1)", "6.366197723675814E+299"),
+            ("T.INV(1E-300,1)", "-3.183098861837907E+299"),
+            ("T.INV.2T(1E-300,5)", "1.801609952626983E+60"),
+            ("T.INV(1E-300,5)", "-1.568392559099332E+60"),
+            ("GAMMA.INV(1E-300,1,1)", "1E-300"),
+            ("GAMMA.INV(0.5,1E-8,1)", "0"),
+            ("CHISQ.INV(1E-300,2*2)", "2.828427124746146E-150"),
+        ],
+    );
+}
+
+#[test]
+fn gamma_density_at_the_origin_is_an_error_up_to_shape_one() {
+    assert_results(
+        &[],
+        &[
+            ("GAMMA.DIST(0,0.5,2,FALSE)", "#NUM!"),
+            ("GAMMA.DIST(0,1,2,FALSE)", "#NUM!"),
+            ("GAMMA.DIST(0,2,2,FALSE)", "0"),
+            ("GAMMA.DIST(0,1,2,TRUE)", "0"),
+            ("CHISQ.DIST(0,2,FALSE)", "0.5"),
+        ],
+    );
+}
+
+#[test]
 fn depreciation_ends_with_the_life() {
     assert_results(
         &[],

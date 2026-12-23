@@ -74,6 +74,14 @@ inventories, and measurements belong in the linked documentation rather than in 
 - `RATE` and `IRR` find the rate of loans with many payments, such as `RATE(360,-1500,250000)`,
   which returned `#NUM!`; `ExtendedSearch` now tries `IRR`, `XIRR`, and `RATE` 1,000 times instead
   of 100.
+- `GAMMA.DIST`, `GAMMA.INV`, `POISSON.DIST`, `CHISQ.DIST`, `CHISQ.DIST.RT`, and `CHISQ.TEST` keep
+  their digits for large shapes, where they were off in the seventh digit or returned `#NUM!` or
+  `#N/A`, as `CHISQ.DIST(1E9,1E9,TRUE)` did.
+- `BETA.INV`, `F.INV`, `F.INV.RT`, `T.INV`, and `T.INV.2T` find the quantiles of probabilities as
+  small as `1E-300`, which returned `#N/A` or a wrong number.
+- `GAMMA.INV` returns 0 for a quantile too small for a number and `BETA.INV` returns `#NUM!`, as
+  Excel does, instead of `#N/A`.
+- `GAMMA.DIST(0,1,scale,FALSE)` is `#NUM!` as in Excel.
 
 ## [0.2.2] - 2026-12-01
 

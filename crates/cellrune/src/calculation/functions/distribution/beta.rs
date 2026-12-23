@@ -3,11 +3,9 @@ use super::super::super::coerce::to_logical;
 use super::super::super::eval::{Engine, EvalContext};
 use super::super::super::value::{ErrorKind, Value};
 use super::super::array_common::poll_cancellation;
-use super::super::special_functions::{
-    DomainPolicy, invert_monotone_cdf, ln_beta, regularized_incomplete_beta,
-};
+use super::super::special_functions::{beta_pair, ln_beta, regularized_incomplete_beta};
 use super::super::util::required_number;
-use super::{finite, quantile_solver_error};
+use super::finite;
 
 /// BETA.DIST(x, alpha, beta, cumulative, [A], [B]); the contract materializes
 /// the documented defaults A = 0, B = 1 before dispatch.
@@ -106,26 +104,15 @@ pub(super) fn beta_inverse(engine: &Engine<'_>, context: EvalContext<'_>, args: 
         // The support is bounded, so the p = 1 quantile is exactly B.
         return finite(upper);
     }
-    let solved = invert_monotone_cdf(
-        |position| {
-            regularized_incomplete_beta(alpha, beta, position, || {
-                poll_cancellation(context)?;
-                engine.charge_function_iterations(context, 1)
-            })
-        },
-        probability,
-        DomainPolicy::FiniteInterval {
-            low: 0.0,
-            high: 1.0,
-        },
-        || {
-            poll_cancellation(context)?;
-            engine.charge_function_iterations(context, 1)
-        },
-    );
+    let solved = beta_pair(alpha, beta, probability, || {
+        poll_cancellation(context)?;
+        engine.charge_function_iterations(context, 1)
+    });
     match solved {
-        Ok(position) => finite(interpolate_support(lower, upper, position)),
-        Err(kind) => Value::Error(quantile_solver_error(kind)),
+        // Excel gives #NUM! for a quantile too small for a double, not the lower bound.
+        Ok((0.0, _)) => Value::Error(ErrorKind::Num),
+        Ok((position, _)) => finite(interpolate_support(lower, upper, position)),
+        Err(kind) => Value::Error(kind),
     }
 }
 

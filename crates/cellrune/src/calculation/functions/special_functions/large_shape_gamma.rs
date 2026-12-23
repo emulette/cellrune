@@ -10,12 +10,16 @@
 use super::super::super::value::ErrorKind;
 use super::bounded_probability;
 
-/// Shapes from which callers use this kernel.
+/// Shapes from which the incomplete gamma functions and the gamma density use this kernel.
 pub(in crate::calculation::functions) const LARGE_SHAPE: f64 = 1e4;
 
 /// The integrand is followed outward from the tail's edge until it falls this far, in natural
 /// logarithm, below its value at the edge; the rest of the tail is below e^(−50) of the integral.
 const TAIL_DECAY: f64 = 50.0;
+
+/// An edge whose value is below this, in natural logarithm, has a tail that rounds to zero: the
+/// integral outward is at most about 1.3 times that value, and e^(−745.13) is the smallest f64.
+const LOG_TAIL_UNDERFLOW: f64 = -746.0;
 
 /// Ten-point Gauss–Legendre nodes and weights on [−1, 1], positive half.
 const NODES: [f64; 5] = [
@@ -33,9 +37,16 @@ const WEIGHTS: [f64; 5] = [
     0.066_671_344_308_688_1,
 ];
 
+/// The density x^(a−1)·e^(−x)/Γ(a) for a ≥ [`LARGE_SHAPE`] and x ≥ 0.
+pub(in crate::calculation::functions) fn gamma_density_large_shape(a: f64, x: f64) -> f64 {
+    let bell = Bell::new(a - 1.0);
+    let edge = (x - bell.m) / bell.root;
+    (bell.log_scale + bell.log_density(edge)).exp() / bell.root
+}
+
 /// Returns (P(a, x), Q(a, x)) for a ≥ [`LARGE_SHAPE`] and x ≥ 0. `on_iteration` is charged before
 /// every quadrature panel.
-pub(in crate::calculation::functions) fn regularized_gamma_large_shape(
+pub(super) fn regularized_gamma_large_shape(
     a: f64,
     x: f64,
     mut on_iteration: impl FnMut() -> Result<(), ErrorKind>,
@@ -96,6 +107,9 @@ impl Bell {
     ) -> Result<f64, ErrorKind> {
         let direction = if limit < edge { -1.0 } else { 1.0 };
         let peak = self.log_density(edge);
+        if self.log_scale + peak < LOG_TAIL_UNDERFLOW {
+            return Ok(0.0);
+        }
         let mut near = edge;
         let mut sum = 0.0;
         while (limit - near) * direction > 0.0 {

@@ -250,11 +250,19 @@ so small positive arguments do not overflow an otherwise representable result. E
 here inherits that accuracy floor.
 
 The gamma, beta, chi-squared, F, and t inverses bracket the root and refine it against the same
-tails as the cumulative form.
+tails as the cumulative form. A probability as small as `1e-300` is bracketed by binary orders, so
+its quantile keeps its digits. A quantile below the smallest double is zero, except that `BETA.INV`
+returns `#NUM!` for it, as Excel does.
 
 ### Gamma and beta
 
-`GAMMA.DIST` forms `ln(x) - ln(beta)` before materializing the scaled coordinate. This preserves
+The incomplete gamma function of a shape below `1e4` uses a power series or a continued fraction.
+From `1e4`, which is 20,000 degrees of freedom of a chi-squared distribution, it is a Gauss–Legendre
+quadrature of the integrand around its mean, and the density takes the same form of the integrand,
+so `GAMMA.DIST`, `GAMMA.INV`, `POISSON.DIST`, and the `CHISQ` functions keep their digits at every
+shape.
+
+`GAMMA.DIST` forms `ln(x) - ln(beta)` when `x / beta` leaves the range of a double. This preserves
 finite lower tails when direct division would underflow and resolves ratios above the largest
 finite double at their limiting CDF or density. `BETA.DIST` and `BETA.INV` normalize finite support
 coordinates before subtraction when `B - A` overflows; density Jacobians use the resulting log
@@ -263,21 +271,22 @@ width, and inverse interpolation uses a finite convex combination.
 At extreme equal shapes, `a = b` on the order of `5e6` and above (a bound derived from the ULP
 error of the kernel's `lnΓ` terms), the two branches of the incomplete-beta symmetry can disagree
 by the ULP of those terms. A quantile refinement that cannot meet both the bracket-width and the
-probability-residual tolerance returns `#N/A` from `GAMMA.INV` and `BETA.INV`, the error Microsoft
-documents for a failed search.
+probability-residual tolerance returns `#N/A` from `GAMMA.INV`, the error Microsoft documents for a
+failed search, and `#NUM!` from `BETA.INV`.
 
-The incomplete-gamma kernel resolves a tail below `ln(f64::MIN_POSITIVE)`, about `-708.396`, to
+Below shape `1e4`, the incomplete-gamma kernel resolves a tail below `ln(f64::MIN_POSITIVE)`, about `-708.396`, to
 zero. The incomplete-beta kernel keeps the direct tail in log space through its final
 exponentiation, preserving subnormal F, t, beta, binomial, and negative-binomial probabilities when
 `f64` can represent them. Values below the smallest `f64` subnormal resolve to zero and their
 complements to one.
 
-Density endpoints follow Excel's documented pole, limit, and zero cases rather than the IEEE
-result of the formula:
+Density endpoints follow Excel's pole, limit, and zero cases rather than the IEEE result of the
+formula. `GAMMA.DIST` gives `#NUM!` at shape 1 too, where the limit is `1 / beta`, although
+`CHISQ.DIST(0,2,FALSE)` is that limit:
 
 | Function | Endpoint | Shape < 1 | Shape = 1 | Shape > 1 |
 | --- | --- | --- | --- | --- |
-| `GAMMA.DIST` | `x = 0` | `#NUM!` | `1 / beta` | `0` |
+| `GAMMA.DIST` | `x = 0` | `#NUM!` | `#NUM!` | `0` |
 | `BETA.DIST` | `x = A` | `#NUM!` | `beta / (B - A)` | `0` |
 | `BETA.DIST` | `x = B` | `#NUM!` | `alpha / (B - A)` | `0` |
 
@@ -286,16 +295,10 @@ example.
 
 ### Chi-squared
 
-`CHISQ.INV`, `CHISQ.INV.RT`, and `CHIINV` take the incomplete gamma of shapes from `1e4`
-(20,000 degrees of freedom) from a Gauss–Legendre quadrature of the integrand around its mean, so
-their quantiles keep their digits up to Excel's `1e10` degrees of freedom. `CHISQ.DIST`,
-`CHISQ.DIST.RT`, `GAMMA.DIST`, and `GAMMA.INV` use the series and continued fraction at every
-shape.
-
-Excel 16.114 returns `#NUM!` for some quantiles near that limit, such as
-`CHISQ.INV.RT(0.05,1E10)`, `CHISQ.INV.RT(0.05,9.9E9)`, and `CHISQ.INV(0.95,1E10)`, while it
-calculates `CHISQ.INV.RT(0.05,5E9)` and `CHISQ.INV.RT(0.1,1E10)`. CellRune returns the quantile
-for all of them.
+Excel 16.114 returns `#NUM!` for some quantiles near `1e10` degrees of freedom, the most it accepts,
+such as `CHISQ.INV.RT(0.05,1E10)`, `CHISQ.INV.RT(0.05,9.9E9)`, and `CHISQ.INV(0.95,1E10)`, while it
+calculates `CHISQ.INV.RT(0.05,5E9)` and `CHISQ.INV.RT(0.1,1E10)`. CellRune returns the quantile for
+all of them.
 
 ### F and t
 

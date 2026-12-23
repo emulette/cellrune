@@ -123,7 +123,7 @@ pub(super) fn t_distribution_two_tail(
 }
 
 /// T.INV(p, df): 0 < p < 1, with p = 0.5 mapping exactly to +0.0 by
-/// symmetry. The magnitude solves I_z(df/2, 1/2, z) = 2·min(p, 1 − p).
+/// symmetry. The magnitude is the two-tailed quantile of 2·min(p, 1 − p).
 pub(super) fn t_inverse(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr]) -> Value {
     if args.len() != 2 {
         return Value::Error(ErrorKind::Value);
@@ -143,28 +143,16 @@ pub(super) fn t_inverse(engine: &Engine<'_>, context: EvalContext<'_>, args: &[E
         return Value::Error(ErrorKind::Num);
     }
     let two_tail_probability = 2.0 * p.min(1.0 - p);
-    // The magnitude is solved in z-space, I_z(df/2, 1/2) = p, and restored
-    // through x = √(df·w/z), mirroring the reference. An x-space solve of
-    // the tail is numerically flat: near 1 the complement value sits on the
-    // constant 2⁻⁵³ unit-interval grid, so the residual is exactly zero
-    // across a wide plateau and bisection terminates at an arbitrary point
-    // inside it. In z-space the target is evaluated with the kernel's fine
-    // coordinates (see [`magnitude_pair`]), which pins the crossing to 4ε
-    // of the coordinate with a smooth residual.
-    match magnitude_pair(two_tail_probability, df, || {
+    match two_tailed_critical_value(two_tail_probability, df, || {
         poll_cancellation(context)?;
         engine.charge_function_iterations(context, 1)
     }) {
-        Ok((z, w)) => {
-            let magnitude = restore_t_coordinate(z, w, df);
-            finite(if p < 0.5 { -magnitude } else { magnitude })
-        }
+        Ok(magnitude) => finite(if p < 0.5 { -magnitude } else { magnitude }),
         Err(kind) => Value::Error(quantile_solver_error(kind)),
     }
 }
 
-/// T.INV.2T(p, df): 0 < p ≤ 1, with p = 1 mapping exactly to +0.0. The
-/// quantile solves I_z(df/2, 1/2, z) = p directly.
+/// T.INV.2T(p, df): 0 < p ≤ 1, with p = 1 mapping exactly to +0.0.
 pub(super) fn t_inverse_two_tail(
     engine: &Engine<'_>,
     context: EvalContext<'_>,
@@ -198,15 +186,26 @@ pub(super) fn t_inverse_two_tail(
 
 /// The x ≥ 0 with P(|T| > x) = p for 0 < p < 1; the solver's convergence failure surfaces as
 /// its raw error for the caller to map.
+///
+/// The tail falls as x grows, so for p ≤ 0.5 the solver searches the rising [`two_tail`] over 1/x,
+/// which keeps every digit of a small tail and of an x past 1e150, where z = df/(df + x²) would
+/// underflow. Near p = 1 the tail is flat at that scale, and [`central_magnitude`] takes over.
 pub(super) fn two_tailed_critical_value(
     p: f64,
     df: f64,
     on_iteration: impl FnMut() -> Result<(), ErrorKind> + Clone,
 ) -> Result<f64, ErrorKind> {
-    // See t_inverse: the quantile is solved in z-space at the kernel's fine
-    // coordinates and restored through x = √(df·w/z).
-    let (z, w) = magnitude_pair(p, df, on_iteration)?;
-    Ok(restore_t_coordinate(z, w, df))
+    if p > 0.5 {
+        return central_magnitude(1.0 - p, df, on_iteration);
+    }
+    let mut iterations = on_iteration.clone();
+    invert_monotone_cdf(
+        |reciprocal: f64| two_tail(reciprocal.recip(), df, &mut iterations),
+        p,
+        DomainPolicy::PositiveHalfLine { initial_guess: 1.0 },
+        on_iteration,
+    )
+    .map(f64::recip)
 }
 
 /// TDIST(x, df, tails): the legacy three-argument name. A typed descriptor
@@ -387,71 +386,33 @@ fn restore_t_coordinate(z: f64, w: f64, df: f64) -> f64 {
     df.sqrt() * (w.sqrt() / z.sqrt())
 }
 
-/// Solves I_z(df/2, 1/2, z) = p on the unit interval and returns (z, w) with
-/// w the fine complement exp(ln(1 − z)). Every candidate is evaluated with
-/// its exact log coordinates, mirroring [`two_tail`]: a candidate near one
-/// has a coarse complement 1 − z whose unit-ULP rounding the large shape
-/// df/2 amplifies into a ~(df/2)·2⁻⁵³ relative value error (5e-8 at
-/// df = 1e9), far above the solver's probability residual tolerance, while
-/// the exact log keeps the reflected evaluation on the fine grid. The pair
-/// handed to the restore uses the fine complement for the same reason.
-fn magnitude_pair(
-    probability: f64,
+/// The x ≥ 0 with P(|T| ≤ x) = `central` for a small `central`: solves I_w(1/2, df/2) on the fine
+/// grid of w = x²/(df + x²), which is tiny there, with a residual that scales with `central`.
+fn central_magnitude(
+    central: f64,
     df: f64,
     on_iteration: impl FnMut() -> Result<(), ErrorKind> + Clone,
-) -> Result<(f64, f64), ErrorKind> {
-    let a = df / 2.0;
+) -> Result<f64, ErrorKind> {
     let mut iterations = on_iteration.clone();
-    if probability > 0.5 {
-        // p near 1: the crossing z* = df/(df + x²) can round to the z-grid
-        // endpoint 1.0 (for x below ~√(df·2⁻⁵³) the coordinate is not
-        // representable at all), where the CDF value quantizes at f_z·2⁻⁵³ —
-        // far above the solver budget — so the z-solve would return the
-        // endpoint with x̂ = 0. Solve the reflected side I_w(1/2, df/2, w)
-        // = 1 − p on the fine w-grid instead: its crossing w* = x²/(df + x²)
-        // is tiny and representable, and the solver budget scales with the
-        // target 1 − p, which near one is exactly the required tail accuracy.
-        // The restore consumes the coarse complement z = 1 − w, whose
-        // rounding enters x at the negligible relative scale w/2.
-        let w = invert_monotone_cdf(
-            |position| {
-                regularized_incomplete_beta_lower(
-                    0.5,
-                    a,
-                    position,
-                    Some(position.ln()),
-                    Some((-position).ln_1p()),
-                    &mut iterations,
-                )
-            },
-            1.0 - probability,
-            DomainPolicy::FiniteInterval {
-                low: 0.0,
-                high: 1.0,
-            },
-            on_iteration,
-        )?;
-        return Ok((1.0 - w, w));
-    }
-    let z = invert_monotone_cdf(
+    let w = invert_monotone_cdf(
         |position| {
             regularized_incomplete_beta_lower(
-                a,
                 0.5,
+                df / 2.0,
                 position,
                 Some(position.ln()),
                 Some((-position).ln_1p()),
                 &mut iterations,
             )
         },
-        probability,
+        central,
         DomainPolicy::FiniteInterval {
             low: 0.0,
             high: 1.0,
         },
         on_iteration,
     )?;
-    Ok((z, (-z).ln_1p().exp()))
+    Ok(restore_t_coordinate(1.0 - w, w, df))
 }
 
 /// x is a finite number of any sign for T.DIST.
@@ -613,8 +574,8 @@ mod tests {
     use super::super::f::coordinate_logs;
 
     use super::{
-        density, lower_tail, magnitude_pair, paired_statistic, restore_t_coordinate, right_tail,
-        t_coordinates, t_log_coordinates, two_sample_statistic, two_tail,
+        density, lower_tail, paired_statistic, restore_t_coordinate, right_tail, t_coordinates,
+        t_log_coordinates, two_sample_statistic, two_tail, two_tailed_critical_value,
     };
     use crate::calculation::functions::moments::NumericMoments;
 
@@ -632,25 +593,19 @@ mod tests {
         assert_within(actual, expected, 2e-14, 2e-11, what);
     }
 
-    /// Inverse tolerances: x-space abs = 2e-12, rel = 2e-9, plus the
-    /// f64 z-grid floor of the solve. The best ẑ lies within half a ULP of
-    /// the Decimal-110 crossing — the CDF value quantizes at f_z·2⁻⁵³ per
-    /// ULP, above the solver budget at the large-shape rows — and the restore
-    /// x = √(df·w/z) amplifies that by x/(2w), up to ~1e9 at df = 1e10. The
-    /// floor term (|x̂|/(2·ŵ))·½·ulp(ẑ) documents the irreducible grid
-    /// distance; e.g. T.INV.2T(1e-6, 1e10−1) leaves a gap of 3.1e-8, above
-    /// the 2e-9·x ≈ 9.8e-9 x-space tolerance alone. Rows whose coordinate
-    /// rounds to an endpoint (the w-complement solves) need no term.
+    /// The tail is evaluated at z = df/(df + x²), which one ULP of z leaves uncertain. At large
+    /// df, where z is near 1, that moves the crossing by |x|/(2w) times the ULP, more than the
+    /// solver's own tolerance.
     fn assert_quantile(actual: f64, expected: f64, df: f64, what: &str) {
         let x = actual.abs();
         let (z, w) = t_coordinates(x, df);
         let grid_floor = if z > 0.0 && z < 1.0 && w > 0.0 {
             let ulp = f64::from_bits(z.to_bits() + 1) - z;
-            (x / (2.0 * w)) * 0.5 * ulp
+            (x / (2.0 * w)) * ulp
         } else {
             0.0
         };
-        assert_within(actual, expected, 2e-12 + grid_floor, 2e-9, what);
+        assert_within(actual, expected, 2e-15 + grid_floor, 1e-9, what);
     }
 
     fn assert_within(actual: f64, expected: f64, abs_tol: f64, rel_tol: f64, what: &str) {
@@ -671,13 +626,8 @@ mod tests {
         if p < 0.5 { -magnitude } else { magnitude }
     }
 
-    /// The magnitude solve shared with the evaluator: inversion of the tail
-    /// in the coordinate whose grid resolves it (I_z = p on the z-grid for
-    /// p ≤ 1/2, I_w = 1 − p on the fine w-grid for p > 1/2), restored through
-    /// x = √(df·w/z).
     fn two_tail_quantile(p: f64, df: f64) -> f64 {
-        let (z, w) = magnitude_pair(p, df, || Ok(())).expect("solver converges");
-        restore_t_coordinate(z, w, df)
+        two_tailed_critical_value(p, df, || Ok(())).expect("solver converges")
     }
 
     // Cumulative grid. Reference: 110-digit decimal arithmetic evaluated at the
@@ -1244,9 +1194,34 @@ mod tests {
     // Quantile grid. Reference: bisection of I_z(df/2, 1/2, z) = p at
     // Decimal-110 with D.from_float(p) (the exact f64 probability); T.INV
     // solves the two-sided equation at 2*min(p, 1-p) and flips the sign below
-    // p = 0.5, T.INV.2T solves it at p directly.
+    // p = 0.5, T.INV.2T solves it at p directly. The rows at 1e-300 and 1e-10 invert the tail
+    // integral by Newton's method in mpmath at 50 digits.
     // Fields: (p, df, signed_quantile, two_tail_quantile).
     const QUANTILE_GRID: &[(f64, f64, f64, f64)] = &[
+        (
+            1e-300,
+            1.0,
+            -3.183_098_861_837_906_6e299,
+            6.366_197_723_675_813e299,
+        ),
+        (
+            1e-300,
+            5.0,
+            -1.568_392_559_099_337_8e60,
+            1.801_609_952_626_999_3e60,
+        ),
+        (
+            1e-300,
+            1000000000.0,
+            -37.047_109_020_294_32,
+            37.065_800_620_960_11,
+        ),
+        (
+            1e-10,
+            1000000000.0,
+            -6.361_340_968_349_944,
+            6.466_951_156_471_583,
+        ),
         (1e-15, 1.0, -318309886183790.6, 636619772367581.2),
         (1e-15, 2.0, -22360679.774997864, 31622776.60168377),
         (1e-06, 5.0, -24.771029720515944, 28.47847346298421),
@@ -1299,14 +1274,8 @@ mod tests {
         }
     }
 
-    /// Round-trip floor: the forward transform z_cdf(x̂) = df/(df + x̂²) rounds
-    /// at the df-magnitude addition and the division (~1 ULP of z combined),
-    /// and the quantile itself lands within ½ ULP of the crossing, so the CDF
-    /// value at the returned x̂ differs from the target by up to f_z·2·ulp(ẑ),
-    /// with f_z = f_t(x̂)·df/(x̂·ẑ²) the z-space density of the tail. The
-    /// plan's 1e-15 + 1e-9·p limit is unreachable at the large-shape rows
-    /// (e.g. ~2.9e-14 vs 3e-15 at p = 2e-6, df = 1e9), so the floor term
-    /// documents the grid distance.
+    /// The same uncertainty of z as in [`assert_quantile`], carried through the density of the tail
+    /// in z.
     fn round_trip_limit(p: f64, df: f64, quantile: f64) -> f64 {
         let mut limit = 1e-15 + 1e-9 * p;
         let x = quantile.abs();
@@ -1334,6 +1303,7 @@ mod tests {
             let tail = two_tail(two_tail_quantile, df, || Ok(())).expect("finite tail");
             let diff = (tail - p).abs();
             let limit = round_trip_limit(p, df, two_tail_quantile);
+
             assert!(
                 diff <= limit,
                 "T.DIST.2T(T.INV.2T({p}, {df})) = {tail} (diff {diff:e} > {limit:e})",

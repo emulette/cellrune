@@ -4,7 +4,7 @@ use super::super::super::eval::{Engine, EvalContext};
 use super::super::super::value::{ErrorKind, Value};
 use super::super::array_common::poll_cancellation;
 use super::super::special_functions::{
-    DomainPolicy, LARGE_SHAPE, invert_monotone_cdf, ln_gamma, regularized_gamma_large_shape,
+    DomainPolicy, LARGE_SHAPE, gamma_density_large_shape, invert_monotone_cdf, ln_gamma,
     regularized_gamma_p, regularized_gamma_p_from_log, regularized_gamma_q, signed_gamma,
 };
 use super::super::util::required_number;
@@ -74,14 +74,26 @@ pub(super) fn gamma_distribution(
         if x == 0.0 {
             return Value::Number(0.0);
         }
-        let log_scaled = x.ln() - beta.ln();
-        match regularized_gamma_p_from_log(alpha, log_scaled, || {
+        let charge = || {
             poll_cancellation(context)?;
             engine.charge_function_iterations(context, 1)
-        }) {
+        };
+        // A large shape magnifies the rounding of the logarithms, so they stand in only for a
+        // ratio that leaves f64's range.
+        let scaled = x / beta;
+        let probability = if scaled.is_normal() {
+            regularized_gamma_p(alpha, scaled, charge)
+        } else {
+            regularized_gamma_p_from_log(alpha, x.ln() - beta.ln(), charge)
+        };
+        match probability {
             Ok(value) => finite(value),
             Err(kind) => Value::Error(kind),
         }
+    } else if x == 0.0 && alpha == 1.0 {
+        // Excel gives #NUM! here, although the density tends to 1/beta and CHISQ.DIST with two
+        // degrees of freedom, the same distribution, returns it.
+        Value::Error(ErrorKind::Num)
     } else {
         density(x, alpha, beta)
     }
@@ -146,8 +158,6 @@ pub(super) fn chi_square_distribution_rt(
 
 /// CHISQ.INV(probability, df): the left-tail chi-square quantile, twice the gamma quantile with
 /// shape df/2. A zero probability is the origin; a probability of one is the infinite upper end.
-/// From shape 10⁴ the lower tail comes from the large-shape kernel, which keeps every digit up to
-/// Excel's 10¹⁰ degrees of freedom.
 pub(super) fn chi_square_inverse(
     engine: &Engine<'_>,
     context: EvalContext<'_>,
@@ -169,13 +179,7 @@ pub(super) fn chi_square_inverse(
             engine.charge_function_iterations(context, 1)
         };
         invert_monotone_cdf(
-            |x| {
-                if shape >= LARGE_SHAPE {
-                    regularized_gamma_large_shape(shape, x, charge).map(|(lower, _)| lower)
-                } else {
-                    regularized_gamma_p(shape, x, charge)
-                }
-            },
+            |x| regularized_gamma_p(shape, x, charge),
             probability,
             DomainPolicy::PositiveHalfLine {
                 initial_guess: shape,
@@ -218,14 +222,7 @@ pub(super) fn chi_square_inverse_rt(
             engine.charge_function_iterations(context, 1)
         };
         invert_monotone_cdf(
-            |reciprocal| {
-                if shape >= LARGE_SHAPE {
-                    regularized_gamma_large_shape(shape, reciprocal.recip(), charge)
-                        .map(|(_, upper)| upper)
-                } else {
-                    regularized_gamma_q(shape, reciprocal.recip(), charge)
-                }
-            },
+            |reciprocal| regularized_gamma_q(shape, reciprocal.recip(), charge),
             probability,
             DomainPolicy::PositiveHalfLine {
                 initial_guess: shape.recip(),
@@ -351,8 +348,8 @@ fn chi_square_degrees_of_freedom(
 
 fn density(x: f64, alpha: f64, beta: f64) -> Value {
     if x == 0.0 {
-        // Microsoft's GAMMA.DIST contract at the origin: the density is a pole
-        // for alpha < 1, 1/beta for alpha = 1, and zero for alpha > 1.
+        // At the origin the density is a pole for alpha < 1, 1/beta for alpha = 1, and zero for
+        // alpha > 1.
         return if alpha < 1.0 {
             Value::Error(ErrorKind::Num)
         } else if alpha == 1.0 {
@@ -366,6 +363,9 @@ fn density(x: f64, alpha: f64, beta: f64) -> Value {
         // A scaled point beyond the largest finite double is also beyond every
         // finite shape parameter; its density is below the representable tail.
         return Value::Number(0.0);
+    }
+    if alpha >= LARGE_SHAPE {
+        return finite(gamma_density_large_shape(alpha, x / beta) / beta);
     }
     let scaled = log_scaled.exp();
     let ln_gamma_alpha = match ln_gamma(alpha) {
