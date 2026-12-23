@@ -47,7 +47,7 @@ are not part of this binary notice.
 | `log` | `0.4.33` | `MIT OR Apache-2.0` |
 | `memchr` | `2.8.3` | `Unlicense OR MIT` |
 | `miniz_oxide` | `0.8.9` | `MIT OR Zlib OR Apache-2.0` |
-| `napi` | `3.15.0` | `MIT` |
+| `napi` | `3.17.0` | `MIT` |
 | `napi-sys` | `3.4.1` | `MIT` |
 | `nix` | `0.31.3` | `MIT` |
 | `nohash-hasher` | `0.2.0` | `Apache-2.0 OR MIT` |
@@ -60,11 +60,11 @@ are not part of this binary notice.
 | `r-efi` | `6.0.0` | `MIT OR Apache-2.0 OR LGPL-2.1-or-later` |
 | `ref-cast` | `1.0.26` | `MIT OR Apache-2.0` |
 | `rustc-hash` | `2.1.3` | `Apache-2.0 OR MIT` |
-| `schemars` | `1.2.1` | `MIT` |
+| `schemars` | `1.2.3` | `MIT` |
 | `serde` | `1.0.230` | `MIT OR Apache-2.0` |
 | `serde_core` | `1.0.230` | `MIT OR Apache-2.0` |
 | `serde_json` | `1.0.157` | `MIT OR Apache-2.0` |
-| `sha2` | `0.11.0` | `MIT OR Apache-2.0` |
+| `sha2` | `0.11.3` | `MIT OR Apache-2.0` |
 | `simd-adler32` | `0.3.10` | `MIT` |
 | `slab` | `0.4.12` | `MIT` |
 | `stacker` | `0.1.25` | `MIT OR Apache-2.0` |
@@ -630,7 +630,7 @@ DEALINGS IN THE SOFTWARE.
 ### License text 7
 
 Components: `block-buffer 0.12.1`, `cpufeatures 0.3.0`, `crypto-common 0.2.2`, `digest 0.11.3`, `hybrid-array
-  0.4.13`, `sha2 0.11.0`
+  0.4.13`, `sha2 0.11.3`
 
 Source filenames: `LICENSE-APACHE`
 
@@ -2874,7 +2874,7 @@ Apache License
 
 ### License text 36
 
-Components: `napi 3.15.0`, `napi-sys 3.4.1`
+Components: `napi 3.17.0`, `napi-sys 3.4.1`
 
 Source filenames: `napi-rs-LICENSE`
 
@@ -3566,7 +3566,7 @@ THE SOFTWARE.
 
 ### License text 46
 
-Components: `schemars 1.2.1`
+Components: `schemars 1.2.3`
 
 Source filenames: `LICENSE`
 
@@ -3596,7 +3596,7 @@ SOFTWARE.
 
 ### License text 47
 
-Components: `sha2 0.11.0`
+Components: `sha2 0.11.3`
 
 Source filenames: `LICENSE-MIT`
 

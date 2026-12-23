@@ -27,8 +27,8 @@ are not part of this binary notice.
 | `cap-primitives` | `4.0.3` | `Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT` |
 | `cap-std` | `4.0.3` | `Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT` |
 | `cfg-if` | `1.0.4` | `MIT OR Apache-2.0` |
-| `clap` | `4.6.7` | `MIT OR Apache-2.0` |
-| `clap_builder` | `4.6.7` | `MIT OR Apache-2.0` |
+| `clap` | `4.6.10` | `MIT OR Apache-2.0` |
+| `clap_builder` | `4.6.10` | `MIT OR Apache-2.0` |
 | `clap_lex` | `1.1.0` | `MIT OR Apache-2.0` |
 | `colorchoice` | `1.0.5` | `MIT OR Apache-2.0` |
 | `const-oid` | `0.10.3` | `Apache-2.0 OR MIT` |
@@ -85,14 +85,14 @@ are not part of this binary notice.
 | `quick-xml` | `0.42.0` | `MIT` |
 | `r-efi` | `6.0.0` | `MIT OR Apache-2.0 OR LGPL-2.1-or-later` |
 | `ref-cast` | `1.0.26` | `MIT OR Apache-2.0` |
-| `rmcp` | `3.12.0` | `Apache-2.0` |
+| `rmcp` | `3.13.0` | `Apache-2.0` |
 | `rustix` | `1.1.6` | `Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT` |
 | `rustix-linux-procfs` | `0.1.1` | `Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT` |
-| `schemars` | `1.2.1` | `MIT` |
+| `schemars` | `1.2.3` | `MIT` |
 | `serde` | `1.0.230` | `MIT OR Apache-2.0` |
 | `serde_core` | `1.0.230` | `MIT OR Apache-2.0` |
 | `serde_json` | `1.0.157` | `MIT OR Apache-2.0` |
-| `sha2` | `0.11.0` | `MIT OR Apache-2.0` |
+| `sha2` | `0.11.3` | `MIT OR Apache-2.0` |
 | `sharded-slab` | `0.1.7` | `MIT` |
 | `simd-adler32` | `0.3.10` | `MIT` |
 | `slab` | `0.4.12` | `MIT` |
@@ -102,8 +102,8 @@ are not part of this binary notice.
 | `thiserror` | `2.0.19` | `MIT OR Apache-2.0` |
 | `thread_local` | `1.1.10` | `MIT OR Apache-2.0` |
 | `tinyvec` | `1.13.3` | `Zlib OR Apache-2.0 OR MIT` |
-| `tokio` | `1.53.3` | `MIT` |
-| `tokio-util` | `0.7.19` | `MIT` |
+| `tokio` | `1.54.1` | `MIT` |
+| `tokio-util` | `0.7.20` | `MIT` |
 | `tracing` | `0.1.44` | `MIT` |
 | `tracing-core` | `0.1.36` | `MIT` |
 | `tracing-subscriber` | `0.3.23` | `MIT` |
@@ -119,26 +119,16 @@ are not part of this binary notice.
 | `wasm-bindgen-shared` | `0.2.126` | `MIT OR Apache-2.0` |
 | `windows-link` | `0.2.1` | `MIT OR Apache-2.0` |
 | `windows-sys` | `0.59.0` | `MIT OR Apache-2.0` |
-| `windows-sys` | `0.60.2` | `MIT OR Apache-2.0` |
 | `windows-sys` | `0.61.2` | `MIT OR Apache-2.0` |
 | `windows-targets` | `0.52.6` | `MIT OR Apache-2.0` |
-| `windows-targets` | `0.53.5` | `MIT OR Apache-2.0` |
 | `windows_aarch64_gnullvm` | `0.52.6` | `MIT OR Apache-2.0` |
-| `windows_aarch64_gnullvm` | `0.53.1` | `MIT OR Apache-2.0` |
 | `windows_aarch64_msvc` | `0.52.6` | `MIT OR Apache-2.0` |
-| `windows_aarch64_msvc` | `0.53.1` | `MIT OR Apache-2.0` |
 | `windows_i686_gnu` | `0.52.6` | `MIT OR Apache-2.0` |
-| `windows_i686_gnu` | `0.53.1` | `MIT OR Apache-2.0` |
 | `windows_i686_gnullvm` | `0.52.6` | `MIT OR Apache-2.0` |
-| `windows_i686_gnullvm` | `0.53.1` | `MIT OR Apache-2.0` |
 | `windows_i686_msvc` | `0.52.6` | `MIT OR Apache-2.0` |
-| `windows_i686_msvc` | `0.53.1` | `MIT OR Apache-2.0` |
 | `windows_x86_64_gnu` | `0.52.6` | `MIT OR Apache-2.0` |
-| `windows_x86_64_gnu` | `0.53.1` | `MIT OR Apache-2.0` |
 | `windows_x86_64_gnullvm` | `0.52.6` | `MIT OR Apache-2.0` |
-| `windows_x86_64_gnullvm` | `0.53.1` | `MIT OR Apache-2.0` |
 | `windows_x86_64_msvc` | `0.52.6` | `MIT OR Apache-2.0` |
-| `windows_x86_64_msvc` | `0.53.1` | `MIT OR Apache-2.0` |
 | `winx` | `0.36.4` | `Apache-2.0 WITH LLVM-exception` |
 | `zeroize` | `1.9.2` | `Apache-2.0 OR MIT` |
 | `zip` | `9.7.3` | `MIT` |
@@ -901,7 +891,7 @@ Software.
 ### License text 7
 
 Components: `anstream 1.0.0`, `anstyle 1.0.14`, `anstyle-parse 1.0.0`, `anstyle-query 1.1.5`, `anstyle-wincon
-  3.0.11`, `clap 4.6.7`, `clap_builder 4.6.7`, `clap_lex 1.1.0`, `colorchoice 1.0.5`,
+  3.0.11`, `clap 4.6.10`, `clap_builder 4.6.10`, `clap_lex 1.1.0`, `colorchoice 1.0.5`,
   `is_terminal_polyfill 1.70.2`, `once_cell_polyfill 1.70.2`
 
 Source filenames: `LICENSE-MIT`
@@ -1211,7 +1201,7 @@ DEALINGS IN THE SOFTWARE.
 ### License text 11
 
 Components: `block-buffer 0.12.1`, `const-oid 0.10.3`, `cpufeatures 0.3.0`, `crypto-common 0.2.2`, `digest
-  0.11.3`, `hybrid-array 0.4.13`, `sha2 0.11.0`
+  0.11.3`, `hybrid-array 0.4.13`, `sha2 0.11.3`
 
 Source filenames: `LICENSE-APACHE`
 
@@ -1566,7 +1556,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### License text 16
 
-Components: `clap 4.6.7`, `clap_builder 4.6.7`
+Components: `clap 4.6.10`, `clap_builder 4.6.10`
 
 Source filenames: `LICENSE-APACHE`
 
@@ -4930,7 +4920,7 @@ Apache License
 
 ### License text 62
 
-Components: `rmcp 3.12.0`
+Components: `rmcp 3.13.0`
 
 Source filenames: `LICENSE`
 
@@ -5231,7 +5221,7 @@ at your option.
 
 ### License text 65
 
-Components: `schemars 1.2.1`
+Components: `schemars 1.2.3`
 
 Source filenames: `LICENSE`
 
@@ -5261,7 +5251,7 @@ SOFTWARE.
 
 ### License text 66
 
-Components: `sha2 0.11.0`
+Components: `sha2 0.11.3`
 
 Source filenames: `LICENSE-MIT`
 
@@ -5490,7 +5480,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 
 ### License text 74
 
-Components: `tokio 1.53.3`, `tokio-util 0.7.19`
+Components: `tokio 1.54.1`, `tokio-util 0.7.20`
 
 Source filenames: `LICENSE`
 
@@ -5971,13 +5961,10 @@ DEALINGS IN THE SOFTWARE.
 
 ### License text 84
 
-Components: `windows-link 0.2.1`, `windows-sys 0.59.0`, `windows-sys 0.60.2`, `windows-sys 0.61.2`, `windows-
-  targets 0.52.6`, `windows-targets 0.53.5`, `windows_aarch64_gnullvm 0.52.6`,
-  `windows_aarch64_gnullvm 0.53.1`, `windows_aarch64_msvc 0.52.6`, `windows_aarch64_msvc 0.53.1`,
-  `windows_i686_gnu 0.52.6`, `windows_i686_gnu 0.53.1`, `windows_i686_gnullvm 0.52.6`,
-  `windows_i686_gnullvm 0.53.1`, `windows_i686_msvc 0.52.6`, `windows_i686_msvc 0.53.1`,
-  `windows_x86_64_gnu 0.52.6`, `windows_x86_64_gnu 0.53.1`, `windows_x86_64_gnullvm 0.52.6`,
-  `windows_x86_64_gnullvm 0.53.1`, `windows_x86_64_msvc 0.52.6`, `windows_x86_64_msvc 0.53.1`
+Components: `windows-link 0.2.1`, `windows-sys 0.59.0`, `windows-sys 0.61.2`, `windows-targets 0.52.6`,
+  `windows_aarch64_gnullvm 0.52.6`, `windows_aarch64_msvc 0.52.6`, `windows_i686_gnu 0.52.6`,
+  `windows_i686_gnullvm 0.52.6`, `windows_i686_msvc 0.52.6`, `windows_x86_64_gnu 0.52.6`,
+  `windows_x86_64_gnullvm 0.52.6`, `windows_x86_64_msvc 0.52.6`
 
 Source filenames: `license-apache-2.0`
 
@@ -6187,13 +6174,10 @@ Apache License
 
 ### License text 85
 
-Components: `windows-link 0.2.1`, `windows-sys 0.59.0`, `windows-sys 0.60.2`, `windows-sys 0.61.2`, `windows-
-  targets 0.52.6`, `windows-targets 0.53.5`, `windows_aarch64_gnullvm 0.52.6`,
-  `windows_aarch64_gnullvm 0.53.1`, `windows_aarch64_msvc 0.52.6`, `windows_aarch64_msvc 0.53.1`,
-  `windows_i686_gnu 0.52.6`, `windows_i686_gnu 0.53.1`, `windows_i686_gnullvm 0.52.6`,
-  `windows_i686_gnullvm 0.53.1`, `windows_i686_msvc 0.52.6`, `windows_i686_msvc 0.53.1`,
-  `windows_x86_64_gnu 0.52.6`, `windows_x86_64_gnu 0.53.1`, `windows_x86_64_gnullvm 0.52.6`,
-  `windows_x86_64_gnullvm 0.53.1`, `windows_x86_64_msvc 0.52.6`, `windows_x86_64_msvc 0.53.1`
+Components: `windows-link 0.2.1`, `windows-sys 0.59.0`, `windows-sys 0.61.2`, `windows-targets 0.52.6`,
+  `windows_aarch64_gnullvm 0.52.6`, `windows_aarch64_msvc 0.52.6`, `windows_i686_gnu 0.52.6`,
+  `windows_i686_gnullvm 0.52.6`, `windows_i686_msvc 0.52.6`, `windows_x86_64_gnu 0.52.6`,
+  `windows_x86_64_gnullvm 0.52.6`, `windows_x86_64_msvc 0.52.6`
 
 Source filenames: `license-mit`
 

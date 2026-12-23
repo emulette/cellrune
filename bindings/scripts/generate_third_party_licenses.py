@@ -38,15 +38,15 @@ LICENSE_PREFIXES = ("LICENSE", "COPYING", "NOTICE", "COPYRIGHT")
 # its alternatives but does not include a license file in the published crate.
 FALLBACK_LICENSES = {
     "napi": (
-        "d9cb526c15e63ba30e06b4d169068c9854180595",
+        "3aec61ffbbb72d9da45dbd2a7b84dfb8aef3836b",
         "bindings/licenses/napi-rs-LICENSE",
     ),
     "napi-derive": (
-        "2763e12efc855748485129952a6ccb97ac991c06",
+        "3aec61ffbbb72d9da45dbd2a7b84dfb8aef3836b",
         "bindings/licenses/napi-rs-LICENSE",
     ),
     "napi-derive-backend": (
-        "38162bb0eb324ae24b402982bad3d4ef3f24c90a",
+        "3aec61ffbbb72d9da45dbd2a7b84dfb8aef3836b",
         "bindings/licenses/napi-rs-LICENSE",
     ),
     "napi-sys": (
@@ -58,11 +58,11 @@ FALLBACK_LICENSES = {
         "LICENSE-APACHE",
     ),
     "rmcp": (
-        "79437f291b2c44053d00dcd5db969fd0cca7c887",
+        "c0bce99bd8ac5b0f2b7cebe5fb35d4b66bde357a",
         "bindings/licenses/rmcp-LICENSE",
     ),
     "rmcp-macros": (
-        "79437f291b2c44053d00dcd5db969fd0cca7c887",
+        "c0bce99bd8ac5b0f2b7cebe5fb35d4b66bde357a",
         "bindings/licenses/rmcp-LICENSE",
     ),
 }

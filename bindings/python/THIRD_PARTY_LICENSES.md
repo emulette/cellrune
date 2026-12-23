@@ -48,11 +48,11 @@ are not part of this binary notice.
 | `quick-xml` | `0.42.0` | `MIT` |
 | `r-efi` | `6.0.0` | `MIT OR Apache-2.0 OR LGPL-2.1-or-later` |
 | `ref-cast` | `1.0.26` | `MIT OR Apache-2.0` |
-| `schemars` | `1.2.1` | `MIT` |
+| `schemars` | `1.2.3` | `MIT` |
 | `serde` | `1.0.230` | `MIT OR Apache-2.0` |
 | `serde_core` | `1.0.230` | `MIT OR Apache-2.0` |
 | `serde_json` | `1.0.157` | `MIT OR Apache-2.0` |
-| `sha2` | `0.11.0` | `MIT OR Apache-2.0` |
+| `sha2` | `0.11.3` | `MIT OR Apache-2.0` |
 | `simd-adler32` | `0.3.10` | `MIT` |
 | `stacker` | `0.1.25` | `MIT OR Apache-2.0` |
 | `typed-path` | `0.13.0` | `MIT OR Apache-2.0` |
@@ -617,7 +617,7 @@ DEALINGS IN THE SOFTWARE.
 ### License text 7
 
 Components: `block-buffer 0.12.1`, `cpufeatures 0.3.0`, `crypto-common 0.2.2`, `digest 0.11.3`, `hybrid-array
-  0.4.13`, `sha2 0.11.0`
+  0.4.13`, `sha2 0.11.3`
 
 Source filenames: `LICENSE-APACHE`
 
@@ -3412,7 +3412,7 @@ Apache License
 
 ### License text 42
 
-Components: `schemars 1.2.1`
+Components: `schemars 1.2.3`
 
 Source filenames: `LICENSE`
 
@@ -3442,7 +3442,7 @@ SOFTWARE.
 
 ### License text 43
 
-Components: `sha2 0.11.0`
+Components: `sha2 0.11.3`
 
 Source filenames: `LICENSE-MIT`
 
