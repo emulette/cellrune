@@ -623,6 +623,81 @@ fn regressions_drop_a_predictor_that_depends_on_the_others() {
 }
 
 #[test]
+fn counts_of_selections_end_where_excel_ends_them() {
+    assert_results_within(
+        1e-13,
+        &[],
+        &[
+            ("COMBIN(1029,514)", "1.4298206864989032E+308"),
+            ("COMBIN(1030,515)", "#NUM!"),
+            ("COMBIN(1E9,5E8)", "#NUM!"),
+            ("COMBIN(2147483646.9,2)", "2.3058430038449848E+18"),
+            ("COMBIN(2147483647,0)", "#NUM!"),
+            ("COMBIN(5,2147483647)", "#NUM!"),
+            ("COMBINA(2147483647,0)", "1"),
+            ("COMBINA(2147483646,1)", "2147483646"),
+            ("COMBINA(2147483646,2)", "#NUM!"),
+            ("PERMUT(2147483646,2)", "4.6116860076899697E+18"),
+            ("PERMUT(2147483647,0)", "#NUM!"),
+            ("PERMUTATIONA(0,5)", "0"),
+            ("PERMUTATIONA(1,2147483647)", "#NUM!"),
+            ("MULTINOMIAL(170)", "1"),
+            ("MULTINOMIAL(100,71)", "#NUM!"),
+            ("MULTINOMIAL(171)", "#NUM!"),
+            ("MULTINOMIAL(1E9,1E9)", "#NUM!"),
+        ],
+    );
+}
+
+#[test]
+fn generated_arrays_tell_an_empty_size_from_an_invalid_one() {
+    assert_results(
+        &[],
+        &[
+            ("SEQUENCE(0,2)", "#CALC!"),
+            ("SEQUENCE(0,-1)", "#VALUE!"),
+            ("SEQUENCE(-1,1,1,NA())", "#N/A"),
+            ("SEQUENCE(0,1,\"a\")", "#VALUE!"),
+            ("COLUMNS(SEQUENCE(0.5))", "#CALC!"),
+            ("COLUMNS(SEQUENCE(-0.5))", "#VALUE!"),
+            ("COLUMNS(SEQUENCE(1,16385))", "16385"),
+            ("COLUMNS(SEQUENCE(1,1048577))", "#VALUE!"),
+            ("COLUMNS(SEQUENCE(1048576,0))", "#CALC!"),
+            ("INDEX(SEQUENCE(1048577,0),1)", "#VALUE!"),
+            ("ROWS(RANDARRAY(1048577))", "#VALUE!"),
+            ("RANDARRAY(0,1,2,1)", "#CALC!"),
+        ],
+    );
+}
+
+#[test]
+fn percent_ranks_fail_past_the_digits_of_a_number() {
+    assert_results(
+        &[],
+        &[
+            ("PERCENTRANK.INC({1,2,3,4},2,307)", "0.333333333333333"),
+            ("PERCENTRANK.INC({1,2,3,4},2,309)", "#DIV/0!"),
+            ("PERCENTRANK.EXC({1,2,3,4},2,400)", "#DIV/0!"),
+            ("PERCENTRANK.INC({1,2,3,4},9,400)", "#N/A"),
+        ],
+    );
+}
+
+#[test]
+fn ceiling_by_zero_is_zero() {
+    assert_results(
+        &[],
+        &[
+            ("CEILING(5,0)", "0"),
+            ("CEILING(-5,0)", "0"),
+            ("CEILING(5,FALSE)", "0"),
+            ("FLOOR(5,0)", "#DIV/0!"),
+            ("FLOOR(0,0)", "0"),
+        ],
+    );
+}
+
+#[test]
 fn payments_keep_their_digits_at_a_small_rate() {
     assert_results_within(
         1e-14,

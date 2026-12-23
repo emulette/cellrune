@@ -643,6 +643,14 @@ take the binary ones.
 `LCM` over one is 0; an argument that is one blank cell is passed over. The coefficients of
 `SERIESSUM` skip blanks without using up a power; text and logical values among them are `#VALUE!`.
 
+`MULTINOMIAL` is `#NUM!` when its arguments add up to more than 170, where Excel's factorial of the
+sum passes the largest number.
+
+### COMBIN, COMBINA, PERMUT, PERMUTATIONA
+
+An argument of 2^31 − 1 or more is `#NUM!`; for `COMBINA`, that is the limit of `number +
+number_chosen − 1`.
+
 ### MDETERM
 
 Needs a square array of numbers and returns errors in it. A singular matrix is 0.

@@ -16,6 +16,15 @@ inventories, and measurements belong in the linked documentation rather than in 
   is unavailable instead of `#N/A`, as Excel reads the cells beyond the reference.
 - An approximate `MATCH`, `VLOOKUP`, or `HLOOKUP`, a `LOOKUP`, and a binary `XMATCH` read only the
   cells their search visits, so fewer cells count toward `max_array_cells`.
+- `SEQUENCE` returns `#CALC!` for a size of 0 and `#VALUE!` for a negative one or one above
+  1,048,576, as Excel does, instead of `#NUM!`.
+- `RANDARRAY` returns `#VALUE!` for a size above 1,048,576 and finds an empty size before an invalid
+  range of numbers.
+- `COMBIN`, `COMBINA`, `PERMUT`, `PERMUTATIONA`, and `MULTINOMIAL` return `#NUM!` from the same
+  arguments as Excel, so `COMBIN(1E9,5E8)` no longer exceeds a calculation limit, and
+  `PERMUTATIONA(0,5)` is 0.
+- `CEILING` with a significance of 0 is 0, as in Excel, instead of `#DIV/0!`.
+- `PERCENTRANK`, `PERCENTRANK.INC`, and `PERCENTRANK.EXC` return `#DIV/0!` for more than 308 digits.
 
 ### Fixed
 

@@ -198,15 +198,9 @@ fn multiple(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr], ceilin
         Err(kind) => return Value::Error(kind),
     };
     let significance_value = engine.eval_scalar(context, &args[1]);
-    // A blank significance is 0, as a number argument reads it: FLOOR gives #DIV/0! for it as for
-    // `FLOOR(10,0)`, and CEILING gives 0, as Excel 16.115.2 does for both.
-    if ceiling && matches!(significance_value, Value::Blank) {
-        return Value::Number(0.0);
-    }
     let significance = match to_number(&significance_value, engine.numeric_text()) {
-        Ok(significance) if significance == 0.0 && number == 0.0 => {
-            return Value::Number(0.0);
-        }
+        // Excel gives 0 for `CEILING(5,0)` and #DIV/0! for `FLOOR(5,0)`.
+        Ok(0.0) if ceiling || number == 0.0 => return Value::Number(0.0),
         Ok(0.0) => return Value::Error(ErrorKind::Div0),
         Ok(significance) => significance,
         Err(kind) => return Value::Error(kind),

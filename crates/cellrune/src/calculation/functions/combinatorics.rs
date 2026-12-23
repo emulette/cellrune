@@ -6,6 +6,10 @@ use super::util::{required_number, toolpak_integers};
 
 const MAX_EXACT_INTEGER: f64 = 9_007_199_254_740_992.0;
 const MAX_EXCEL_ARGUMENTS: usize = 255;
+/// Excel counts selections of fewer than 2^31 - 1 items.
+const SELECTION_LIMIT: u64 = 2_147_483_647;
+/// Excel divides the factorial of the sum in `MULTINOMIAL`, and 171! passes the largest number.
+const MULTINOMIAL_LARGEST_SUM: u64 = 170;
 
 pub(super) fn call(
     engine: &Engine<'_>,
@@ -131,40 +135,38 @@ fn selection(
         Ok(number) => number,
         Err(kind) => return Value::Error(kind),
     };
+    let largest = match selection {
+        Selection::CombinationWithRepetition => (number + chosen).saturating_sub(1),
+        _ => number.max(chosen),
+    };
+    if largest >= SELECTION_LIMIT {
+        return Value::Error(ErrorKind::Num);
+    }
     let result = match selection {
-        Selection::Combination if chosen <= number => combination(engine, number, chosen),
+        Selection::Combination if chosen <= number => combination(number, chosen),
         Selection::Combination => Err(ErrorKind::Num),
         Selection::CombinationWithRepetition if number == 0 && chosen > 0 => Err(ErrorKind::Num),
         Selection::CombinationWithRepetition if chosen == 0 => Ok(1.0),
-        Selection::CombinationWithRepetition => {
-            let expanded = match number
-                .checked_add(chosen)
-                .and_then(|sum| sum.checked_sub(1))
-            {
-                Some(expanded) => expanded,
-                None => return Value::Error(ErrorKind::Num),
-            };
-            combination(engine, expanded, chosen)
-        }
+        Selection::CombinationWithRepetition => combination(largest, chosen),
         Selection::Permutation if chosen <= number => permutation(number, chosen),
         Selection::Permutation => Err(ErrorKind::Num),
-        Selection::PermutationWithRepetition if number == 0 && chosen > 0 => Err(ErrorKind::Num),
         Selection::PermutationWithRepetition => Ok((number as f64).powf(chosen as f64)),
     };
     result.map_or_else(Value::Error, finite)
 }
 
-fn combination(engine: &Engine<'_>, number: u64, chosen: u64) -> Result<f64, ErrorKind> {
+fn combination(number: u64, chosen: u64) -> Result<f64, ErrorKind> {
     let count = chosen.min(number - chosen);
-    if count > engine.max_function_iterations() {
-        return Err(ErrorKind::ResourceLimit(
-            super::super::limits::CalculationLimitKind::FunctionIterations,
-        ));
-    }
     let mut result = 1.0;
+    // Each step at least doubles the result, so it passes the largest number within 1,024 steps.
     for index in 1..=count {
-        result *= (number - count + index) as f64;
-        result /= index as f64;
+        let factor = (number - count + index) as f64;
+        let product = result * factor;
+        result = if product.is_finite() {
+            product / index as f64
+        } else {
+            result / index as f64 * factor
+        };
         if !result.is_finite() {
             return Err(ErrorKind::Num);
         }
@@ -198,10 +200,11 @@ fn multinomial(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr]) -> 
             Ok(number) => number,
             Err(kind) => return Value::Error(kind),
         };
-        let Some(next_total) = total.checked_add(number) else {
+        let next_total = total.saturating_add(number);
+        if next_total > MULTINOMIAL_LARGEST_SUM {
             return Value::Error(ErrorKind::Num);
-        };
-        let factor = match combination(engine, next_total, number) {
+        }
+        let factor = match combination(next_total, number) {
             Ok(factor) => factor,
             Err(kind) => return Value::Error(kind),
         };

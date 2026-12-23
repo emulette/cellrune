@@ -1,3 +1,4 @@
+use super::super::EXCEL_MAX_ROWS;
 use super::super::ast::Expr;
 use super::super::eval::{Engine, EvalContext};
 use super::super::runtime::Array;
@@ -226,10 +227,11 @@ fn sequence(
     if args.is_empty() || args.len() > 4 {
         return Err(ErrorKind::Value);
     }
-    let rows = dimension(engine, context, args.first())?;
-    let columns = dimension(engine, context, args.get(1))?;
+    let rows = optional_number(engine, context, args.first(), 1.0)?;
+    let columns = optional_number(engine, context, args.get(1), 1.0)?;
     let start = optional_number(engine, context, args.get(2), 1.0)?;
     let step = optional_number(engine, context, args.get(3), 1.0)?;
+    let (rows, columns) = generated_dimensions(rows, columns)?;
     let cells = u64::from(rows) * u64::from(columns);
     engine.ensure_array_cells(cells)?;
     engine.charge_function_iterations(context, cells)?;
@@ -249,20 +251,19 @@ fn sequence(
     })
 }
 
-fn dimension(
-    engine: &Engine<'_>,
-    context: EvalContext<'_>,
-    expr: Option<&Expr>,
-) -> Result<u32, ErrorKind> {
-    let value = match expr {
-        Some(Expr::Missing) | None => 1.0,
-        Some(expr) => required_number(engine, context, expr)?,
-    };
-    let value = value.trunc();
-    if value < 1.0 || value > f64::from(u32::MAX) {
-        return Err(ErrorKind::Num);
+/// The rows and columns of a generated array. Windows Excel 16.0.20326 lets either count up to the
+/// rows of a sheet. A count outside 0 through that is #VALUE! before an empty array is #CALC!, and
+/// the sign is read before the fraction is dropped, so -0.5 is negative.
+pub(super) fn generated_dimensions(rows: f64, columns: f64) -> Result<(u32, u32), ErrorKind> {
+    let accepted = 0.0..f64::from(EXCEL_MAX_ROWS) + 1.0;
+    if !accepted.contains(&rows) || !accepted.contains(&columns) {
+        return Err(ErrorKind::Value);
     }
-    Ok(value as u32)
+    let (rows, columns) = (rows as u32, columns as u32);
+    if rows == 0 || columns == 0 {
+        return Err(ErrorKind::Calc);
+    }
+    Ok((rows, columns))
 }
 
 fn optional_number(

@@ -96,7 +96,6 @@ fn new_functions_propagate_excel_errors_at_documented_boundaries() {
         error("QUOTIENT(1,0)", ExcelError::DivisionByZero),
         error("FACT(-1)", ExcelError::Number),
         error("COMBIN(2,3)", ExcelError::Number),
-        error("PERMUTATIONA(0,1)", ExcelError::Number),
         error("SUMXMY2({1,2},{1})", ExcelError::NotAvailable),
         error("SUMSQ(\"not numeric\")", ExcelError::Value),
         error("PI(1)", ExcelError::Value),

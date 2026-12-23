@@ -7,9 +7,9 @@
 use super::super::ast::Expr;
 use super::super::coerce::to_logical;
 use super::super::eval::{Engine, EvalContext};
-use super::super::limits::CalculationLimitKind;
 use super::super::runtime::Array;
 use super::super::value::{ErrorKind, Value};
+use super::array::generated_dimensions;
 use super::util::required_number;
 
 pub(super) fn rand(engine: &Engine<'_>, context: EvalContext<'_>) -> Value {
@@ -61,22 +61,12 @@ pub(super) fn randarray(
     let minimum = required_number(engine, context, minimum)?;
     let maximum = required_number(engine, context, maximum)?;
     let whole_number = to_logical(&engine.eval_scalar(context, whole_number))?;
-    // Excel answers `#VALUE!` for a negative dimension, a minimum above the maximum, or a
-    // fractional bound with `whole_number`, and `#CALC!` for a dimension that truncates to zero.
-    if rows < 0.0
-        || columns < 0.0
-        || minimum > maximum
-        || (whole_number && (minimum.fract() != 0.0 || maximum.fract() != 0.0))
-    {
+    let (rows, columns) = generated_dimensions(rows, columns)?;
+    // Excel answers `#VALUE!` for a minimum above the maximum or a fractional bound with
+    // `whole_number`.
+    if minimum > maximum || (whole_number && (minimum.fract() != 0.0 || maximum.fract() != 0.0)) {
         return Err(ErrorKind::Value);
     }
-    let (rows, columns) = (rows.trunc(), columns.trunc());
-    if rows == 0.0 || columns == 0.0 {
-        return Err(ErrorKind::Calc);
-    }
-    let too_large = |_| ErrorKind::ResourceLimit(CalculationLimitKind::ArrayCells);
-    let rows = u32::try_from(rows as u64).map_err(too_large)?;
-    let columns = u32::try_from(columns as u64).map_err(too_large)?;
     let scale = if whole_number {
         Scale::Integers(IntegerRange::new(minimum, maximum).ok_or(ErrorKind::Num)?)
     } else {

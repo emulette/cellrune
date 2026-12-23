@@ -4753,7 +4753,6 @@ fn real_workbook_regressions_follow_excel_argument_and_lookup_semantics() {
         (2, 17, "\"\""),
         (1, 18, "AND(P2:P3,Q2)"),
         (1, 19, "CEILING(1,T2)"),
-        (1, 20, "CEILING(1,0)"),
         (1, 21, "MODE(2,2,U2)"),
         // A blank significance is 0: Excel 16.115.2 gives FLOOR #DIV/0! and CEILING 0 for it.
         (1, 22, "FLOOR(1,V2)"),
@@ -4771,7 +4770,6 @@ fn real_workbook_regressions_follow_excel_argument_and_lookup_semantics() {
         (7, ExcelError::Value),
         (9, ExcelError::NotAvailable),
         (17, ExcelError::Value),
-        (20, ExcelError::DivisionByZero),
         (21, ExcelError::Value),
         (22, ExcelError::DivisionByZero),
         (24, ExcelError::DivisionByZero),
@@ -5647,7 +5645,6 @@ fn matrix_and_array_functions_preserve_shape_and_excel_errors() {
         (1, 5, "SUM(SEQUENCE(3))"),
         (1, 6, "MMULT({1,2},{3,4})"),
         (1, 7, "MMULT({1,\"text\"},{3;4})"),
-        (1, 8, "SEQUENCE(0)"),
         (1, 9, "SUM(IF({1,0,2}>0,1,0))"),
         (1, 10, "SUM(SEQUENCE(,3))"),
     ]);
@@ -5673,12 +5670,6 @@ fn matrix_and_array_functions_preserve_shape_and_excel_errors() {
             )))
         );
     }
-    assert_eq!(
-        calculation.cell(cell_id(8)),
-        Some(&CalculationCellResult::Value(CellValue::Error(
-            ExcelError::Number
-        )))
-    );
 }
 
 #[test]

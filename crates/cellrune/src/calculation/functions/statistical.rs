@@ -414,6 +414,9 @@ fn percent_rank(
     };
     let raw_rank = rank / gaps as f64;
     let factor = 10_f64.powi(significance);
+    if factor.is_infinite() {
+        return Value::Error(ErrorKind::Div0);
+    }
     let result = round_quotient(
         raw_rank * factor,
         Rounding::TowardZero,
