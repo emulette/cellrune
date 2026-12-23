@@ -35,13 +35,6 @@ impl Scenario {
             Self::TopologyFullFallback => "topology_full_fallback",
         }
     }
-
-    pub(super) fn parse(value: &str) -> Self {
-        Self::ALL
-            .into_iter()
-            .find(|scenario| scenario.as_str() == value)
-            .unwrap_or_else(|| panic!("unknown benchmark scenario: {value}"))
-    }
 }
 
 pub(super) fn core_session(formulas: u32, scenario: Scenario) -> WorkbookCalculationSession {

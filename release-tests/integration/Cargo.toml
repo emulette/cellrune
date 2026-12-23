@@ -10,7 +10,7 @@ publish = false
 workspace = true
 
 [dependencies]
-cellrune = { version = "=0.2.2", path = "../../crates/cellrune", features = ["__internal-transaction-bench"] }
+cellrune = { version = "=0.2.2", path = "../../crates/cellrune" }
 cellrune-interop = { version = "=0.2.2", path = "../../crates/cellrune-interop" }
 libm.workspace = true
 serde.workspace = true
@@ -40,11 +40,11 @@ harness = false
 test = false
 
 [[bench]]
-name = "v015_phase_memory"
+name = "session_memory"
 harness = false
 test = false
 
 [[bench]]
-name = "v016_transaction_phase"
+name = "transaction"
 harness = false
 test = false

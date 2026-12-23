@@ -1,45 +1,35 @@
-//! Tracking-allocator child for the manual 0.1.15 phase-memory benchmark.
+//! Live heap that a calculated session keeps, and the peak that one edit and its recalculation
+//! add to it, over formulas that do not depend on each other.
+//!
+//! `cargo bench -p cellrune-integration-tests --bench session_memory [-- <formulas>]`
+
+use std::hint::black_box;
 
 use cellrune::{
     CalculationOptions, CancellationToken, CellAddress, CellValue, EditBatch, FiniteNumber,
     FormulaText, RecalculationMode, SheetId, WorkbookCalculationSession, WorkbookChange,
 };
-use serde::Serialize;
 use system_alloc_stats::SystemWithStats;
 
 #[global_allocator]
 static ALLOCATOR: SystemWithStats = SystemWithStats;
 
-#[derive(Serialize)]
-struct DirtyMemorySample {
-    peak_live_heap_bytes: usize,
-    end_live_heap_bytes: usize,
-    total_allocated_bytes: usize,
-}
+const DEFAULT_FORMULAS: u32 = 10_000;
 
 fn main() {
-    let arguments = std::env::args().skip(1).collect::<Vec<_>>();
-    assert!(
-        arguments
-            .first()
-            .is_some_and(|value| value == "--dirty-memory-child"),
-        "the heap helper only supports --dirty-memory-child"
-    );
-    let formulas = value_after(&arguments, "--formulas")
-        .expect("--formulas is required")
-        .parse()
-        .expect("numeric formula count");
-    println!(
-        "{}",
-        serde_json::to_string(&measure(formulas)).expect("serialize dirty memory sample")
-    );
-}
+    let formulas = std::env::args()
+        .skip(1)
+        .find_map(|argument| argument.parse().ok())
+        .unwrap_or(DEFAULT_FORMULAS);
 
-fn measure(formulas: u32) -> DirtyMemorySample {
+    let before = ALLOCATOR.use_curr();
     let mut session = independent_session(formulas);
+    let edited = ALLOCATOR.use_curr();
     recalculate(&mut session, RecalculationMode::Full);
+    let calculated = ALLOCATOR.use_curr();
+
     ALLOCATOR.reset();
-    let initial_live = ALLOCATOR.use_curr();
+    let base = ALLOCATOR.use_curr();
     session
         .apply_changes(
             session.workbook().semantic_revision(),
@@ -49,16 +39,22 @@ fn measure(formulas: u32) -> DirtyMemorySample {
                 number(2.0),
             )]),
         )
-        .expect("single dirty edit");
+        .expect("one-cell edit");
     recalculate(&mut session, RecalculationMode::Auto);
     let stats = ALLOCATOR.stats();
-    DirtyMemorySample {
-        peak_live_heap_bytes: stats.use_max.saturating_sub(initial_live),
-        end_live_heap_bytes: stats.use_curr.saturating_sub(initial_live),
-        total_allocated_bytes: ALLOCATOR
-            .alloc_sum()
-            .saturating_add(ALLOCATOR.realloc_growth_sum()),
-    }
+    black_box(&session);
+
+    println!("formulas\t{formulas}");
+    println!("workbook_bytes\t{}", edited.saturating_sub(before));
+    println!("calculation_bytes\t{}", calculated.saturating_sub(edited));
+    println!(
+        "one_edit_peak_bytes\t{}",
+        stats.use_max.saturating_sub(base)
+    );
+    println!(
+        "one_edit_retained_bytes\t{}",
+        stats.use_curr.saturating_sub(base)
+    );
 }
 
 fn independent_session(formulas: u32) -> WorkbookCalculationSession {
@@ -90,13 +86,6 @@ fn recalculate(session: &mut WorkbookCalculationSession, mode: RecalculationMode
             CancellationToken::new(),
         )
         .expect("benchmark calculation");
-}
-
-fn value_after<'a>(arguments: &'a [String], flag: &str) -> Option<&'a str> {
-    arguments
-        .windows(2)
-        .find(|pair| pair[0] == flag)
-        .map(|pair| pair[1].as_str())
 }
 
 fn sheet() -> SheetId {
