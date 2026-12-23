@@ -176,7 +176,7 @@ default, or Korean (Korea) instead. The locale decides:
 | `DOLLAR` symbol | `$` | `₩` |
 | Currency text that reads as a number | `$5` | `₩5` |
 | Dates that read as a number | year first or month first (`1/15/2024`) | year first only |
-| Month, weekday, and `AM`/`PM` names in `TEXT` | English | not measured, so unsupported |
+| Weekday names of `aaa` and `aaaa` in `TEXT` | not measured, so unsupported | Korean |
 | `GROUPBY` and `PIVOTBY` total label | `Total` | `합계` |
 | Label of a grand total over several levels | `Grand Total` | not measured, so unsupported |
 | Byte-counting text functions | [UTF-16 code units](FUNCTIONS.md#byte-counting-and-width-functions) | code page 949 |

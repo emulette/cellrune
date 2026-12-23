@@ -251,7 +251,8 @@ fn unquoted_letters_follow_excel_16_114() {
     // Accented Latin letters beside digits differ by letter (`0 ä` shows, `0 é` rejects).
     assert_unsupported(5.0, "0 ä");
     assert_unsupported(5.0, "0;0 é");
-    // The era and Buddhist-year codes and A/P beside digits are unmeasured.
+    // The era and Buddhist-year codes depend on the regional format, and A/P beside digits is
+    // unmeasured.
     assert_unsupported(5.0, "abc");
     assert_unsupported(0.0, "g");
     assert_unsupported(5.0, "0 a/p;0");
@@ -307,6 +308,12 @@ fn text_takes_the_text_section_as_in_mac_excel_16_114() {
         "0 g",
         "0 aaa",
         "yyyy n",
+        "@0",
+        "@%",
+        "@.",
+        "@/@",
+        "[>1]@",
+        "0;0;0;yyyy",
     ] {
         assert_eq!(formatted(format), Err(ErrorKind::Value), "{format:?}");
     }
@@ -364,9 +371,10 @@ fn unestablished_combinations_are_unsupported() {
     // A third section after an unconditional second one.
     assert_unsupported(2.0, "[>3]0;0.0;0.00");
     assert_text(2.0, "[>3]0;[<1]0.0;0.00", "2.00");
-    // Elapsed time beside a half-day marker.
-    assert_unsupported(0.75, "[h]:mm AM/PM");
-    assert_unsupported(0.75, "[mm]:ss A/P");
+    // Elapsed time beside a half-day marker or another elapsed code is rejected.
+    for format in ["[h]:mm AM/PM", "[mm]:ss A/P", "[h]:[mm]"] {
+        assert_eq!(text(0.75, format), Err(ErrorKind::Value), "{format}");
+    }
     // A slash beside digits that forms no fraction is unmeasured.
     assert_unsupported(0.25, "#%/#");
 }
@@ -511,10 +519,7 @@ fn dates_follow_both_date_systems() {
         format_number(44_768.0, "yyyy-mm-dd", excel_1904).as_deref(),
         Ok("2026-07-27")
     );
-    assert_unsupported(-1.0, "yyyy");
-    assert_unsupported(2_958_466.0, "yyyy");
-    assert_text(46_230.0, "yyyyy", "2026");
-    assert_unsupported(46_230.0, "eee");
+    assert_text(46_230.0, "yyyyyy eee", "2026 2026");
 }
 
 #[test]
@@ -543,7 +548,10 @@ fn times_use_twelve_hours_with_a_marker_and_round_to_the_shown_second() {
         "1900-01-01 00:00:00",
     );
     assert_text(46_230.5, "m/d/yyyy h:mm", "7/27/2026 12:00");
-    assert_unsupported(afternoon, "h:mm am/pm");
+    assert_text(afternoon, "h am/pm", "4 pm");
+    assert_text(clock(4.0, 0.0, 0.0), "h aM/PM", "4 aM");
+    // A locale code replaces every marker.
+    assert_text(afternoon, "[$-409]h a/p", "4 PM");
 }
 
 #[test]
@@ -552,6 +560,8 @@ fn elapsed_codes_count_past_a_day() {
     assert_text(clock(0.0, 62.0, 16.0), "[mm]:ss", "62:16");
     assert_text(clock(0.0, 0.0, 3_735.8), "[ss].00", "3735.80");
     assert_text(1.5, "[h]:mm:ss", "36:00:00");
+    assert_text(1.999_999, "[h].0", "47.9");
+    assert_text(0.51, "m.0", "14.0");
 }
 
 #[test]
@@ -567,22 +577,138 @@ fn general_shows_the_number_as_text() {
 }
 
 #[test]
-fn general_leaves_numbers_excel_shortens_unsupported() {
-    // Excel shows "1.23457E+11", "3.141592654", and "-1.23457E+10".
-    assert_text(1e20, "General", "1E+20");
-    assert_unsupported(123_456_789_012.0, "General");
-    assert_unsupported(std::f64::consts::PI, "General");
-    assert_unsupported(-12_345_678_901.0, "General");
-    assert_unsupported(0.000_01, "General");
+fn general_and_a_text_section_show_a_number_in_eleven_characters() {
+    // Windows Excel 16.0.20326 shows `@` and, under its Korean name, `General` alike.
+    for (value, expected) in [
+        (1234.5, "1234.5"),
+        (0.1 + 0.2, "0.3"),
+        (-std::f64::consts::PI, "-3.141592654"),
+        (12_345_678.123_45, "12345678.12"),
+        (-1_234_567_890.5, "-1234567891"),
+        (99_999_999_999.0, "99999999999"),
+        (99_999_999_999.5, "1E+11"),
+        (123_456_789_012.0, "1.23457E+11"),
+        (0.000_123_456_78, "0.000123457"),
+        (0.000_099_999, "0.000099999"),
+        (0.000_099_999_999, "1E-04"),
+        (0.000_012_345_6, "1.23456E-05"),
+        (1e-9, "0.000000001"),
+        (1.1e-9, "1.1E-09"),
+        (1.234_567_89e100, "1.2346E+100"),
+        (9.999_995e99, "1E+100"),
+    ] {
+        assert_text(value, "General", expected);
+        assert_text(value, "@", expected);
+    }
+    assert_text(-5.0, "\"x\"@", "-5");
+    assert_text(-5.0, "0.0;@", "-5.0");
+    assert_text(-5.0, "0.0;0;@", "5");
+    for format in ["@0", "@ yyyy", "@;0", "0;0;0;0"] {
+        assert_eq!(text(5.0, format), Err(ErrorKind::Value), "{format}");
+    }
+    // How a cell shortens a number depends on its width.
+    let display = FormatContext {
+        formula: false,
+        ..CONTEXT
+    };
+    for value in [
+        123_456_789_012.0,
+        std::f64::consts::PI,
+        -12_345_678_901.0,
+        0.000_01,
+    ] {
+        assert_eq!(
+            format_number(value, "General", display),
+            Err(ErrorKind::Unsupported),
+            "{value}"
+        );
+    }
+}
+
+#[test]
+fn commas_and_placeholders_follow_windows_excel_16_0_20326() {
+    for (value, format, expected) in [
+        (1_234_567_890.0, "0,## ##, ##", "1,234,56 7,8 90"),
+        (5.0, "0,## ##, ##", "0,  5"),
+        (1_234_567_890.0, "0,0 000", "1,234,567, 890"),
+        (1_234_567.0, "0,0 0,", "1,23 5"),
+        (1_234_567.0, "0,0,,-0", "1,234,56-7"),
+        // A comma that neither groups nor trails has no effect.
+        (12.0, "0, 0", "1 2"),
+        (1_234.5, "0,-.0", "1234-.5"),
+        (1_234.5, "0.0,0", "1234.50"),
+        // A comma that trails or stands before the decimal point divides.
+        (1_234_567.0, "0,\"a\"", "1235a"),
+        (1_234_567.0, "0,.,0", "1234.6"),
+        (1_234_567.0, "0.,-", "1235.-"),
+        // Commas after a literal show once.
+        (5.0, "x,,0", "x,5"),
+        (5.0, "0 ,", "5 ,"),
+        (5.0, "0%,", "500%,"),
+        (5.0, "\"a\",,\"b\"", "a,b"),
+        // Every placeholder without a digit shows its own character.
+        (5.0, "0##", "05"),
+        (0.0, "0?", "0 "),
+        (5.0, "0,###", "0,5"),
+        (5.0, "??,???", "     5"),
+        (12.0, "0?,???", "0   12"),
+        (0.04, "0.0#0", "0.040"),
+        (5.0, "0.?0", "5. 0"),
+        // Decimal points after the first are literals, and one alone shows the integer part.
+        (-1_234.567, "0.0.0", "-1234.5.7"),
+        (-5.0, "\"a\".", "-a5."),
+        (-0.4, ".", "."),
+        // A lone section without digits shows the sign of every negative number.
+        (-0.4, "\"pos\"", "-pos"),
+        (-0.4, "", "-"),
+        (-5.0, "%", "-%"),
+        (5.0, "원 zz", "원 zz"),
+    ] {
+        assert_text(value, format, expected);
+    }
+    // Slashes after letters of other scripts can be half-day markers.
+    assert_unsupported(0.5, "上午/下午 h");
+}
+
+#[test]
+fn negative_dates_show_in_the_1904_date_system_alone() {
+    let excel_1904 = FormatContext {
+        date_system: DateSystem::Excel1904,
+        ..CONTEXT
+    };
+    for (value, format, excel_1900, expected_1904) in [
+        (-1.0, "yyyy-mm-dd", None, Some("-1904-01-02")),
+        (-0.51, "h:mm", None, Some("-12:14")),
+        (-0.51, "[h]:mm", None, Some("-12:14")),
+        (-1e-9, "ss.0", None, Some("-00.0")),
+        (-1.0, "0;yyyy", None, Some("1904")),
+        (-1.0, "yyyy;\"n\"", Some("n"), Some("n")),
+        // Elapsed time alone has a sign and no last day.
+        (-0.51, "[h]\"x\"", Some("-12x"), Some("-12x")),
+        (-1.0, "yyyy;[h]", Some("24"), Some("24")),
+        (2_958_466.0, "[h]", Some("71003184"), Some("71003184")),
+        (2_958_466.0, "h:mm", None, None),
+        (2_958_465.999_999, "yyyy", None, None),
+        (1e30, "yyyy", None, None),
+    ] {
+        for (context, expected) in [(CONTEXT, excel_1900), (excel_1904, expected_1904)] {
+            assert_eq!(
+                format_number(value, format, context),
+                expected.map(str::to_owned).ok_or(ErrorKind::Value),
+                "{value} with {format:?} in {:?}",
+                context.date_system
+            );
+        }
+    }
 }
 
 #[test]
 fn unmeasured_constructs_stay_unsupported() {
-    assert_unsupported(5.0, "@");
-    assert_unsupported(-5.0, "0;@;0");
     assert_unsupported(-5.0, "abc");
     assert_unsupported(46_230.0, "[$-F800]dddd");
-    assert_unsupported(46_230.0, "[$-412]mmmm");
+    assert_unsupported(46_230.0, "[$-407]mmmm");
+    assert_unsupported(46_230.0, "[$-411]e");
+    // `aaa` has been measured under the Korean regional format alone.
     assert_unsupported(46_230.0, "aaa");
     assert_unsupported(46_230.0, "ggge");
     assert_unsupported(5.0, "0;0;0;0;0");
@@ -591,24 +717,36 @@ fn unmeasured_constructs_stay_unsupported() {
 }
 
 #[test]
-fn korean_regional_format_leaves_unmeasured_names_unsupported() {
+fn korean_names_show_in_a_korean_section_and_in_the_korean_weekday_code() {
     let korean = FormatContext {
         locale: Locale::KoKr,
         ..CONTEXT
     };
-    assert_eq!(
-        format_number(46_230.0, "yyyy-mm-dd", korean).as_deref(),
-        Ok("2026-07-27")
-    );
-    assert_eq!(
-        format_number(46_230.0, "[$-409]mmm", korean).as_deref(),
-        Ok("Jul")
-    );
-    for format in ["mmm", "dddd", "h AM/PM"] {
+    // 2024-10-14 14:24, a Monday, and the days after it.
+    for (value, format, expected) in [
+        (45_579.6, "mmm mmmm d ddd dddd", "Oct October 14 Mon Monday"),
+        (45_579.6, "h AM/PM", "2 PM"),
+        (45_579.6, "aaa aaaa", "월 월요일"),
+        (45_579.6, "m월 d일 (aaa)", "10월 14일 (월)"),
+        (45_579.6, "[$-409]aaa", "Mon"),
+        (45_579.6, "[$-412]mmm mmmm mmmmm", "10 10월 1"),
+        (45_579.6, "[$-412]ddd dddd", "월 월요일"),
+        (45_579.6, "[$-ko-KR]h AM/PM", "2 오후"),
+        (45_579.1, "[$-412]h a/p", "2 오전"),
+        (45_580.0, "aaa", "화"),
+        (45_581.0, "aaa", "수"),
+        (45_582.0, "aaa", "목"),
+        (45_583.0, "aaa", "금"),
+        (45_584.0, "aaa", "토"),
+        (45_585.0, "aaa", "일"),
+    ] {
         assert_eq!(
-            format_number(46_230.5, format, korean),
-            Err(ErrorKind::Unsupported),
-            "{format}"
+            format_number(value, format, korean).as_deref(),
+            Ok(expected),
+            "{value} with {format:?}"
         );
     }
+    // The locale code decides in the English regional format too.
+    assert_text(45_579.6, "[$-412]mmmm aaaa", "10월 월요일");
+    assert_text(45_579.6, "[$-en-US]dddd", "Monday");
 }

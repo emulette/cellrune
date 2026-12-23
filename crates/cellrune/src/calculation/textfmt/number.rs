@@ -33,7 +33,7 @@ enum Item {
     Slash,
 }
 
-/// Renders a section whose tokens contain digit placeholders; `decimal` rounds by Excel's
+/// Renders a section whose tokens contain digit placeholders or a decimal point; `decimal` rounds by Excel's
 /// fifteen-digit rules.
 pub(super) fn render(
     tokens: &[Token],
@@ -227,88 +227,120 @@ fn rounded_units(significant: &[u8], first_power: i64, decimals: usize) -> Strin
     String::from_utf8(units).expect("ASCII digits")
 }
 
-/// Applies the integer rules: zero padding to the count of `0` placeholders and no lone `0` when
-/// every integer placeholder is optional.
-fn integer_text(mut integer: String, places: &[Placeholder]) -> String {
-    let zeros = count(places, Placeholder::Zero);
-    while integer.len() < zeros {
-        integer.insert(0, '0');
+/// What a placeholder without a digit shows.
+fn empty_place(place: Placeholder) -> &'static str {
+    match place {
+        Placeholder::Zero => "0",
+        Placeholder::Question => " ",
+        Placeholder::Hash => "",
     }
-    if integer == "0" && zeros == 0 {
-        integer.clear();
-    }
-    integer
 }
 
-/// Drops trailing zeros an optional decimal placeholder does not show; a dropped `?` becomes a
-/// space. Returns the text of each decimal placeholder.
+/// The text of each decimal placeholder. The zeros that end the fraction are no digits, so
+/// `TEXT(0.04,"0.0#0")` is `0.040` and `TEXT(5,"0.?0")` is `5. 0` (Windows Excel 16.0.20326).
 fn fraction_slots(fraction: &str, places: &[Placeholder]) -> Vec<String> {
-    let optional = places.len() - count(places, Placeholder::Zero);
-    let dropped = fraction
-        .chars()
-        .rev()
-        .take(optional)
-        .take_while(|digit| *digit == '0')
-        .count();
-    let shown = places.len() - dropped;
+    let shown = fraction.trim_end_matches('0').len();
     fraction
         .chars()
         .zip(places)
         .enumerate()
-        .map(|(index, (digit, placeholder))| {
+        .map(|(index, (digit, place))| {
             if index < shown {
                 digit.to_string()
-            } else if *placeholder == Placeholder::Question {
-                " ".to_owned()
             } else {
-                String::new()
+                empty_place(*place).to_owned()
             }
         })
         .collect()
 }
 
 /// Spreads integer digits over placeholders from the right; the first placeholder takes every
-/// extra leading digit, and an empty `?` shows a space.
-fn integer_slots(digits: &str, places: &[Placeholder]) -> Vec<String> {
-    let characters = digits.chars().collect::<Vec<_>>();
-    let mut slots = vec![String::new(); places.len()];
-    for (offset, slot) in slots.iter_mut().enumerate().rev() {
-        let from_right = places.len() - 1 - offset;
-        if offset == 0 && characters.len() > from_right {
-            *slot = characters[..characters.len() - from_right].iter().collect();
-        } else if from_right < characters.len() {
-            *slot = characters[characters.len() - 1 - from_right].to_string();
-        }
-        if slot.is_empty() && places[offset] == Placeholder::Question {
-            *slot = " ".to_owned();
-        }
-    }
-    slots
-}
-
-fn group_thousands(digits: &str) -> String {
-    let mut grouped = String::with_capacity(digits.len() + digits.len() / 3);
-    for (index, digit) in digits.chars().enumerate() {
-        if index > 0 && (digits.len() - index).is_multiple_of(3) {
-            grouped.push(',');
-        }
-        grouped.push(digit);
-    }
-    grouped
+/// extra leading digit. With `grouping`, a comma follows the text at every third place from the
+/// right, a space after the space of a `?`: `TEXT(1234567890,"0,0 000")` is `1,234,567, 890`, and
+/// `TEXT(5,"0,###")` is `0,5` (Windows Excel 16.0.20326).
+fn integer_slots(integer: &str, places: &[Placeholder], grouping: bool) -> Vec<String> {
+    // A zero integer part has no digit of its own.
+    let digits = if integer == "0" { "" } else { integer };
+    places
+        .iter()
+        .enumerate()
+        .map(|(offset, place)| {
+            let lowest = places.len() - 1 - offset;
+            let end = if offset == 0 {
+                digits.len().max(lowest + 1)
+            } else {
+                lowest + 1
+            };
+            let mut slot = String::new();
+            for position in (lowest..end).rev() {
+                let shown = match digits.len().checked_sub(position + 1) {
+                    Some(index) => &digits[index..=index],
+                    None => empty_place(*place),
+                };
+                slot.push_str(shown);
+                if grouping && position > 0 && position.is_multiple_of(3) {
+                    slot.push_str(match shown {
+                        "" => "",
+                        " " => " ",
+                        _ => ",",
+                    });
+                }
+            }
+            slot
+        })
+        .collect()
 }
 
 fn count(places: &[Placeholder], wanted: Placeholder) -> usize {
     places.iter().filter(|place| **place == wanted).count()
 }
 
-/// Whether anything but grouping commas sits between the first and last placeholder of a run.
-fn interleaved(items: &[Item], positions: &[usize]) -> bool {
-    let (Some(first), Some(last)) = (positions.first(), positions.last()) else {
-        return false;
-    };
-    items[*first..=*last]
+/// A digit layout whose commas are read.
+struct Layout {
+    /// The items without the commas that are codes.
+    items: Vec<Item>,
+    grouping: bool,
+    /// How many commas each divide the number by 1,000.
+    thousands: i32,
+}
+
+/// Reads each run of commas, as measured in Windows Excel 16.0.20326. A run after a literal or at
+/// the start shows one comma (`TEXT(5,"x,,0")` is `x,5`). After a placeholder or a decimal point it
+/// groups thousands before another integer placeholder, divides by 1,000 a comma right before the
+/// decimal point or where no placeholder or decimal point follows, and has no effect otherwise:
+/// `TEXT(1234567890,"0,## ##, ##")` is `1,234,56 7,8 90`.
+fn read_commas(items: &[Item]) -> Layout {
+    let is_code = |item: &Item| matches!(item, Item::Placeholder(_) | Item::DecimalPoint);
+    let point = items
         .iter()
-        .any(|item| !matches!(item, Item::Placeholder(_) | Item::Comma))
+        .position(|item| *item == Item::DecimalPoint)
+        .unwrap_or(items.len());
+    let mut layout = Layout {
+        items: Vec::with_capacity(items.len()),
+        grouping: false,
+        thousands: 0,
+    };
+    let mut index = 0;
+    while let Some(item) = items.get(index) {
+        if *item != Item::Comma {
+            layout.items.push(item.clone());
+            index += 1;
+            continue;
+        }
+        let run = items[index..]
+            .iter()
+            .take_while(|item| **item == Item::Comma)
+            .count();
+        index += run;
+        if !layout.items.last().is_some_and(is_code) {
+            layout.items.push(Item::Literal(",".to_owned()));
+        } else if matches!(items.get(index), Some(Item::Placeholder(_))) {
+            layout.grouping |= index < point;
+        } else if index == point || !items[index..].iter().any(is_code) {
+            layout.thousands += run as i32;
+        }
+    }
+    layout
 }
 
 fn render_decimal(
@@ -317,16 +349,16 @@ fn render_decimal(
     signed: bool,
     decimal: bool,
 ) -> Result<String, ErrorKind> {
-    let mut points = items
+    let Layout {
+        items,
+        grouping,
+        thousands,
+    } = read_commas(items);
+    // The first decimal point splits the digits, and later ones show as written.
+    let boundary = items
         .iter()
-        .enumerate()
-        .filter(|(_, item)| **item == Item::DecimalPoint)
-        .map(|(index, _)| index);
-    let point = points.next();
-    if points.next().is_some() {
-        return Err(ErrorKind::Unsupported);
-    }
-    let boundary = point.unwrap_or(items.len());
+        .position(|item| *item == Item::DecimalPoint)
+        .unwrap_or(items.len());
     let placeholder_positions = |range: std::ops::Range<usize>| {
         range
             .filter(|index| matches!(items[*index], Item::Placeholder(_)))
@@ -346,48 +378,11 @@ fn render_decimal(
     let integer_places = places_at(&integer_positions);
     let fraction_places = places_at(&fraction_positions);
 
-    let mut grouping = false;
-    let mut thousands_scale = 0;
-    let mut scale_open = false;
-    for (index, current) in items.iter().enumerate() {
-        let after_placeholder = matches!(
-            index.checked_sub(1).map(|before| &items[before]),
-            Some(Item::Placeholder(_))
-        );
-        let before_placeholder = matches!(items.get(index + 1), Some(Item::Placeholder(_)));
-        if *current != Item::Comma {
-            scale_open = matches!(current, Item::Placeholder(_));
-            continue;
-        }
-        if after_placeholder && before_placeholder && index < boundary {
-            grouping = true;
-            scale_open = false;
-        } else if (after_placeholder || scale_open) && !before_placeholder {
-            thousands_scale += 1;
-            scale_open = true;
-        } else {
-            return Err(ErrorKind::Unsupported);
-        }
-    }
-    if grouping
-        && (interleaved(items, &integer_positions)
-            || integer_places.contains(&Placeholder::Question))
-    {
-        return Err(ErrorKind::Unsupported);
-    }
-
     let percents = items.iter().filter(|item| **item == Item::Percent).count();
-    let shift = 2 * percents as i32 - 3 * thousands_scale;
+    let shift = 2 * percents as i32 - 3 * thousands;
     let digits = rounded_digits(value.abs(), shift, fraction_places.len(), decimal);
-    let integer = integer_text(digits.integer, &integer_places);
     let fraction = fraction_slots(&digits.fraction, &fraction_places);
-    let integer_slots = if grouping {
-        let mut slots = vec![String::new(); integer_places.len()];
-        slots[0] = group_thousands(&integer);
-        slots
-    } else {
-        integer_slots(&integer, &integer_places)
-    };
+    let integer_slots = integer_slots(&digits.integer, &integer_places, grouping);
 
     let mut output = String::new();
     if signed && value < 0.0 && digits.nonzero {
@@ -399,10 +394,12 @@ fn render_decimal(
             Item::Literal(text) => output.push_str(text),
             Item::Percent => output.push('%'),
             Item::Slash => output.push('/'),
-            Item::Comma | Item::Exponent { .. } => {}
+            Item::Comma | Item::Exponent { .. } => {
+                unreachable!("read_commas takes the commas, and an exponent has its own layout")
+            }
             Item::DecimalPoint => {
-                if integer_places.is_empty() {
-                    output.push_str(&integer);
+                if index == boundary && integer_places.is_empty() && digits.integer != "0" {
+                    output.push_str(&digits.integer);
                 }
                 output.push('.');
             }
@@ -417,6 +414,51 @@ fn render_decimal(
         }
     }
     Ok(output)
+}
+
+/// The text `General` shows for a magnitude that has 11 characters of width, minus sign excluded,
+/// as `TEXT(value,"@")` does in Windows Excel 16.0.20326: up to 11 integer digits and nine decimals
+/// after a single one, or else scientific notation with a mantissa that fits. A number below 0.0001
+/// shows decimals only when it needs no rounding (`0.00001234`, but `1.23456E-05`).
+pub(super) fn general(magnitude: f64, decimal: bool) -> String {
+    const MOST_DECIMALS: i32 = 9;
+    const MOST_INTEGER_DIGITS: usize = 11;
+    /// The power of ten from which a number shows rounded decimals.
+    const ROUNDED_DECIMALS_FROM: i32 = -4;
+    if magnitude == 0.0 {
+        return "0".to_owned();
+    }
+    let join = |digits: &Digits| {
+        let fraction = digits.fraction.trim_end_matches('0');
+        let point = if fraction.is_empty() { "" } else { "." };
+        format!("{}{point}{fraction}", digits.integer)
+    };
+    let power = leading_power(magnitude, decimal);
+    if (-MOST_DECIMALS..MOST_INTEGER_DIGITS as i32).contains(&power) {
+        let decimals = (MOST_DECIMALS - power.max(0)).max(0) as usize;
+        let digits = rounded_digits(magnitude, 0, decimals, decimal);
+        let exact = || {
+            let (significant, power) = fifteen_significant_decimal(magnitude);
+            let last = significant.iter().rposition(|digit| *digit != b'0');
+            last.is_none_or(|last| last as i32 - power <= MOST_DECIMALS)
+        };
+        if digits.integer.len() <= MOST_INTEGER_DIGITS
+            && (power >= ROUNDED_DECIMALS_FROM || exact())
+        {
+            return join(&digits);
+        }
+    }
+    let mantissa_decimals = if power.abs() < 100 { 5 } else { 4 };
+    let (mut digits, mut exponent) = (
+        rounded_digits(magnitude, -power, mantissa_decimals, decimal),
+        power,
+    );
+    if digits.integer.len() > 1 {
+        digits.integer.truncate(1);
+        exponent += 1;
+    }
+    let sign = if exponent < 0 { '-' } else { '+' };
+    format!("{}E{sign}{:02}", join(&digits), exponent.unsigned_abs())
 }
 
 fn render_scientific(
@@ -507,7 +549,7 @@ fn render_scientific(
     if magnitude == 0.0 && !integer_places.contains(&Placeholder::Zero) {
         return Err(ErrorKind::Unsupported);
     }
-    let integer = integer_text(digits.integer, &integer_places);
+    let integer = integer_slots(&digits.integer, &integer_places, false).concat();
     let fraction = fraction_slots(&digits.fraction, &fraction_places).concat();
     if point.is_some() && fraction.is_empty() {
         return Err(ErrorKind::Unsupported);
@@ -522,7 +564,7 @@ fn render_scientific(
             output.push_str(text);
         }
     }
-    output.push_str(&integer_slots(&integer, &integer_places).concat());
+    output.push_str(&integer);
     if !fraction.is_empty() {
         output.push('.');
         output.push_str(&fraction);

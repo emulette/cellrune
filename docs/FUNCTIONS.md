@@ -481,8 +481,8 @@ symbols, an exponent, `AM` or `PM`, and English month names: `"1/2"`, `"Jan 2"`,
 ### Sections
 
 Up to four `;`-separated sections format positive numbers, negative numbers (shown without their
-sign), zero, and text. One section formats every number and shows a minus sign; a negative number in
-one section of only literal text is unavailable. An empty section shows nothing.
+sign), zero, and text. One section formats every number and shows a minus sign, also before only
+literal text (`TEXT(-5,"""x""")` is `-x`). An empty section shows nothing else.
 
 - Conditions such as `[<=100]` on the first two sections select a section for a number that is not
   negative. A second section without a condition takes the rest when it is the last. Unavailable:
@@ -492,9 +492,12 @@ one section of only literal text is unavailable. An empty section shows nothing.
 - Text and logical values take the fourth section, or with fewer sections a last section that holds
   `@`, which places the text at each `@` (`TEXT("abc","0;""x""@")` is `xabc`). A code without one
   shows the text unchanged, whatever conditions its number sections hold.
-- For text, `@` in an earlier section, `General` anywhere, and a fourth section with digits or a
-  condition are `#VALUE!` (`TEXT("abc","@;0")`, `TEXT(TRUE,"General")`). `@` in the section of a
-  number is unavailable.
+- For numbers, a last section with `@` does not count (`TEXT(-5,"0;@")` is `-5`). A code of that
+  section alone shows a number as `General` does, without its literal characters
+  (`TEXT(1234.5,"@")` is `1234.5`).
+- `@` in an earlier section, and a text section with a condition, digits, `.`, `%`, `/`, or a date
+  code are `#VALUE!` for any value (`TEXT(5,"@;0")`, `TEXT(5,"@0")`). `General` anywhere is
+  `#VALUE!` for text (`TEXT(TRUE,"General")`).
 
 A result longer than 255 UTF-16 code units, for text as well as numbers, is `#VALUE!`
 (`TEXT(1E+255,"0")`). So are more than 127 decimal placeholders in any section, scientific ones
@@ -505,6 +508,10 @@ included (`TEXT(1,"0;0."&REPT("0",128))`).
 Quoted text, `\x`, the symbol of `[$symbol-lcid]`, and characters other than codes and letters are
 shown as written. `_x` shows one space, and `TEXT` drops a `*x` fill.
 
+Codes are read as an English Excel reads them in every [locale](NUMERICS.md#locale-conventions). An
+Excel with Korean regional settings writes `General` as `G/표준` and color names in Korean, and shows
+the backslash of `\x`.
+
 Unquoted letters depend on where they stand, as Excel 16.114 for Mac and Excel for the web show
 them:
 
@@ -513,20 +520,29 @@ them:
 | One of `a c f i j k l o p q r t u v w x z`, either case | shown | shown |
 | One `n`, `N`, `B`, or `E` | `#VALUE!` | `#VALUE!` |
 | A run of `n` | `#VALUE!` | `#VALUE!` (`TEXT(1,"0 nn")`) |
-| A run of another letter that is no code | unavailable | shown |
-| Letters of non-Latin scripts | unavailable | shown (`TEXT(5,"#,##0원")` is `5원`) |
+| A run of another letter that is no code | shown | shown |
+| Letters of non-Latin scripts | shown (`TEXT(45306,"m월 d일")` is `1월 15일`), unavailable before `/` | shown (`TEXT(5,"#,##0원")` is `5원`) |
 | Accented Latin letters | unavailable | unavailable |
 | Date and time codes | the date or time | `#VALUE!` in whichever section they stand (`TEXT(5,"0;0 d")`, `TEXT(0.5,"ss.##")`) |
-| Era, Buddhist-year, and weekday codes `g`, `b`, `aaa` | unavailable | `#VALUE!` (`TEXT(5,"0 g")`, `TEXT(5,"0 aaa")`) |
+| Era and Buddhist-year codes `g`, `b` | unavailable | `#VALUE!` (`TEXT(5,"0 g")`) |
 
 The zero section `zero` therefore shows `z1900ro`, because `e` is the year; Mac Excel 2021 shows
 `z3333o`.
 
 ### Digits
 
-`0` pads with zeros, `#` shows nothing when empty, and `?` shows a space. A `,` between integer
-placeholders groups thousands, each trailing `,` divides by 1,000, and `%` multiplies by 100.
-Literals may stand between placeholders: `000-00-0000` fills digits from the right.
+A placeholder without a digit shows a zero for `0`, nothing for `#`, and a space for `?`
+(`TEXT(5,"0##")` is `05`). `%` multiplies by 100. Literals may stand between placeholders:
+`000-00-0000` fills digits from the right.
+
+A `,` depends on where it stands:
+
+- Between two integer placeholders, it groups thousands, also across literals:
+  `TEXT(1234567890,"0,## ##, ##")` is `1,234,56 7,8 90`.
+- Right before the decimal point, or after a placeholder or the decimal point with no more of them
+  behind it, each one divides by 1,000.
+- Elsewhere after a placeholder or the decimal point, it has no effect (`TEXT(12,"0, 0")` is `1 2`).
+- At the start or after a literal, a run of them shows one comma (`TEXT(5,"x,,0")` is `x,5`).
 
 - The decimal point is always shown (`TEXT(1,"0.#")` is `1.`), a zero integer part without a `0`
   placeholder shows nothing (`TEXT(0,"#")` is empty), and a negative number shows its minus sign
@@ -534,11 +550,12 @@ Literals may stand between placeholders: `000-00-0000` fills digits from the rig
 - `E+` and `E-` write scientific notation; `##0.0E+0` keeps the exponent a multiple of three.
   Unavailable: a zero mantissa without a `0` placeholder, and a decimal point without a shown
   decimal digit.
-- `A/P` beside digits is unavailable.
+- `A/P` beside digits and commas or literals within a scientific mantissa are unavailable.
 
-`General` shows a number of up to 11 characters, minus sign included, as `&` does. A longer number,
-which Excel rounds or writes in scientific notation, and a nonzero magnitude below 0.001 are
-unavailable.
+`General` fits a number into 11 characters besides its minus sign: it rounds decimals
+(`TEXT(PI(),"General")` is `3.141592654`) and writes a longer number in scientific notation
+(`1.23457E+11`). A number below 0.0001 shows decimals only when they need no rounding
+(`0.00001234`, but `1.23456E-05`).
 
 ### Fractions
 
@@ -558,22 +575,29 @@ more, and any other `/` beside digits (`#%/#`).
 | Codes | Shown |
 | --- | --- |
 | `y`, `yy` | two-digit year |
-| `yyy`, `yyyy`, `yyyyy`, `e`, `ee` | four-digit year |
-| `m` to `mmmmm` | month; `m` and `mm` after an hour or before a second are minutes |
-| `d` to `dddd` | day or weekday |
+| `yyy` and longer, `e` and longer | four-digit year |
+| `m` and longer | month, by its initial for `mmmmm`; `m` and `mm` after an hour or before a second are minutes |
+| `d`, `dd` | day |
+| `ddd`, `aaa` and longer | weekday, abbreviated by three letters |
 | `h`, `hh`, `s`, `ss` | hour, second |
-| `.0` to `.000` after a second | fraction of a second |
+| `.0` to `.000` after a time code | fraction of a second |
 | `[h]`, `[m]`, `[s]` | elapsed time |
-| `AM/PM`, `A/P` | half of the day, with 12-hour hours |
+| `AM/PM`, `A/P` in any case | half of the day as written, with 12-hour hours |
 
 Dates follow the workbook's date system, with serial 60 as 1900-02-29. Times round by the exact
 value of the double to the second or to the shown fraction
-(`TEXT(TIME(16,36,3)+0.5/86400,"h:mm:ss")` is `16:36:03`). Month, weekday, and `AM/PM` names are
-English, under the English locale or a `[$-409]` code.
+(`TEXT(TIME(16,36,3)+0.5/86400,"h:mm:ss")` is `16:36:03`).
 
-Unavailable: names under the Korean locale without `[$-409]` or under another `[$-lcid]`, elapsed
-codes beside `AM/PM` or `A/P`, lowercase `am/pm`, system formats such as `[$-F800]`, negative
-date-time values, and other lengths of the year, day, hour, and second codes.
+- `[$-409]` and `[$-en-US]` select English names and markers, and `[$-412]` and `[$-ko-KR]` Korean
+  ones (`TEXT(0.6,"[$-412]h AM/PM")` is `2 오후`). Without such a code the names are English, as in an
+  Excel with Korean regional settings, apart from `aaa`: `TEXT(45306,"aaaa")` is `월요일` in the
+  Korean locale.
+- A negative number is `#VALUE!` in the 1900 date system, in a second section too, and shows its
+  magnitude after a minus sign in the 1904 one. A date after 9999-12-31 is `#VALUE!`. A section with
+  one elapsed code and otherwise only literals shows any number (`TEXT(-1,"[h]")` is `-24`).
+- Two elapsed codes, or one beside `AM/PM` or `A/P`, are `#VALUE!`.
+- Unavailable: names under another `[$-lcid]`, `aaa` in the English locale without a code, system
+  formats such as `[$-F800]`, and `hhh`, `sss`, and longer.
 
 ## Lookup
 

@@ -189,8 +189,9 @@ mod tests {
     fn the_locale_profile_selects_the_names() {
         let korean = LocaleProfile::new(Locale::KoKr);
         assert_eq!(
-            format_display_text(&number(46_230.0), "mmmm", DateSystem::Excel1900, korean),
-            Err(DisplayFormatError::Unsupported)
+            format_display_text(&number(46_230.0), "aaaa", DateSystem::Excel1900, korean)
+                .as_deref(),
+            Ok("월요일")
         );
         assert_eq!(
             format_display_text(

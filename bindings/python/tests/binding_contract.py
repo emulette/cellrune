@@ -291,11 +291,15 @@ def assert_display_format() -> None:
     )
     assert format_display_text({"kind": "text", "value": "abc"}, '"name: "@') == "name: abc"
     assert format_display_text({"kind": "logical", "value": True}, "0") == "TRUE"
+    assert (
+        format_display_text(
+            {"kind": "number", "value": 46230.0}, "aaaa", locale_profile={"locale": "ko-KR"}
+        )
+        == "월요일"
+    )
     assert_error(
         "display_format.unsupported",
-        lambda: format_display_text(
-            {"kind": "number", "value": 46230.0}, "mmmm", locale_profile={"locale": "ko-KR"}
-        ),
+        lambda: format_display_text({"kind": "number", "value": 5.0}, "*-0"),
     )
     assert_error(
         "interop.display_format.request_invalid",

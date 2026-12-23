@@ -60,8 +60,16 @@ pub(crate) fn format_number(
     context: FormatContext,
 ) -> Result<String, ErrorKind> {
     let sections = lexer::lex(format)?;
-    check_code(&sections)?;
-    let chosen = choose_number_section(&sections, value)?;
+    check_code(&sections, context)?;
+    let numeric = number_sections(&sections);
+    if numeric.is_empty() {
+        // A lone text section shows a number as `General` does, without its other characters:
+        // `TEXT(5,"x@")` is `5` (Windows Excel 16.0.20326).
+        let sign = if value < 0.0 { "-" } else { "" };
+        let text = general_number(value.abs(), value < 0.0, context)?;
+        return Ok(format!("{sign}{text}"));
+    }
+    let chosen = choose_number_section(numeric, value)?;
     // A number past what the engine renders, such as a fraction of 2^53 units, is unsupported.
     let text = render_number_section(&chosen.section.tokens, chosen, context).map_err(|kind| {
         if kind == ErrorKind::Num {
@@ -74,17 +82,15 @@ pub(crate) fn format_number(
 }
 
 /// Formats text with `format`, as Mac Excel 16.114 formats text and logical values in `TEXT`: the
-/// fourth section places the text at each `@` and rejects digits, `@` in another section, or a
-/// condition; with fewer sections, a last section holding `@` places the text and an earlier one
-/// rejects the code (`TEXT("abc","0;""x""@")` is `xabc`, `TEXT("abc","@;0")` is `#VALUE!`); a code
-/// without a text section shows the text unchanged, whatever conditions its number sections hold.
+/// [text section](text_section) places the text at each `@` (`TEXT("abc","0;""x""@")` is `xabc`); a
+/// code without one shows the text unchanged, whatever conditions its number sections hold.
 pub(crate) fn format_text(
     text: &str,
     format: &str,
     context: FormatContext,
 ) -> Result<String, ErrorKind> {
     let sections = lexer::lex(format)?;
-    check_code(&sections)?;
+    check_code(&sections, context)?;
     if context.formula
         && sections
             .iter()
@@ -92,24 +98,11 @@ pub(crate) fn format_text(
     {
         return Err(ErrorKind::Value);
     }
-    let holds_text = |section: &RawSection| section.tokens.contains(&Token::TextValue);
-    let (earlier, last) = sections.split_at(sections.len() - 1);
-    let section = &last[0];
-    if earlier.iter().any(holds_text) {
-        return Err(ErrorKind::Value);
-    }
-    if sections.len() == 4 {
-        if section.condition.is_some() || shows_digits(&section.tokens) {
-            return Err(ErrorKind::Value);
-        }
-    } else if !holds_text(section) {
+    let Some(section) = text_section(&sections) else {
         return limited_text(text.to_owned(), context);
-    } else if section.condition.is_some() || shows_digits(&section.tokens) {
-        // A conditional text section and digits beside `@` have not been measured.
-        return Err(ErrorKind::Unsupported);
-    }
+    };
     let mut output = String::new();
-    for token in &section.tokens {
+    for token in shown_tokens(&section.tokens) {
         match token {
             Token::TextValue => output.push_str(text),
             Token::Fill if context.formula => {}
@@ -134,13 +127,24 @@ fn limited_text(text: String, context: FormatContext) -> Result<String, ErrorKin
 /// a letter it reads as no code (`TEXT(5,"0;0n")`, `TEXT(1,"nn")`), more than 127 decimal
 /// placeholders, or digit placeholders beside date, time, era, or weekday codes
 /// (`TEXT(5,"0;0 d")`, `TEXT("abc","0 g")`, `TEXT(0.5,"ss.##")`).
-fn check_code(sections: &[RawSection]) -> Result<(), ErrorKind> {
+fn check_code(sections: &[RawSection], context: FormatContext) -> Result<(), ErrorKind> {
+    if sections
+        .split_last()
+        .is_some_and(|(_, earlier)| earlier.iter().any(holds_text))
+        || text_section(sections).is_some_and(|section| rejected_as_text(section, context))
+    {
+        return Err(ErrorKind::Value);
+    }
     let mut unsupported = false;
     for section in sections {
         let digits = shows_digits(&section.tokens);
         if decimal_places(&section.tokens) > MAX_DECIMALS {
             return Err(ErrorKind::Value);
         }
+        // `TEXT(1,"오전/오후")` is `#VALUE!`, while Excel reads `上午/下午` as a half-day marker.
+        unsupported |= section.tokens.windows(2).any(|pair| {
+            matches!(pair, [Token::Letters { letter, .. }, Token::Slash] if !letter.is_ascii())
+        });
         for token in &section.tokens {
             let checked = match token {
                 Token::Invalid(_) | Token::Letters { letter: 'n', .. } => Err(ErrorKind::Value),
@@ -174,7 +178,8 @@ fn decimal_places(tokens: &[Token]) -> usize {
         .count()
 }
 
-/// Whether a section shows digits: a digit placeholder other than the `0`s of `ss.00`.
+/// Whether a section shows digits: a digit placeholder other than the `0`s of `ss.00` or of
+/// another time code, such as `[h].0`.
 fn shows_digits(tokens: &[Token]) -> bool {
     let mut sub_second = false;
     for (index, token) in tokens.iter().enumerate() {
@@ -183,7 +188,11 @@ fn shows_digits(tokens: &[Token]) -> bool {
                 sub_second = index.checked_sub(1).is_some_and(|before| {
                     matches!(
                         tokens[before],
-                        Token::Letters { letter: 's', .. } | Token::Elapsed { unit: 's', .. }
+                        Token::Letters {
+                            letter: 'h' | 'm' | 's',
+                            count: 1 | 2,
+                            ..
+                        } | Token::Elapsed { .. }
                     )
                 });
             }
@@ -200,21 +209,59 @@ fn shows_digits(tokens: &[Token]) -> bool {
 struct ChosenSection<'a> {
     section: &'a RawSection,
     value: f64,
+    /// Whether the number is negative, also where `value` is its magnitude.
+    negative: bool,
     /// Whether a negative value shows its own minus sign: true only when one section formats
     /// every number.
     signed: bool,
     locale_id: Option<u32>,
 }
 
+fn holds_text(section: &RawSection) -> bool {
+    section.tokens.contains(&Token::TextValue)
+}
+
+/// The section that formats text: the fourth, or a last one that holds `@`.
+fn text_section(sections: &[RawSection]) -> Option<&RawSection> {
+    sections
+        .last()
+        .filter(|section| sections.len() == 4 || holds_text(section))
+}
+
+/// The sections that format numbers.
+fn number_sections(sections: &[RawSection]) -> &[RawSection] {
+    &sections[..sections.len() - usize::from(text_section(sections).is_some())]
+}
+
+/// Whether Excel rejects the code for its text section, whatever value it formats: the section has a
+/// condition, or a code beside `@` and literal characters (`TEXT(5,"@0")`, `TEXT(5,"0;0;0;yyyy")`;
+/// Windows Excel 16.0.20326). A cell's display text may have `General` there.
+fn rejected_as_text(section: &RawSection, context: FormatContext) -> bool {
+    section.condition.is_some()
+        || section.tokens.iter().any(|token| match token {
+            Token::Placeholder(_)
+            | Token::DecimalPoint
+            | Token::Percent
+            | Token::Exponent { .. }
+            | Token::Slash
+            | Token::Elapsed { .. } => true,
+            Token::General => context.formula,
+            Token::Letters { letter, count, .. } => {
+                number::letters_beside_digits(*letter, *count) == Err(ErrorKind::Value)
+            }
+            _ => false,
+        })
+}
+
 fn choose_number_section(
-    sections: &[RawSection],
+    numeric: &[RawSection],
     value: f64,
 ) -> Result<ChosenSection<'_>, ErrorKind> {
-    // A fourth section formats text only.
-    let numeric = &sections[..sections.len().min(3)];
+    let negative = value < 0.0;
     let chosen = |index: usize, value: f64, signed: bool| ChosenSection {
         section: &numeric[index],
         value,
+        negative,
         signed,
         locale_id: numeric[index].locale_id,
     };
@@ -269,67 +316,75 @@ fn render_number_section(
     } else {
         tokens
     };
-    if tokens.is_empty() {
-        return Ok(String::new());
-    }
-    if tokens.iter().any(|token| matches!(token, Token::TextValue)) {
-        return Err(ErrorKind::Unsupported);
-    }
     if datetime::is_date_section(tokens) {
-        if chosen.value < 0.0 {
-            return Err(ErrorKind::Unsupported);
-        }
-        return datetime::render(tokens, chosen.value, chosen.locale_id, context);
+        return datetime::render(tokens, chosen, context);
     }
     if tokens.iter().any(|token| matches!(token, Token::General)) {
-        return render_general(tokens, chosen);
+        return render_general(tokens, chosen, context);
     }
     if tokens
         .iter()
-        .any(|token| matches!(token, Token::Placeholder(_)))
+        .any(|token| matches!(token, Token::Placeholder(_) | Token::DecimalPoint))
     {
         return number::render(tokens, chosen.value, chosen.signed, context.decimal);
     }
     render_literal_section(tokens, chosen)
 }
 
-/// Renders a section of literal text, such as `" "` or `"n/a"`.
+/// Renders a section of literal text, such as `" "` or `"n/a"`, or an empty one. A lone one shows
+/// the sign of a negative number, however small (`TEXT(-0.4,"""x""")` is `-x`, Windows Excel
+/// 16.0.20326).
 fn render_literal_section(
     tokens: &[Token],
     chosen: ChosenSection<'_>,
 ) -> Result<String, ErrorKind> {
-    // Whether a lone literal section shows a minus sign has not been measured.
-    if chosen.signed && chosen.value < 0.0 {
-        return Err(ErrorKind::Unsupported);
-    }
     let mut output = String::new();
-    for token in tokens {
-        output.push_str(&literal_text(token)?);
+    if chosen.signed && chosen.negative {
+        output.push('-');
+    }
+    for token in shown_tokens(tokens) {
+        match token {
+            Token::Percent => output.push('%'),
+            _ => output.push_str(&literal_text(token)?),
+        }
     }
     Ok(output)
 }
 
-/// The most characters, minus sign included, a number shows in `General`. Excel rounds a longer
-/// number or writes it in scientific notation (`TEXT(PI(),"General")` is `3.141592654`), which is
-/// not reproduced.
-const GENERAL_WIDTH: usize = 11;
+/// The tokens of a section without digits, where a run of commas shows one.
+fn shown_tokens(tokens: &[Token]) -> impl Iterator<Item = &Token> {
+    let mut after_comma = false;
+    tokens.iter().filter(move |token| {
+        let repeated = after_comma && **token == Token::Comma;
+        after_comma = **token == Token::Comma;
+        !repeated
+    })
+}
 
-/// The smallest magnitude `General` shows as plain decimals here; where Excel switches smaller
-/// numbers to scientific notation has not been established.
+/// The most characters, minus sign included, a cell's display text shows in `General`. How a longer
+/// number shortens in a cell depends on the column width, which is not an input.
+const GENERAL_DISPLAY_WIDTH: usize = 11;
+
+/// The smallest magnitude a cell's display text shows as plain decimals in `General`; a narrow
+/// column shows a smaller number in scientific notation.
 const GENERAL_SMALLEST_DECIMAL: f64 = 0.001;
 
-fn render_general(tokens: &[Token], chosen: ChosenSection<'_>) -> Result<String, ErrorKind> {
+fn render_general(
+    tokens: &[Token],
+    chosen: ChosenSection<'_>,
+    context: FormatContext,
+) -> Result<String, ErrorKind> {
     let mut output = String::new();
-    let negative = chosen.signed && chosen.value < 0.0;
+    let negative = chosen.signed && chosen.negative;
     if negative {
         output.push('-');
     }
     let mut seen_general = false;
-    for token in tokens {
+    for token in shown_tokens(tokens) {
         match token {
             Token::General if !seen_general => {
                 seen_general = true;
-                output.push_str(&general_number(chosen.value.abs(), negative)?);
+                output.push_str(&general_number(chosen.value.abs(), negative, context)?);
             }
             _ => output.push_str(&literal_text(token)?),
         }
@@ -337,11 +392,18 @@ fn render_general(tokens: &[Token], chosen: ChosenSection<'_>) -> Result<String,
     Ok(output)
 }
 
-/// The text `General` shows for `magnitude`: only numbers Excel shows as written, without
-/// rounding or an exponent, are supported.
-fn general_number(magnitude: f64, negative: bool) -> Result<String, ErrorKind> {
+/// The text `General` shows for `magnitude`. In a cell's display text, only numbers Excel shows as
+/// written, without rounding or an exponent, are supported.
+fn general_number(
+    magnitude: f64,
+    negative: bool,
+    context: FormatContext,
+) -> Result<String, ErrorKind> {
+    if context.formula {
+        return Ok(number::general(magnitude, context.decimal));
+    }
     let text = number_to_general_text(magnitude);
-    if text.chars().count() + usize::from(negative) > GENERAL_WIDTH
+    if text.chars().count() + usize::from(negative) > GENERAL_DISPLAY_WIDTH
         || (magnitude != 0.0 && magnitude < GENERAL_SMALLEST_DECIMAL)
     {
         return Err(ErrorKind::Unsupported);
@@ -349,9 +411,9 @@ fn general_number(magnitude: f64, negative: bool) -> Result<String, ErrorKind> {
     Ok(text)
 }
 
-/// Returns the text a token shows in a section without digit placeholders. An unquoted letter is
-/// unsupported, because some hosts read letters other than the documented codes as codes: Excel
-/// Online stores `z1900ro` and Mac Excel 2021 `z3333o` for the section `zero`.
+/// Returns the text a token shows in a section without digit placeholders. The era and Buddhist-year
+/// codes `g` and `b` depend on the regional format and are unsupported, and so are accented Latin
+/// letters, some of which Excel rejects.
 fn literal_text(token: &Token) -> Result<String, ErrorKind> {
     match token {
         Token::Literal(text) => Ok(text.clone()),
@@ -359,6 +421,13 @@ fn literal_text(token: &Token) -> Result<String, ErrorKind> {
         Token::Comma => Ok(",".to_owned()),
         Token::DecimalPoint => Ok(".".to_owned()),
         Token::Slash => Ok("/".to_owned()),
+        Token::Letters {
+            letter,
+            count,
+            text,
+        } => number::letters_beside_digits(*letter, *count)
+            .map(|()| text.clone())
+            .map_err(|_| ErrorKind::Unsupported),
         _ => Err(ErrorKind::Unsupported),
     }
 }

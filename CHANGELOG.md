@@ -25,6 +25,9 @@ inventories, and measurements belong in the linked documentation rather than in 
   `PERMUTATIONA(0,5)` is 0.
 - `CEILING` with a significance of 0 is 0, as in Excel, instead of `#DIV/0!`.
 - `PERCENTRANK`, `PERCENTRANK.INC`, and `PERCENTRANK.EXC` return `#DIV/0!` for more than 308 digits.
+- `TEXT` shows more codes as Excel does where it gave no result: `@` and long numbers in `General`,
+  `aaa`, Korean names under `[$-412]` or the Korean locale, any case of `AM/PM`, letters of
+  non-Latin scripts, and commas and literals anywhere between digit placeholders.
 
 ### Fixed
 
@@ -108,6 +111,10 @@ inventories, and measurements belong in the linked documentation rather than in 
 - `ENCODEURL` encodes every character, where text with `-`, `_`, `~`, or a character outside ASCII
   was unavailable.
 - `FREQUENCY` accepts equal bins out of ascending order.
+- `TEXT` shows a zero for each empty `0` placeholder left of a `#` or `?` (`TEXT(5,"0##")` is `05`),
+  and a comma followed by a literal and a digit placeholder no longer divides by 1,000.
+- `TEXT` of a negative date is `#VALUE!` in the 1900 date system and shows a minus sign in the 1904
+  one.
 
 ## [0.2.2] - 2026-12-01
 

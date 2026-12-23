@@ -15,15 +15,19 @@ pub(super) enum Placeholder {
     Question,
 }
 
-/// How an `AM/PM` or `A/P` marker writes the half of the day.
+/// The two halves of an `AM/PM` or `A/P` marker in any case, which show as written without a locale
+/// code.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum Meridiem {
-    /// `AM/PM` written in capitals, which shows `AM` or `PM`.
-    Full,
-    /// `A/P` in any case, which shows the letter as written.
-    Letter { morning: char, evening: char },
-    /// `AM/PM` written in another case; its output case is unmeasured.
-    UnmeasuredCase,
+pub(super) struct Meridiem {
+    pub(super) morning: String,
+    pub(super) evening: String,
+}
+
+impl Meridiem {
+    /// Whether the marker is `A/P`.
+    pub(super) fn is_letter(&self) -> bool {
+        self.morning.len() == 1
+    }
 }
 
 /// A comparison that selects a section, such as `[<=100]`.
@@ -101,6 +105,10 @@ pub(super) struct RawSection {
     /// The locale identifier of a `[$-xxxx]` or `[$symbol-xxxx]` code.
     pub(super) locale_id: Option<u32>,
 }
+
+/// The locale identifiers of `[$-409]`, English (United States), and `[$-412]`, Korean (Korea).
+pub(super) const EN_US_LOCALE_ID: u32 = 0x409;
+pub(super) const KO_KR_LOCALE_ID: u32 = 0x412;
 
 const COLOR_NAMES: [&str; 8] = [
     "black", "blue", "cyan", "green", "magenta", "red", "white", "yellow",
@@ -183,18 +191,16 @@ pub(super) fn lex(format: &str) -> Result<Vec<RawSection>, ErrorKind> {
                 section.tokens.push(Token::General);
             }
             _ if starts_with_ignoring_case(&characters[index - 1..], "am/pm") => {
-                let written = characters[index - 1..index + 4].iter().collect::<String>();
-                index += "am/pm".len() - 1;
-                section.tokens.push(Token::Meridiem(if written == "AM/PM" {
-                    Meridiem::Full
-                } else {
-                    Meridiem::UnmeasuredCase
+                section.tokens.push(Token::Meridiem(Meridiem {
+                    morning: characters[index - 1..=index].iter().collect(),
+                    evening: characters[index + 2..index + 4].iter().collect(),
                 }));
+                index += "am/pm".len() - 1;
             }
             _ if starts_with_ignoring_case(&characters[index - 1..], "a/p") => {
-                section.tokens.push(Token::Meridiem(Meridiem::Letter {
-                    morning: character,
-                    evening: characters[index + 1],
+                section.tokens.push(Token::Meridiem(Meridiem {
+                    morning: character.to_string(),
+                    evening: characters[index + 1].to_string(),
                 }));
                 index += "a/p".len() - 1;
             }
@@ -238,8 +244,13 @@ fn lex_bracket(content: &str, section: &mut RawSection) -> Result<(), ErrorKind>
     if let Some(currency) = content.strip_prefix('$') {
         let (symbol, locale) = match currency.split_once('-') {
             Some((symbol, locale)) => {
-                let locale_id =
-                    u32::from_str_radix(locale, 16).map_err(|_| ErrorKind::Unsupported)?;
+                let locale_id = if locale.eq_ignore_ascii_case("en-US") {
+                    EN_US_LOCALE_ID
+                } else if locale.eq_ignore_ascii_case("ko-KR") {
+                    KO_KR_LOCALE_ID
+                } else {
+                    u32::from_str_radix(locale, 16).map_err(|_| ErrorKind::Unsupported)?
+                };
                 // Values from 0xF000 select a system date or time format, and values above
                 // 0xFFFF also select a calendar or a numeral system.
                 if locale_id >= 0xF000 || section.locale_id.is_some() {

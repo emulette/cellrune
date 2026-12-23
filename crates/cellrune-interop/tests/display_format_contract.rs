@@ -50,6 +50,16 @@ fn display_text_renders_values_with_number_format_codes() {
         }),
         "1904-01-01"
     );
+    assert_eq!(
+        text(DisplayFormatRequestDto {
+            locale_profile: Some(LocaleProfileDto {
+                locale: LocaleDto::KoKr,
+                display_language: None,
+            }),
+            ..request(WritableCellValueDto::Number { value: 46230.0 }, "aaaa")
+        }),
+        "월요일"
+    );
 
     let parsed: DisplayFormatRequestDto = serde_json::from_value(serde_json::json!({
         "value": {"kind": "number", "value": 46230.0},
@@ -72,16 +82,6 @@ fn display_text_reports_unsupported_codes_and_invalid_values() {
     let fill = format_display_text(request(WritableCellValueDto::Number { value: 5.0 }, "*-0"))
         .expect_err("fills depend on the column width");
     assert_eq!(fill.code(), "display_format.unsupported");
-
-    let korean_names = format_display_text(DisplayFormatRequestDto {
-        locale_profile: Some(LocaleProfileDto {
-            locale: LocaleDto::KoKr,
-            display_language: None,
-        }),
-        ..request(WritableCellValueDto::Number { value: 46230.0 }, "mmmm")
-    })
-    .expect_err("Korean month names are unmeasured");
-    assert_eq!(korean_names.code(), "display_format.unsupported");
 
     let unknown_error = format_display_text(request(
         WritableCellValueDto::Error {

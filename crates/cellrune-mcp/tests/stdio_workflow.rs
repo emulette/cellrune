@@ -2015,13 +2015,18 @@ fn display_text_is_a_stateless_stdio_tool() {
         }),
     ));
     assert_eq!(epoch["text"], "1904-01-01");
-    let unsupported = failed_tool(mcp.call_tool(
+    let korean = successful_tool(mcp.call_tool(
         "format_display_text",
         json!({
             "value": {"kind": "number", "value": 46230.0},
-            "format_code": "mmmm",
+            "format_code": "aaaa",
             "locale_profile": {"locale": "ko-KR"},
         }),
+    ));
+    assert_eq!(korean["text"], "월요일");
+    let unsupported = failed_tool(mcp.call_tool(
+        "format_display_text",
+        json!({"value": {"kind": "number", "value": 5.0}, "format_code": "*-0"}),
     ));
     assert_eq!(unsupported["code"], "display_format.unsupported");
 

@@ -6,13 +6,14 @@ use cellrune::{
 
 use super::materialized_result;
 
-const SCALARS: [(&str, &str); 6] = [
+const SCALARS: [(&str, &str); 7] = [
     ("A1", "=DOLLAR(1234.567,2)"),
     ("B1", "=DOLLAR(-5)"),
     ("C1", "=TEXT(DATE(2026,7,27),\"mmmm\")"),
     ("D1", "=TEXT(DATE(2026,7,27),\"[$-409]mmmm\")"),
     ("E1", "=TEXT(DATE(2026,7,27),\"yyyy-mm-dd\")"),
     ("F1", "=TEXT(TIME(13,0,0),\"h AM/PM\")"),
+    ("G1", "=TEXT(DATE(2026,7,27),\"aaaa\")"),
 ];
 
 fn locale_workbook() -> (WorkbookSnapshot, SheetId) {
@@ -116,8 +117,11 @@ fn the_korean_profile_shows_won_and_korean_total_labels() {
     for (address, expected) in [
         ("A1", "₩1,234.57"),
         ("B1", "(₩5.00)"),
+        ("C1", "July"),
         ("D1", "July"),
         ("E1", "2026-07-27"),
+        ("F1", "1 PM"),
+        ("G1", "월요일"),
         ("A5", "합계"),
     ] {
         assert_eq!(
@@ -126,10 +130,8 @@ fn the_korean_profile_shows_won_and_korean_total_labels() {
             "{address}"
         );
     }
-    // The names and the grand-total label of the Korean regional format have not been measured.
-    for address in ["C1", "F1", "D3"] {
-        assert_unsupported(&calculation, sheet_id, address);
-    }
+    // The grand-total label of the Korean regional format has not been measured.
+    assert_unsupported(&calculation, sheet_id, "D3");
 }
 
 #[test]
@@ -144,7 +146,7 @@ fn the_display_language_labels_totals_apart_from_the_regional_format() {
     assert_eq!(text_at(&calculation, sheet_id, "A1"), "₩1,234.57");
     assert_eq!(text_at(&calculation, sheet_id, "A5"), "Total");
     assert!(grouped_labels(&calculation, sheet_id).contains(&"Grand Total".to_owned()));
-    assert_unsupported(&calculation, sheet_id, "C1");
+    assert_eq!(text_at(&calculation, sheet_id, "G1"), "월요일");
 }
 
 #[test]
