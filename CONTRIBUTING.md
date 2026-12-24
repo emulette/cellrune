@@ -66,8 +66,33 @@ The other targets are `formula_calculation`, `interactive_session` and `xlsx_wri
 
 ## Releasing
 
-Run `scripts/bump-version.sh X.Y.Z`, which sets the version in every manifest, lockfile and install
-example and moves the `Unreleased` entries in `CHANGELOG.md` under it. Merge that to `main`. After CI passes, push a `vX.Y.Z` tag. The Release workflow checks that the
-tag matches the workspace version, builds and tests the artifacts, and publishes to crates.io,
-PyPI, npm, the GitHub release and the MCP registry. A version is never reused: a failure after
-any upload is fixed in the next patch release.
+The maintainer releases in this order, each step after the one before has finished:
+
+1. On the last code commit of the work branch, run every binding build and wait for it. A push to
+   `main` builds only a part of them:
+
+   ```bash
+   gh workflow run bindings.yml --ref <branch>
+   ```
+
+2. Fast-forward `main` to the branch with `git merge --ff-only <branch>`. On `main`, run
+   `scripts/bump-version.sh X.Y.Z`, which sets the version in every manifest, lockfile and install
+   example and moves the `Unreleased` entries in `CHANGELOG.md` under it, and commit the result.
+3. Push `main` without the tag, and wait for that commit's CI. If it fails, there is no tag: fix it
+   and push again.
+
+   ```bash
+   git push origin main
+   gh run list --commit "$(git rev-parse HEAD)"
+   ```
+
+4. Tag the commit CI passed:
+
+   ```bash
+   git tag -a "vX.Y.Z" -m "CellRune X.Y.Z"
+   git push origin "vX.Y.Z"
+   ```
+
+The Release workflow checks that the tag matches the workspace version, builds and tests the
+artifacts, and publishes to crates.io, PyPI, npm, the GitHub release and the MCP registry. A version
+is never reused: a failure after any upload is fixed in the next patch release.
