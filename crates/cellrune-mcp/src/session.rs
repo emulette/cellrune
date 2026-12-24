@@ -79,15 +79,12 @@ impl EditLog {
 
     /// The ID the edit of the published preview keeps when it is committed.
     pub(crate) fn previewed_id(&self) -> u64 {
-        self.previewed
-            .as_ref()
-            .map_or_else(|| self.next_id(), |edit| edit.id)
+        self.previewed.as_ref().map_or(self.last_id, |edit| edit.id)
     }
 
     /// Keeps the receipt of the committed preview under the ID the preview had.
     pub(crate) fn record_commit(&mut self, receipt: EditReceiptDto) {
         let id = self.previewed_id();
-        self.last_id = self.last_id.max(id);
         self.previewed = None;
         self.installed = Some(RetainedEdit { id, receipt });
     }

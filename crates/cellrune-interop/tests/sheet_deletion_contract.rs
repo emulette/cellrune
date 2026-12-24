@@ -257,13 +257,6 @@ fn targeted_calculation_and_previews_follow_a_deleted_sheet() {
         serialized.contains(r#""sheet_name":"Data","address":"B1""#),
         "{serialized}"
     );
-    let expected = session
-        .preview_commit_receipt(preview.preview_id)
-        .expect("receipt before commit");
-    assert_eq!(
-        expected.calculation_delta.removed_materialized_cells,
-        [cell(2, "Data", "B1")]
-    );
     let receipt = session
         .commit_preview(preview.preview_id)
         .expect("commit the previewed deletion");

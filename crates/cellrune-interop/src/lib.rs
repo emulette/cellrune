@@ -88,8 +88,8 @@ pub use service::{
     CompletedPreview, CompletedRecalculation, DEFAULT_PAGE_SIZE, DEFAULT_PREVIEW_PAGE_SIZE,
     MAX_PAGE_SIZE, MAX_PREVIEW_PAGE_SIZE, MAX_RANGE_VALUE_CELLS, PreparedChanges,
     PreparedChangesV2, PreparedEditsSave, PreparedPreview, PreparedRecalculation,
-    PreparedWorkbookSave, WorkbookSession, format_display_text, function_catalog,
-    function_catalog_page,
+    PreparedWorkbookSave, WorkbookPage, WorkbookSession, format_display_text, function_catalog,
+    function_catalog_page, workbook_page,
 };
 pub use sheet_metadata::{
     CommentDto, CommentPageDto, CommentReplyDto, DataValidationDto, DataValidationPageDto,

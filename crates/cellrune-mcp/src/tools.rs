@@ -223,7 +223,6 @@ is rejected as busy instead of being removed underneath that operation.",
         Parameters(args): Parameters<SessionArgs>,
     ) -> Result<Json<SessionClosed>, McpError> {
         let response = SessionClosed::new(args.session_id);
-        self.ensure_result_fits(&response)?;
         self.sessions.close(&response.session_id)?;
         Ok(Json(response))
     }
@@ -1518,13 +1517,6 @@ that recalculation and the later ones, until next_cursor is null.",
             return Err(McpError::cancelled());
         }
         let handle = self.sessions.get(&args.session_id)?;
-        {
-            let workbook = handle.workbook().lock().await;
-            self.ensure_result_fits(&PreviewCommitted::new(
-                workbook.edits.previewed_id(),
-                &workbook.preview_commit_receipt(args.preview_id)?,
-            ))?;
-        }
         let workbook = handle.workbook().clone();
         let commit_cancellation = WorkbookCancellationToken::new();
         let worker_cancellation = commit_cancellation.clone();
@@ -1577,7 +1569,6 @@ that recalculation and the later ones, until next_cursor is null.",
         Parameters(args): Parameters<PreviewIdArgs>,
     ) -> Result<Json<PreviewDiscarded>, McpError> {
         let response = PreviewDiscarded::new(args.session_id.clone(), args.preview_id);
-        self.ensure_result_fits(&response)?;
         let handle = self.sessions.get(&args.session_id)?;
         handle
             .workbook()
@@ -2108,96 +2099,6 @@ mod tests {
                 CalculationOptionsDto::default(),
             )
             .expect("the session must accept a later calculation");
-    }
-
-    #[tokio::test]
-    async fn oversized_preview_commit_response_preserves_the_retained_preview() {
-        let unique = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .expect("system clock must follow the Unix epoch")
-            .as_nanos();
-        let root = std::env::temp_dir().join(format!(
-            "cellrune-mcp-preview-commit-response-limit-{}-{unique}",
-            std::process::id()
-        ));
-        fs::create_dir(&root).expect("test root must be created");
-        let config = ServerConfig::new(
-            vec![root.clone()],
-            DEFAULT_MAX_SESSIONS,
-            DEFAULT_SESSION_TTL_SECONDS,
-            DEFAULT_MAX_RESPONSE_BYTES,
-            DEFAULT_MAX_WORKBOOK_BYTES,
-            false,
-        )
-        .expect("test configuration must be valid")
-        .with_test_response_bytes(1);
-        let server = CellruneMcpServer::new(config);
-        let mut workbook = WorkbookSession::create();
-        workbook
-            .set_formula("Sheet1", "A2", "=A1+1", None)
-            .expect("formula must be accepted");
-        let preview = workbook
-            .preview_changes(
-                workbook.summary().semantic_revision,
-                cellrune_interop::EditBatchV2Dto {
-                    changes: vec![cellrune_interop::WorkbookChangeV2Dto::V1(
-                        cellrune_interop::WorkbookChangeDto::SetValue {
-                            sheet: "Sheet1".to_owned(),
-                            address: "A1".to_owned(),
-                            value: cellrune_interop::WritableCellValueDto::Number { value: 4.0 },
-                        },
-                    )],
-                },
-                cellrune_interop::RecalculationModeDto::Auto,
-                CalculationOptionsDto::default(),
-            )
-            .expect("preview must publish");
-        let preview_id = preview.preview_id;
-        let prepared = server
-            .sessions
-            .prepare_insert(workbook)
-            .expect("preview session must be inserted");
-        let session_id = prepared.id().to_owned();
-        prepared.commit();
-
-        let error = match server
-            .workbook_commit_preview(
-                Parameters(PreviewIdArgs {
-                    session_id: session_id.clone(),
-                    preview_id,
-                }),
-                CancellationToken::new(),
-            )
-            .await
-        {
-            Ok(_) => panic!("an oversized receipt must reject before mutation"),
-            Err(error) => error,
-        };
-        assert_eq!(error.payload().code, "mcp.response.byte_limit_exceeded");
-
-        let handle = server
-            .sessions
-            .get(&session_id)
-            .expect("session remains resident");
-        let mut workbook = handle.workbook().lock().await;
-        assert!(
-            workbook
-                .preview_changes_page(
-                    preview_id,
-                    cellrune_interop::TransactionDetailSectionDto::PreviewResults,
-                    None,
-                    1,
-                )
-                .is_ok(),
-            "rejected commit response must keep the preview pageable"
-        );
-        workbook
-            .commit_preview(preview_id)
-            .expect("preserved preview can later commit");
-        drop(workbook);
-        drop(handle);
-        drop(server);
-        fs::remove_dir_all(root).expect("test root must be removed");
     }
 
     #[tokio::test]

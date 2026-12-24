@@ -11,12 +11,16 @@ use crate::{
     WorkbookPageRequestDto,
 };
 
-/// One bounded slice of a workbook-wide list.
-pub(super) struct WorkbookPage<T> {
-    pub(super) total: u64,
-    pub(super) offset: u64,
-    pub(super) next_offset: Option<u64>,
-    pub(super) entries: Vec<T>,
+/// One bounded page of a list.
+pub struct WorkbookPage<T> {
+    /// Number of entries in the list.
+    pub total: u64,
+    /// Offset of the first returned entry.
+    pub offset: u64,
+    /// Offset for the next page, or `None` at the end.
+    pub next_offset: Option<u64>,
+    /// Entries of this page.
+    pub entries: Vec<T>,
 }
 
 /// Takes the page `request` selects from `total` entries.
@@ -24,7 +28,7 @@ pub(super) struct WorkbookPage<T> {
 /// # Errors
 ///
 /// Returns a typed input error for an excessive page size or an out-of-range offset.
-pub(super) fn workbook_page<T>(
+pub fn workbook_page<T>(
     request: WorkbookPageRequestDto,
     total: usize,
     entries: impl Iterator<Item = T>,

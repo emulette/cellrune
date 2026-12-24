@@ -40,6 +40,7 @@ pub use query::{DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, function_catalog, function_cat
 pub use save::{PreparedEditsSave, PreparedWorkbookSave};
 pub(crate) use sheet_metadata::data_validation_dto;
 pub use values::MAX_RANGE_VALUE_CELLS;
+pub use workbook_lists::{WorkbookPage, workbook_page};
 
 /// An owned high-level workbook editing, calculation, and save session.
 #[derive(Debug)]

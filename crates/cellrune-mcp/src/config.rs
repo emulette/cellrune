@@ -20,9 +20,9 @@ pub const MAX_SESSIONS: usize = 256;
 pub const DEFAULT_SESSION_TTL_SECONDS: u64 = 1_800;
 /// Hard upper bound for an idle session lifetime.
 pub const MAX_SESSION_TTL_SECONDS: u64 = 86_400;
-/// Default maximum serialized structured payload size.
+/// Default maximum size of one serialized response.
 pub const DEFAULT_MAX_RESPONSE_BYTES: usize = 1_048_576;
-/// Hard upper bound for a serialized structured payload.
+/// Hard upper bound for the size of one serialized response.
 pub const MAX_RESPONSE_BYTES: usize = 16_777_216;
 /// Default maximum accepted workbook file size.
 pub const DEFAULT_MAX_WORKBOOK_BYTES: u64 = 104_857_600;
@@ -269,7 +269,7 @@ impl ServerConfig {
         self.session_ttl
     }
 
-    /// Returns the maximum serialized structured payload size.
+    /// Returns the maximum size of one serialized response.
     pub const fn max_response_bytes(&self) -> usize {
         self.max_response_bytes
     }

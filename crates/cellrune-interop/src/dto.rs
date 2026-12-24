@@ -1111,8 +1111,7 @@ pub struct TransactionDetailCountsDto {
 }
 
 /// Complete bounded transaction summary; detail items are read separately by section.
-///
-/// `R` is the edit receipt: a transport whose responses are bounded puts a summary of it there.
+// `R` is the edit receipt; the MCP server puts a summary of it there.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WorkbookTransactionReportDto<R = EditReceiptDto> {
@@ -1144,7 +1143,7 @@ pub struct WorkbookTransactionReportDto<R = EditReceiptDto> {
     pub candidate_execution_mode: String,
     /// Selected candidate execution reason.
     pub candidate_decision_reason: String,
-    /// Exact candidate edit receipt.
+    /// Candidate edit receipt.
     pub edit_receipt: R,
     /// Whether the affected-formula detail is exact or conservative.
     pub impact_coverage: TransactionImpactCoverageDto,
@@ -1263,7 +1262,7 @@ pub struct TransactionImpactPageDto {
     pub total_count: u64,
 }
 
-/// Published retained-preview summary. `R` is the edit receipt of its report.
+/// Published retained-preview summary.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PreviewChangesDto<R = EditReceiptDto> {

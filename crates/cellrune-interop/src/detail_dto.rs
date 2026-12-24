@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{CalculationDeltaCellDto, CalculationDeltaDto, CellReferenceDto};
 
-/// One installed calculation without its cells, whose size does not depend on the workbook.
+/// One installed calculation without its cells.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CalculationDeltaSummaryDto {

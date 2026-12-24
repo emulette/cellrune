@@ -578,7 +578,6 @@ pub fn function_catalog_page(
     })
 }
 
-/// Writes ascending hidden rows as A1 row ranges, merging consecutive rows (`2:4`).
 /// Returns the hidden columns of a sheet as A1 column ranges such as `D:F`.
 fn hidden_column_ranges(presentation: &DocumentPresentation, sheet_id: SheetId) -> Vec<String> {
     let mut spans = Vec::<(u32, u32)>::new();
@@ -632,6 +631,7 @@ fn column_letters(column: u32) -> String {
         .unwrap_or_default()
 }
 
+/// Writes ascending hidden rows as A1 row ranges, merging consecutive rows (`2:4`).
 fn hidden_row_ranges(rows: &[Row]) -> Vec<String> {
     let mut spans = Vec::<(u32, u32)>::new();
     for row in rows {

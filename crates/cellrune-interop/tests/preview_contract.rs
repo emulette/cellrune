@@ -101,13 +101,9 @@ fn retained_preview_pages_with_lossless_cursor_and_commits_once() {
         .commit_preview_cancellable(preview.preview_id, &cancelled)
         .expect_err("cancelled pre-commit preserves preview");
     assert_eq!(cancellation.code(), "session.cancelled");
-    let expected_receipt = session
-        .preview_commit_receipt(preview.preview_id)
-        .expect("retained preview provides its exact pre-commit receipt");
     let receipt = session
         .commit_preview(preview.preview_id)
         .expect("explicit retry commits preview");
-    assert_eq!(receipt, expected_receipt);
     assert_eq!(receipt.edit.result_revision, preview.report.result_revision);
     assert_eq!(receipt.calculation_delta.changed_cells.len(), 2);
     assert_eq!(
@@ -400,7 +396,7 @@ fn superseded_runs_cancel_and_live_mutation_rejects_stale_publication() {
 }
 
 #[test]
-fn cancelled_publish_and_too_small_page_preserve_the_existing_preview() {
+fn cancelled_publish_preserves_the_existing_preview() {
     let mut session = calculated_session();
     let published = session
         .preview_changes(

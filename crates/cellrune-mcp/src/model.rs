@@ -1,10 +1,10 @@
 use cellrune_interop::{
-    ArithmeticSemanticsDto, CalculationDeltaSummaryDto, CellReferenceDto, ColorDto,
-    DEFAULT_PAGE_SIZE, EditBatchDto, EditBatchV2Dto, EditReceiptDto, EditWriteReportDto,
-    FinancialSolverSemanticsDto, FrozenPaneDto, InteropError, LocaleProfileDto, MAX_PAGE_SIZE,
-    OutlineSpanDto, PreviewCursorDto, SheetSummaryDto, TableSummaryDto,
+    ArithmeticSemanticsDto, CalculationDeltaSummaryDto, CellReferenceDto, ColorDto, EditBatchDto,
+    EditBatchV2Dto, EditReceiptDto, EditWriteReportDto, FinancialSolverSemanticsDto, FrozenPaneDto,
+    LocaleProfileDto, OutlineSpanDto, PreviewCursorDto, SheetSummaryDto, TableSummaryDto,
     TransactionDetailSectionDto, UnrestoredContentDto, WorkbookChangeV2Dto, WorkbookFingerprintDto,
-    WorkbookSummaryDto, WorkbookTransactionReceiptDto, WriteLimitOptionsDto, WriteReportDto,
+    WorkbookPageRequestDto, WorkbookSummaryDto, WorkbookTransactionReceiptDto,
+    WriteLimitOptionsDto, WriteReportDto, workbook_page,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -629,8 +629,7 @@ pub(crate) struct WorkbookOverview {
     pub(crate) sheets: Vec<SheetOverview>,
 }
 
-/// Metadata of one worksheet. `workbook_sheet_details` reads the lists that are only counted here;
-/// a count other than `merged_range_count` is omitted when it is zero.
+/// Metadata of one worksheet. `workbook_sheet_details` reads the lists that are only counted here.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SheetOverview {
@@ -661,21 +660,13 @@ pub(crate) struct SheetOverview {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) tab_color: Option<ColorDto>,
     /// Number of ranges in section `hidden_rows`.
-    #[serde(default, skip_serializing_if = "is_zero")]
     pub(crate) hidden_row_range_count: u64,
     /// Number of ranges in section `hidden_columns`.
-    #[serde(default, skip_serializing_if = "is_zero")]
     pub(crate) hidden_column_range_count: u64,
     /// Number of spans in section `row_outlines`.
-    #[serde(default, skip_serializing_if = "is_zero")]
     pub(crate) row_outline_count: u64,
     /// Number of spans in section `column_outlines`.
-    #[serde(default, skip_serializing_if = "is_zero")]
     pub(crate) column_outline_count: u64,
-}
-
-const fn is_zero(count: &u64) -> bool {
-    *count == 0
 }
 
 /// Metadata of one Excel table.
@@ -854,10 +845,14 @@ impl SheetDetailsPage {
 
     /// Copies the page's items out of `items` and records where the next page starts.
     fn take<T: Clone>(&mut self, items: &[T], limit: u32) -> Result<Vec<T>, McpError> {
-        let (page, next_offset) = page_slice(items, self.offset, limit)?;
-        self.total = items.len() as u64;
-        self.next_offset = next_offset;
-        Ok(page.to_vec())
+        let request = WorkbookPageRequestDto {
+            offset: self.offset,
+            limit,
+        };
+        let page = workbook_page(request, items.len(), items.iter().cloned())?;
+        self.total = page.total;
+        self.next_offset = page.next_offset;
+        Ok(page.entries)
     }
 
     pub(crate) fn item_count(&self) -> usize {
@@ -1069,10 +1064,14 @@ impl EditDetailsPage {
 
     /// Copies the page's items out of `items` and records where the next page starts.
     fn take<T: Clone>(&mut self, items: &[T], limit: u32) -> Result<Vec<T>, McpError> {
-        let (page, next_offset) = page_slice(items, self.offset, limit)?;
-        self.total = items.len() as u64;
-        self.next_offset = next_offset;
-        Ok(page.to_vec())
+        let request = WorkbookPageRequestDto {
+            offset: self.offset,
+            limit,
+        };
+        let page = workbook_page(request, items.len(), items.iter().cloned())?;
+        self.total = page.total;
+        self.next_offset = page.next_offset;
+        Ok(page.entries)
     }
 
     pub(crate) fn item_count(&self) -> usize {
@@ -1080,25 +1079,6 @@ impl EditDetailsPage {
             + self.changes.as_ref().map_or(0, Vec::len)
             + self.unrestored.as_ref().map_or(0, Vec::len)
     }
-}
-
-/// Returns the items of one page and the offset of the next, under the rules of the interop
-/// session's pages.
-fn page_slice<T>(items: &[T], offset: u64, limit: u32) -> Result<(&[T], Option<u64>), McpError> {
-    let limit = match limit {
-        0 => DEFAULT_PAGE_SIZE,
-        1..=MAX_PAGE_SIZE => limit,
-        _ => return Err(InteropError::page_limit().into()),
-    };
-    let start = usize::try_from(offset)
-        .ok()
-        .filter(|start| *start <= items.len())
-        .ok_or_else(InteropError::page_offset)?;
-    let end = start.saturating_add(limit as usize).min(items.len());
-    Ok((
-        items.get(start..end).unwrap_or_default(),
-        (end < items.len()).then_some(end as u64),
-    ))
 }
 
 /// Result of committing a retained preview.

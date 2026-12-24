@@ -52,7 +52,7 @@ struct Cli {
     #[arg(long, default_value_t = DEFAULT_SESSION_TTL_SECONDS)]
     session_ttl_seconds: u64,
 
-    /// Maximum bytes in one structured tool or resource payload.
+    /// Maximum bytes in one response; a tool result counts its text copy too.
     #[arg(long, default_value_t = DEFAULT_MAX_RESPONSE_BYTES)]
     max_response_bytes: usize,
 

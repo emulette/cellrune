@@ -8,8 +8,8 @@ use cellrune::{
 use super::WorkbookSession;
 use super::edit::convert_edit_batch_v2;
 use crate::convert::{
-    calculation_options, preview_transaction_receipt, recalculation_mode,
-    transaction_detail_section, transaction_page, transaction_receipt, transaction_report,
+    calculation_options, recalculation_mode, transaction_detail_section, transaction_page,
+    transaction_receipt, transaction_report,
 };
 use crate::{
     EditBatchV2Dto, InteropError, PreviewChangesDto, PreviewCursorDto, RecalculationModeDto,
@@ -225,26 +225,6 @@ impl WorkbookSession {
         preview_id: u64,
     ) -> Result<WorkbookTransactionReceiptDto, InteropError> {
         self.commit_preview_cancellable(preview_id, &CancellationToken::new())
-    }
-
-    /// Returns the exact commit receipt without consuming the published preview.
-    ///
-    /// This permits a transport to enforce its response limit before crossing the core commit
-    /// boundary. A later concurrent mutation can still make the subsequent commit stale.
-    ///
-    /// # Errors
-    ///
-    /// Returns a stable preview-not-found error for an unknown or consumed preview.
-    pub fn preview_commit_receipt(
-        &self,
-        preview_id: u64,
-    ) -> Result<WorkbookTransactionReceiptDto, InteropError> {
-        let published = self.published(preview_id)?;
-        Ok(preview_transaction_receipt(
-            &published.base,
-            &published.candidate,
-            published.completed.report(),
-        ))
     }
 
     /// Installs a published preview once with cooperative pre-commit cancellation.

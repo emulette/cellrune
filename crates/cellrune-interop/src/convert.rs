@@ -806,22 +806,6 @@ pub(crate) fn transaction_receipt(
     }
 }
 
-pub(crate) fn preview_transaction_receipt(
-    base: &WorkbookSnapshot,
-    candidate: &WorkbookSnapshot,
-    report: &WorkbookTransactionReport,
-) -> WorkbookTransactionReceiptDto {
-    WorkbookTransactionReceiptDto {
-        schema_version: INTEROP_SCHEMA_VERSION,
-        edit: transaction_edit_receipt(base, candidate, report.edit_receipt()),
-        calculation_delta: calculation_delta(report.install_delta(), &|id| {
-            transaction_cell_reference(base, candidate, id)
-        }),
-        base_fingerprint: workbook_fingerprint(report.base_fingerprint()),
-        result_fingerprint: workbook_fingerprint(report.result_fingerprint()),
-    }
-}
-
 pub(crate) const fn transaction_detail_section(
     section: TransactionDetailSectionDto,
 ) -> TransactionDetailSection {
