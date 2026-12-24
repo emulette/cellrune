@@ -11,6 +11,7 @@ use super::functions::{is_supported_function, normalize_name};
 use super::lambda::OPTIONAL_PARAMETER_PREFIX;
 use super::limits::CalculationLimitKind;
 use super::parser::{ParseError, parse_formula_for_calculation, parse_formula_with_limits};
+use super::scope::LOCAL_PREFIX;
 use super::syntax::NodeSpanTree;
 use crate::{DefinedNameScope, SheetId, ValidationError, WorkbookSnapshot};
 
@@ -418,7 +419,7 @@ fn qualifier(prefix: &SheetPrefix) -> (Option<String>, Option<String>) {
 
 fn is_local(name: &str) -> bool {
     // Stored text spells a local `_xlpm.x`, and `_xlop.x` where LAMBDA declares it optional.
-    ["_xlpm.", OPTIONAL_PARAMETER_PREFIX]
+    [LOCAL_PREFIX, OPTIONAL_PARAMETER_PREFIX]
         .iter()
         .any(|spelling| {
             name.get(..spelling.len())

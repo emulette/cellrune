@@ -46,7 +46,8 @@ struct PendingCell {
 ///
 /// # Errors
 ///
-/// Returns an [`XlsxReadError`] when the part is malformed or exceeds `limits` or `remaining`.
+/// Returns an [`XlsxReadError`] when the part is malformed or exceeds `limits` or `remaining`. The
+/// caller then reads the workbook without the part, so the error does not say which it was.
 pub(super) fn parse(
     bytes: &[u8],
     source: &PartPath,
@@ -60,11 +61,8 @@ pub(super) fn parse(
     let mut path = Vec::<Vec<u8>>::new();
     let mut saw_root = false;
     loop {
-        let event = read_event(&mut xml, &mut buffer).map_err(|error| {
-            budget
-                .error(XlsxErrorCode::InvalidWorkbook)
-                .with_cause(error)
-        })?;
+        let event = read_event(&mut xml, &mut buffer)
+            .map_err(|_| budget.error(XlsxErrorCode::InvalidWorkbook))?;
         let empty = matches!(event, Event::Empty(_));
         match event {
             Event::Start(element) | Event::Empty(element) => {
@@ -140,12 +138,7 @@ impl State {
         let invalid = || budget.error(XlsxErrorCode::InvalidWorkbook);
         match below_book(path).as_slice() {
             [b"sheetNames", b"sheetName"] => {
-                spend(
-                    &mut remaining.sheets,
-                    1,
-                    XlsxErrorCode::TooManySheets,
-                    budget,
-                )?;
+                spend(&mut remaining.sheets, 1, budget)?;
                 let name = attributes.unqualified("val").ok_or_else(invalid)?;
                 self.sheet_names.push(decode_xstring(name).into());
             }
@@ -170,16 +163,8 @@ impl State {
                     .and_then(|sheet| sheet.parse::<usize>().ok())
                     .ok_or_else(invalid)?;
                 let name = self.sheet_names.get(position).ok_or_else(invalid)?;
-                let name = SheetName::new(name.as_ref()).map_err(|error| {
-                    budget
-                        .error(XlsxErrorCode::InvalidWorkbook)
-                        .with_cause(error)
-                })?;
-                let id = SheetId::new(1).map_err(|error| {
-                    budget
-                        .error(XlsxErrorCode::InvalidWorkbook)
-                        .with_cause(error)
-                })?;
+                let name = SheetName::new(name.as_ref()).map_err(|_| invalid())?;
+                let id = SheetId::new(1).map_err(|_| invalid())?;
                 self.sheet = Some(PendingSheet {
                     position,
                     cells: SheetBuilder::new(id, name, SheetVisibility::Visible),
@@ -187,7 +172,7 @@ impl State {
                 });
             }
             [b"sheetDataSet", b"sheetData", b"row", b"cell"] => {
-                spend(&mut remaining.cells, 1, XlsxErrorCode::TooManyCells, budget)?;
+                spend(&mut remaining.cells, 1, budget)?;
                 // Value metadata means that the cell held something its value does not spell, such
                 // as a data type.
                 let address = attributes
@@ -264,12 +249,7 @@ impl State {
                     return Ok(());
                 };
                 if let Some(CellValue::Text(text)) = &value {
-                    spend(
-                        &mut remaining.text_bytes,
-                        text.len() as u64,
-                        XlsxErrorCode::TotalCellTextTooLarge,
-                        budget,
-                    )?;
+                    spend(&mut remaining.text_bytes, text.len() as u64, budget)?;
                 }
                 sheet
                     .cells
@@ -278,11 +258,7 @@ impl State {
                         Arc::new(CellContent::Literal(value.unwrap_or(CellValue::Blank))),
                         Arc::clone(&self.number_format),
                     )
-                    .map_err(|error| {
-                        budget
-                            .error(XlsxErrorCode::InvalidWorkbook)
-                            .with_cause(error)
-                    })?;
+                    .map_err(|_| budget.error(XlsxErrorCode::InvalidWorkbook))?;
             }
             _ => {}
         }
@@ -302,14 +278,9 @@ impl State {
     }
 }
 
-fn spend(
-    remaining: &mut u64,
-    amount: u64,
-    code: XlsxErrorCode,
-    budget: &XmlBudget,
-) -> Result<(), XlsxReadError> {
+fn spend(remaining: &mut u64, amount: u64, budget: &XmlBudget) -> Result<(), XlsxReadError> {
     *remaining = remaining
         .checked_sub(amount)
-        .ok_or_else(|| budget.error(code))?;
+        .ok_or_else(|| budget.error(XlsxErrorCode::InvalidWorkbook))?;
     Ok(())
 }

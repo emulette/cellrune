@@ -326,10 +326,8 @@ fn callable_shadow_from_scope_value(value: &ScopeValue) -> CallableShadow {
 impl Engine<'_> {
     /// Resolves one name-like expression under the dependency walk's shared scope rules.
     ///
-    /// Each dependency pass still owns its output and short-circuit policy. This helper only
-    /// centralizes the semantic boundary that must not drift between passes: bound/local names
-    /// are opaque, defined names are followed once, their bindings are cleared, and lookup
-    /// continues in the definition's scope with a fresh local-name stack.
+    /// Bound and local names are opaque; a defined name is followed once, with its bindings
+    /// cleared, and lookup continues in its scope with no local names.
     fn reachable_defined_name<'engine, 'scope>(
         &'engine self,
         context: EvalContext<'scope>,
@@ -391,21 +389,7 @@ impl Engine<'_> {
         crate::calculation::stack::grow(|| {
             builtin_invocation_arguments_are_reachable(callee, args, |name| {
                 if let Some(value) = context.binding(name) {
-                    return match value {
-                        ScopeValue::Callable(CallableValue::Lambda(closure)) => {
-                            CallableShadow::Callable(CallableArity::Between {
-                                fewest: closure.required_arguments,
-                                most: closure.parameters.len(),
-                            })
-                        }
-                        ScopeValue::Callable(CallableValue::Builtin(callable)) => {
-                            CallableShadow::Callable(CallableArity::Builtin(*callable))
-                        }
-                        ScopeValue::Missing
-                        | ScopeValue::Scalar(_)
-                        | ScopeValue::Array(_)
-                        | ScopeValue::Reference(_) => CallableShadow::DefinitelyNonCallable,
-                    };
+                    return callable_shadow_from_scope_value(value);
                 }
                 if is_local_name(name, local_names) {
                     return CallableShadow::Unknown;
@@ -1071,8 +1055,7 @@ impl Engine<'_> {
     ///
     /// A formula counts the edges it adds to the graph: one per node it waits for and one per
     /// member of each area it builds. An area another formula already built adds nothing but the
-    /// edge to it. A formula never counts more than the distinct formula cells it waits for, the
-    /// count before ranges were stored as shared areas.
+    /// edge to it. A formula never counts more than the distinct formula cells it waits for.
     fn collect_dependencies(
         &self,
         retain_graph: bool,

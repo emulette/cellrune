@@ -1,13 +1,9 @@
-//! Excel storage spelling for authored formula text.
+//! Excel storage spelling for authored formula text, which
+//! [`crate::FormulaText::from_user_input`] lists.
 //!
-//! Excel saves some authored syntax in a different spelling: future functions carry `_xlfn.`
-//! (`_xlfn._xlws.` for FILTER and SORT), LET and LAMBDA locals carry `_xlpm.`, an optional
-//! parameter `[y]` is declared as `_xlop.y`, a function passed as a LAMBDA argument carries
-//! `_xleta.`, `B1#` becomes `_xlfn.ANCHORARRAY(B1)`, and `@operand`
-//! becomes `_xlfn.SINGLE(operand)`, and a trim reference such as `A1:.B9` becomes
-//! `_xlfn.TRIMRANGE(A1:B9,2,2)`. The parser locates those spots and only that spelling is
-//! inserted, so numeric literals, whitespace, and every other character stay as authored.
-//! Re-printing the AST would normalize them.
+//! The parser locates the spots Excel spells differently and only that spelling is inserted, so
+//! numeric literals, whitespace, and every other character stay as authored. Re-printing the AST
+//! would normalize them.
 
 use std::borrow::Cow;
 
@@ -20,10 +16,8 @@ use super::functions::{
 };
 use super::lambda::{OPTIONAL_PARAMETER_PREFIX, is_local_name, optional_parameter};
 use super::parser::{TRIM_RANGE, parse_formula_with_limits};
-use super::scope::canonical_local_name;
+use super::scope::{LOCAL_PREFIX, canonical_local_name};
 use super::syntax::{NodeSpanTree, SourceSpan};
-
-const LOCAL_PREFIX: &str = "_xlpm.";
 
 /// Returns `authored` in Excel storage spelling.
 ///
@@ -210,13 +204,14 @@ impl StoragePlanner<'_> {
         for (index, (arg, node)) in args.iter().zip(nodes).enumerate() {
             match arg {
                 Expr::Name(name) if index < body => {
-                    if let Some(name) = optional_parameter(name) {
+                    let optional = optional_parameter(name);
+                    if optional.is_some() {
                         self.store_optional_parameter(node.span());
-                        self.scope.push(canonical_local_name(name));
                     } else {
                         self.prefix_local(name, node.span().start);
-                        self.scope.push(canonical_local_name(name));
                     }
+                    self.scope
+                        .push(canonical_local_name(optional.unwrap_or(name)));
                 }
                 _ => self.visit(arg, node, node.span().start),
             }

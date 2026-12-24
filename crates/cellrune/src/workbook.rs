@@ -2047,10 +2047,10 @@ impl WorkbookSnapshot {
         self
     }
 
-    /// Sets the stored cells of the workbooks this one links to, before anything calculates it.
-    pub(crate) fn with_external_books(mut self, external_books: Arc<ExternalBooks>) -> Self {
-        self.external_books = external_books;
-        self.semantic_fingerprint = OnceLock::new();
+    /// Sets the stored cells of the workbooks this one links to. Only for a snapshot just built,
+    /// which has cached no fingerprint or analysis.
+    pub(crate) fn with_external_books(mut self, external_books: ExternalBooks) -> Self {
+        self.external_books = Arc::new(external_books);
         self
     }
 

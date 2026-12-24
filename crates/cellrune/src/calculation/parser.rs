@@ -7,7 +7,9 @@ use super::functions::{
     DynamicFunction, Evaluator, builtin_callable, function_argument_is_callable,
     function_evaluator, storage_builtin_callable,
 };
-use super::lambda::{LocalNamePolicy, OPTIONAL_PARAMETER_PREFIX, validate_local_name};
+use super::lambda::{
+    LocalNamePolicy, OPTIONAL_PARAMETER_PREFIX, is_lambda_function, validate_local_name,
+};
 use super::lexer::{LexError, SpannedToken, Token, TrimMode, lex_spanned};
 use super::limits::SAFE_FORMULA_NESTING_DEPTH;
 use super::structured_reference::parse_structured_reference;
@@ -293,10 +295,6 @@ fn split_cell_ident(ident: &str) -> Option<(String, Option<u32>)> {
     }
     let row = rest.parse::<u32>().ok()?;
     (row > 0 && row <= EXCEL_MAX_ROWS).then_some((letters, Some(row)))
-}
-
-fn is_lambda_name(name: &str) -> bool {
-    declared_name_policy(name) == Some(LocalNamePolicy::Lambda)
 }
 
 /// The rule for the names a call of the function `name` declares, when it declares any.
@@ -1568,7 +1566,7 @@ fn normalize_callable_argument(expr: &mut Expr) {
 
 fn can_be_postfix_invoked(expr: &Expr) -> bool {
     match expr {
-        Expr::Call { name, .. } => is_lambda_name(name),
+        Expr::Call { name, .. } => is_lambda_function(name),
         Expr::BuiltinCallable(_) | Expr::QualifiedName { .. } => true,
         Expr::ExternalReference(reference) => {
             matches!(reference.target, ExternalReferenceTarget::DefinedName(_))

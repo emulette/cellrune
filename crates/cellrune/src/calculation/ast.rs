@@ -88,7 +88,7 @@ impl SheetPrefix {
             .map(|end| format!("{}:{}", self.name, end))
     }
 
-    /// Returns the offending name when this prefix addresses another workbook.
+    /// Returns the sheet name with its workbook prefix when this prefix addresses another workbook.
     ///
     /// Excel forbids `[` and `]` in sheet names, so a bracket in the sheet-name position is always
     /// an external-workbook prefix: the parser reads one as an `ExternalWorkbookReference`, and

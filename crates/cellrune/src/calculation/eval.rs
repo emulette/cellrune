@@ -1183,10 +1183,10 @@ impl<'scope> EvalContext<'scope> {
         }
     }
 
-    /// Whether the call about to read its arguments is to an Analysis ToolPak function, for which a
-    /// logical value, typed or referenced, is `#VALUE!` rather than a number or text (Windows Excel
-    /// 16.0.20326 `EDATE(TRUE,1)`, `ERF(A1)`). It holds for the values the function itself reads
-    /// with `Engine::eval_scalar`, not within the arguments' own expressions.
+    /// Sets whether the function about to read its arguments refuses logical values, as an Analysis
+    /// ToolPak function does: typed or referenced, one is `#VALUE!` rather than a number or text
+    /// (Windows Excel 16.0.20326 `EDATE(TRUE,1)`, `ERF(A1)`). It holds for the values the function
+    /// itself reads with `Engine::eval_scalar`, not within the arguments' own expressions.
     pub(super) const fn reading_toolpak_arguments(self, rejects_logicals: bool) -> Self {
         Self {
             rejects_logicals,

@@ -445,11 +445,8 @@ impl Engine<'_> {
                     .resolve_reference_value_expr(context, expr)?
                     .into_single_rect(),
                 Expr::Range { start, end } => {
-                    // A sheet span is not a rectangle the range operator can join. Excel reports the
-                    // same `#VALUE!` it gives a range whose endpoints sit on different sheets, and the
-                    // capability scanner classifies this position with `ARRAY_EXPRESSION_POLICY`, so
-                    // answering with the engine-capability `Unsupported` here would make the scanner
-                    // and the evaluator disagree.
+                    // A sheet span is not a rectangle the range operator can join; Excel gives
+                    // `#VALUE!`, as for endpoints on different sheets.
                     let start = self.resolve_reference_value_expr(context, start)?;
                     let end = self.resolve_reference_value_expr(context, end)?;
                     range_reference_rect(&start, &end)

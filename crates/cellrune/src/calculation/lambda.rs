@@ -176,7 +176,8 @@ fn conflicts_with_a1_reference(name: &str) -> bool {
     column.is_some_and(|column| column <= EXCEL_MAX_COLUMNS) && row <= EXCEL_MAX_ROWS
 }
 
-/// Whether `name` is `R` or `C` with the number of a row or a column, or `RC` with that of a column.
+/// Whether `name` is `R` or `C` with the number of a row or a column, or `RC` with that of a
+/// column.
 fn is_r1c1_line(name: &str) -> bool {
     let upper = name.to_ascii_uppercase();
     let (number, count) =
@@ -303,7 +304,7 @@ pub(super) fn definition_from_args(args: &[Expr]) -> Option<LambdaDefinition<'_>
     })
 }
 
-fn is_lambda_function(name: &str) -> bool {
+pub(super) fn is_lambda_function(name: &str) -> bool {
     function_evaluator(name) == Some(Evaluator::Dynamic(DynamicFunction::Lambda))
 }
 

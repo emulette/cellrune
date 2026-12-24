@@ -33,7 +33,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
 use std::io::{Cursor, Read, Seek};
 use std::path::Path;
-use std::sync::Arc;
 
 use self::phonetic::PhoneticReadBudget;
 use self::shared_strings::SharedStrings;
@@ -374,7 +373,7 @@ pub(super) fn read_xlsx_with_identity<R: Read + Seek>(
             .at_source(workbook_part.source_id())
             .with_cause(error)
     })?
-    .with_external_books(Arc::new(external_books));
+    .with_external_books(external_books);
     Ok(ReadWorkbook {
         workbook,
         presentation,

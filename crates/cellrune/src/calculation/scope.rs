@@ -167,12 +167,15 @@ pub(super) fn scope_value<'scope>(
         .map(ScopeEntry::value)
 }
 
+/// The spelling a `LET` or `LAMBDA` local has in stored text.
+pub(super) const LOCAL_PREFIX: &str = "_xlpm.";
+
 pub(super) fn canonical_local_name(name: &str) -> String {
     local_name_base(name).to_lowercase()
 }
 
 fn local_name_base(name: &str) -> &str {
-    name.get(..6)
-        .filter(|prefix| prefix.eq_ignore_ascii_case("_xlpm."))
-        .map_or(name, |_| &name[6..])
+    name.split_at_checked(LOCAL_PREFIX.len())
+        .filter(|(prefix, _)| prefix.eq_ignore_ascii_case(LOCAL_PREFIX))
+        .map_or(name, |(_, base)| base)
 }
