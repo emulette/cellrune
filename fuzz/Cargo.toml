@@ -9,7 +9,7 @@ license = "MIT OR Apache-2.0"
 cargo-fuzz = true
 
 [dependencies]
-cellrune = { version = "=0.2.2", path = "../crates/cellrune" }
+cellrune = { version = "=0.3.0", path = "../crates/cellrune" }
 # The fuzz graph is excluded from the workspace and always built --locked. This pins the one
 # version the fuzz targets run with; it is a tool input, not a compatibility floor.
 libfuzzer-sys = "=0.4.13"

@@ -5,6 +5,6 @@ edition = "2024"
 publish = false
 
 [dependencies]
-cellrune = { version = "=0.2.2", path = "../../target/package/cellrune-0.2.2" }
+cellrune = { version = "=0.3.0", path = "../../target/package/cellrune-0.3.0" }
 
 [workspace]

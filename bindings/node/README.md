@@ -21,7 +21,7 @@ exact; that maximum means at least that many calls. Use bigint arithmetic and
 ## Install
 
 ```console
-npm install @cellrune/node@0.2.2
+npm install @cellrune/node@0.3.0
 ```
 
 ## CommonJS

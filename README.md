@@ -22,14 +22,14 @@ file, and everything CellRune did not change is copied as it was.
 ## Install
 
 ```bash
-python -m pip install "cellrune==0.2.2"   # Python
-npm install "@cellrune/node@0.2.2"        # Node.js
-cargo add cellrune@0.2.2                  # Rust
+python -m pip install "cellrune==0.3.0"   # Python
+npm install "@cellrune/node@0.3.0"        # Node.js
+cargo add cellrune@0.3.0                  # Rust
 ```
 
-The 0.2.2 release line targets Python 3.10 through 3.14 and Node.js 22 or newer, with prebuilt
+The 0.3.0 release line targets Python 3.10 through 3.14 and Node.js 22 or newer, with prebuilt
 wheels and npm packages for Windows, macOS and Linux, so neither needs a Rust toolchain.
-The CellRune Rust crate 0.2.2 requires Rust 1.88 or newer. The MCP server is a separate download;
+The CellRune Rust crate 0.3.0 requires Rust 1.88 or newer. The MCP server is a separate download;
 see [MCP server](#mcp-server).
 
 ## Quick start
@@ -75,7 +75,7 @@ try {
 
 ```toml
 [dependencies]
-cellrune = "0.2.2"
+cellrune = "0.3.0"
 ```
 
 ```rust

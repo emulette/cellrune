@@ -21,8 +21,8 @@ todo = "deny"
 unimplemented = "deny"
 
 [dependencies]
-cellrune-binding-support = { path = "../common", version = "=0.2.2" }
-cellrune-interop = { path = "../../crates/cellrune-interop", version = "=0.2.2" }
+cellrune-binding-support = { path = "../common", version = "=0.3.0" }
+cellrune-interop = { path = "../../crates/cellrune-interop", version = "=0.3.0" }
 napi.workspace = true
 napi-derive.workspace = true
 serde.workspace = true

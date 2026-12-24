@@ -4,15 +4,15 @@
 > `cellrune`, Python package `cellrune`, Node.js package `@cellrune/node`, and a local MCP
 > server `cellrune-mcp` (MCP Registry: `io.github.emulette/cellrune`).
 
-This file describes CellRune 0.2.2. It is an index for coding agents: it holds the quick start, the
+This file describes CellRune 0.3.0. It is an index for coding agents: it holds the quick start, the
 rules that span several types or languages, and links to the reference that has the details.
 
 ## Install
 
 ```bash
-python -m pip install "cellrune==0.2.2"   # Python 3.10-3.14
-npm install "@cellrune/node@0.2.2"        # Node.js 22 or newer
-cargo add cellrune@0.2.2                  # Rust 1.88 or newer
+python -m pip install "cellrune==0.3.0"   # Python 3.10-3.14
+npm install "@cellrune/node@0.3.0"        # Node.js 22 or newer
+cargo add cellrune@0.3.0                  # Rust 1.88 or newer
 ```
 
 The MCP server is a download, not a package: `cellrune-mcp-<version>.mcpb` for Claude Desktop or a
@@ -75,7 +75,7 @@ Rust:
 
 ```toml
 [dependencies]
-cellrune = "0.2.2"
+cellrune = "0.3.0"
 ```
 
 ```rust
