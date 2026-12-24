@@ -1,9 +1,9 @@
 use crate::{
-    CalculationHints, CellAddress, CellContent, CellRange, CellValue, DateSystem, DefinedName,
-    DefinedNameScope, EditBatch, FiniteNumber, FormulaCell, FormulaDialect, FormulaMetadata,
-    FormulaText, NumberFormat, Provenance, SavedResult, Sheet, SheetAutoFilter, SheetId, SheetName,
-    SheetVisibility, Table, TableColumn, TableId, TableName, TableType, ValidationError,
-    WorkbookChange, WorkbookDraft, WorkbookSnapshot, WorkbookSource,
+    CalculationHints, CellAddress, CellContent, CellRange, CellValue, DateSystem, EditBatch,
+    FiniteNumber, FormulaCell, FormulaDialect, FormulaMetadata, FormulaText, NumberFormat,
+    Provenance, SavedResult, Sheet, SheetAutoFilter, SheetId, SheetName, SheetVisibility, Table,
+    TableColumn, TableId, TableName, ValidationError, WorkbookChange, WorkbookDraft,
+    WorkbookSnapshot, WorkbookSource,
 };
 
 fn address(value: &str) -> CellAddress {
@@ -171,36 +171,6 @@ fn new_table_columns_need_a_text_header_and_free_cells_or_nothing_changes() {
         ),
         (
             draft(|sheet| {
-                let headerless = Table::new(
-                    TableId::new(1).expect("table ID"),
-                    TableName::new("Sales").expect("table name"),
-                    TableName::new("Sales").expect("display name"),
-                    range("B1", "C3"),
-                    0,
-                    0,
-                    vec![
-                        TableColumn::new(1, "Item", None).expect("column"),
-                        TableColumn::new(2, "Amount", None).expect("column"),
-                    ],
-                )
-                .expect("header-less table");
-                replace_table(sheet, headerless);
-            }),
-            widen_table("D3"),
-            ValidationError::UnsupportedTableAuthoringMetadata { table_id: 1 },
-        ),
-        (
-            draft(|sheet| {
-                let query = table(1, "Sales", range("B1", "C3"), 0)
-                    .try_with_metadata(TableType::QueryTable, true, None, None, None, None)
-                    .expect("query table");
-                replace_table(sheet, query);
-            }),
-            widen_table("D3"),
-            ValidationError::UnsupportedTableAuthoringMetadata { table_id: 1 },
-        ),
-        (
-            draft(|sheet| {
                 let mut tables = sheet.tables().to_vec();
                 tables.push(table(2, "Other", range("E1", "F3"), 0));
                 sheet.set_tables(tables);
@@ -311,60 +281,4 @@ fn widening_a_totals_table_requires_only_an_empty_totals_cell() {
     assert_eq!((added.id(), added.name()), (3, "Margin"));
     assert!(added.calculated_column_formula().is_none());
     assert!(added.totals_row_function().is_none());
-}
-
-#[test]
-fn setting_the_current_table_range_changes_nothing() {
-    let mut draft = draft(|_| {});
-    let revision = draft.semantic_revision();
-    let receipt = draft
-        .apply_changes(EditBatch::new([widen_table("C3")]))
-        .expect("same range");
-    assert_eq!(receipt.result_revision(), revision);
-    assert!(receipt.changed_table_ids().is_empty());
-}
-
-#[test]
-fn a_changed_sheet_auto_filter_moves_only_its_own_filter_database_name() {
-    let mut draft = draft(|sheet| filter_on(sheet, "E1", "F3"));
-    let sheet = SheetId::new(1).expect("sheet ID");
-    let name = |scope, formula: &str| {
-        DefinedName::new(
-            "_xlnm._FilterDatabase",
-            scope,
-            FormulaText::from_xlsx(formula).expect("formula"),
-            true,
-        )
-        .expect("defined name")
-    };
-    draft
-        .set_defined_name(name(DefinedNameScope::Sheet(sheet), "Data!$E$1:$F$3"))
-        .expect("sheet filter database");
-    draft
-        .set_defined_name(name(DefinedNameScope::Workbook, "Data!$E$1:$F$3"))
-        .expect("workbook-scoped look-alike");
-
-    let receipt = draft
-        .apply_changes(EditBatch::new([set_filter("E1", "H3")]))
-        .expect("change filter");
-
-    assert!(receipt.topology_changed());
-    let formulas = draft
-        .workbook()
-        .defined_names()
-        .iter()
-        .map(|name| (name.scope(), name.formula().as_str(), name.hidden()))
-        .collect::<Vec<_>>();
-    assert_eq!(
-        formulas,
-        [
-            (DefinedNameScope::Sheet(sheet), "Data!$E$1:$H$3", true),
-            (DefinedNameScope::Workbook, "Data!$E$1:$F$3", true),
-        ]
-    );
-    let filter = draft.workbook().sheets()[0]
-        .auto_filter()
-        .expect("sheet auto-filter");
-    assert_eq!(filter.range(), range("E1", "H3"));
-    assert_eq!(filter.filter_column_ids(), [0]);
 }

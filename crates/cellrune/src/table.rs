@@ -877,14 +877,14 @@ impl Table {
         &mut self.columns
     }
 
-    pub(crate) fn resize_data_rows(
-        &mut self,
-        first_data_row: crate::Row,
-        last_data_row: crate::Row,
-    ) -> Result<(), ()> {
-        let start_row = first_data_row
+    /// Makes `last_data_row`, which is not above the first data row, the table's last data row.
+    pub(crate) fn resize_data_rows(&mut self, last_data_row: crate::Row) -> Result<(), ()> {
+        let first_data_row = self
+            .range
+            .start()
+            .row()
             .get()
-            .checked_sub(self.header_row_count)
+            .checked_add(self.header_row_count)
             .and_then(|row| crate::Row::new(row).ok())
             .ok_or(())?;
         let end_row = last_data_row
@@ -898,7 +898,7 @@ impl Table {
             crate::CellAddress::new(last_data_row, self.range.end().column()),
         );
         let new_range = CellRange::from_ordered(
-            crate::CellAddress::new(start_row, self.range.start().column()),
+            self.range.start(),
             crate::CellAddress::new(end_row, self.range.end().column()),
         );
         match old_data_range {
@@ -1632,7 +1632,7 @@ mod tests {
             .expect("valid row- and column-oriented sort metadata");
 
         table
-            .resize_data_rows(Row::new(2).expect("first"), Row::new(5).expect("last"))
+            .resize_data_rows(Row::new(5).expect("last"))
             .expect("resize with both sort orientations");
 
         let row_sort = table

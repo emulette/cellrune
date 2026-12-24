@@ -1,6 +1,6 @@
 use crate::{
-    CellAddress, CellRange, CellValue, DefinedNameScope, EditBatch, SheetId, ValidationError,
-    WorkbookChange, WorkbookDraft,
+    CellAddress, CellRange, CellValue, DefinedName, DefinedNameScope, EditBatch, FormulaText,
+    SheetId, ValidationError, WorkbookChange, WorkbookDraft,
 };
 
 fn range(value: &str) -> CellRange {
@@ -56,6 +56,17 @@ fn a_sheet_filter_is_created_changed_and_removed_with_its_filter_database_name()
         filter_database(&draft, sheet),
         Some(("Sheet1!$A$1:$B$4".to_owned(), true))
     );
+    // A workbook-scoped name spelled alike is not the filter's.
+    let look_alike = DefinedName::new(
+        "_xlnm._FilterDatabase",
+        DefinedNameScope::Workbook,
+        FormulaText::from_xlsx("Sheet1!$A$1:$B$4").expect("formula"),
+        true,
+    )
+    .expect("defined name");
+    draft
+        .set_defined_name(look_alike.clone())
+        .expect("workbook-scoped look-alike");
 
     draft
         .apply_changes(EditBatch::new([WorkbookChange::set_sheet_auto_filter(
@@ -91,6 +102,7 @@ fn a_sheet_filter_is_created_changed_and_removed_with_its_filter_database_name()
             .is_none()
     );
     assert_eq!(filter_database(&draft, sheet), None);
+    assert_eq!(draft.workbook().defined_names(), [look_alike]);
 }
 
 #[test]

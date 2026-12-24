@@ -1,4 +1,5 @@
-//! Reference rewrites for structural edits of a sheet's grid and for copied formulas.
+//! Reference rewrites for structural edits of a sheet's grid, for changes of a table's data rows,
+//! and for copied formulas.
 //!
 //! A grid edit moves the cells a reference names, so the reference body is rewritten by the
 //! range rule of [`GridEdit`]; a reference whose cells are deleted becomes `#REF!`. A copy shifts

@@ -565,10 +565,7 @@ fn table_rename_column_rename_and_resize_are_one_stable_atomic_vertical() {
     assert_eq!(table.display_name().as_str(), "Orders");
     assert_eq!(table.columns()[1].column_id(), column_id);
     assert_eq!(table.columns()[1].name(), "Gross.Amount");
-    assert_eq!(
-        table.range(),
-        CellRange::new(address("A1"), address("B6")).expect("range")
-    );
+    assert_eq!(table.range(), range("A1", "B6"));
     assert_eq!(
         table.columns()[1]
             .calculated_column_formula()
@@ -639,10 +636,7 @@ fn table_rename_column_rename_and_resize_are_one_stable_atomic_vertical() {
     let reopened_table = reopened.workbook().table_by_id(table_id).expect("table");
     assert_eq!(reopened_table.display_name().as_str(), "Orders");
     assert_eq!(reopened_table.columns()[1].name(), "Gross.Amount");
-    assert_eq!(
-        reopened_table.range(),
-        CellRange::new(address("A1"), address("B6")).expect("range")
-    );
+    assert_eq!(reopened_table.range(), range("A1", "B6"));
 }
 
 #[test]
@@ -699,10 +693,7 @@ fn table_resize_shrinks_without_deleting_cells_outside_the_new_range() {
         .expect("shrink");
 
     let table = draft.workbook().table_by_id(table_id).expect("table");
-    assert_eq!(
-        table.range(),
-        CellRange::new(address("A1"), address("B3")).expect("range")
-    );
+    assert_eq!(table.range(), range("A1", "B3"));
     let sheet = draft.workbook().sheet_by_id(sheet_id).expect("sheet");
     assert!(matches!(
         sheet.cell(address("A3")).expect("new total").content(),
@@ -742,10 +733,7 @@ fn header_only_table_can_expand_and_materialize_calculated_columns() {
         .expect("expand empty table");
     assert_eq!(receipt.changed_table_ids(), [table_id]);
     let table = draft.workbook().table_by_id(table_id).expect("table");
-    assert_eq!(
-        table.range(),
-        CellRange::new(address("A1"), address("B3")).expect("range")
-    );
+    assert_eq!(table.range(), range("A1", "B3"));
     let sheet = draft.workbook().sheets().first().expect("sheet");
     for cell in ["B2", "B3"] {
         assert_eq!(

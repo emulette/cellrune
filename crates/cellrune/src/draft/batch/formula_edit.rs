@@ -231,6 +231,9 @@ pub(super) fn rewrite_workbook_formulas(
                 resized.insert(address);
             }
         }
+        if resized.is_empty() {
+            continue;
+        }
         // Of the formulas a shared group fills down, only some may cover the table's data rows.
         for address in sheet.normalize_shared_formula_groups(&resized) {
             mark_upsert(state.mutations, sheet.id(), address, false);

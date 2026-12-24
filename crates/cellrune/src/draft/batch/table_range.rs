@@ -73,7 +73,6 @@ pub(super) fn set_table_range(
         }
         .into());
     }
-    let mut changed = false;
 
     if first_column != current.start().column() || last_column != current.end().column() {
         // Filter criteria and sort state name columns, which a removed column would leave stale.
@@ -121,7 +120,6 @@ pub(super) fn set_table_range(
             CellAddress::new(current.end().row(), last_column),
         );
         sheets[sheet_index].tables_mut()[table_index].narrow_columns(narrowed, kept);
-        changed = true;
     }
 
     if range.start().column() != first_column || range.end().column() != last_column {
@@ -129,8 +127,7 @@ pub(super) fn set_table_range(
             CellAddress::new(current.start().row(), range.start().column()),
             CellAddress::new(current.end().row(), range.end().column()),
         );
-        widen_table_columns(sheets, locations, table_id, widened)?;
-        changed = true;
+        widen_table_columns(&mut sheets[sheet_index], table_index, widened)?;
     }
 
     let old_last_data_row = current.end().row().get() - table.totals_row_count();
@@ -167,35 +164,29 @@ pub(super) fn set_table_range(
             },
         )?;
         resize_validations(&mut sheets[sheet_index], rows, &sheet_name, rewrite_budget)?;
-    }
-
-    let first_data_row = Row::new(first_data_row)?;
-    let last_data_row = Row::new(last_data_row)?;
-    changed |= resize_table_rows(
-        sheets,
-        TableResizeEdit {
-            state: super::table_edit::TableEditState {
-                mutations: &mut *state.mutations,
-                changed_cells: &mut *state.changed_cells,
-                calculation_changed_cells: &mut *state.calculation_changed_cells,
-                touched_sheets: &mut *state.touched_sheets,
-                changed_table_ids: &mut *state.changed_table_ids,
-                presentation: state.presentation,
-                source: state.source,
+        resize_table_rows(
+            sheets,
+            TableResizeEdit {
+                state: super::table_edit::TableEditState {
+                    mutations: &mut *state.mutations,
+                    changed_cells: &mut *state.changed_cells,
+                    calculation_changed_cells: &mut *state.calculation_changed_cells,
+                    touched_sheets: &mut *state.touched_sheets,
+                    changed_table_ids: &mut *state.changed_table_ids,
+                    presentation: state.presentation,
+                    source: state.source,
+                },
+                locations,
+                rewrite_budget,
+                materialization_budget,
             },
-            locations,
-            rewrite_budget,
-            materialization_budget,
-        },
-        table_id,
-        first_data_row,
-        last_data_row,
-    )?;
-    if changed {
-        state.changed_table_ids.insert(table_id);
-        state.touched_sheets.insert(sheets[sheet_index].id());
+            table_id,
+            Row::new(last_data_row)?,
+        )?;
     }
-    Ok(changed)
+    state.changed_table_ids.insert(table_id);
+    state.touched_sheets.insert(sheets[sheet_index].id());
+    Ok(true)
 }
 
 /// Resizes the ranges of the table sheet's data validations that cover the table's data rows, and

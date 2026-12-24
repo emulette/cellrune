@@ -1,4 +1,3 @@
-use crate::workbook::{NonWorksheetTabs, WorkbookSnapshotInput};
 use crate::{
     CalculationHints, CellAddress, CellContent, CellRange, CellValue, DataValidation,
     DataValidationType, DateSystem, DefinedName, DefinedNameScope, EditBatch, FormulaCell,
@@ -17,7 +16,9 @@ fn range(value: &str) -> CellRange {
     CellRange::new(address(start), address(end)).expect("range")
 }
 
-const TABLE: fn() -> TableId = || TableId::new(1).expect("table ID");
+fn table_id() -> TableId {
+    TableId::new(1).expect("table ID")
+}
 
 /// The Excel probe: `T` at A1:C4 with columns `a`, `b`, and `c`, read from column H.
 fn draft() -> WorkbookDraft {
@@ -32,7 +33,7 @@ fn draft_with(table_range: &str, calculated: Option<&str>) -> WorkbookDraft {
 
 fn table(table_range: &str, header_row_count: u32, calculated: Option<&str>) -> Table {
     Table::new(
-        TABLE(),
+        table_id(),
         TableName::new("T").expect("name"),
         TableName::new("T").expect("display name"),
         range(table_range),
@@ -81,28 +82,23 @@ fn draft_of(table: Table) -> WorkbookDraft {
         ("H4", "T[[#Headers],[c]]"),
         ("H5", "SUM(T[a])"),
     ] {
-        put(
-            cell,
-            CellContent::Formula(FormulaCell::new(
-                FormulaDialect::ExcelA1,
-                FormulaText::from_xlsx(formula).expect("formula"),
-                SavedResult::Missing,
-                FormulaMetadata::Normal,
-            )),
-        );
+        put(cell, formula_cell(formula, FormulaMetadata::Normal));
     }
     sheet.set_tables(vec![table]);
+    draft_from(vec![sheet], Vec::new())
+}
+
+fn draft_from(sheets: Vec<Sheet>, defined_names: Vec<DefinedName>) -> WorkbookDraft {
     WorkbookDraft::from_snapshot_for_test(
-        WorkbookSnapshot::new_with_input(WorkbookSnapshotInput {
-            sheets: vec![sheet],
-            non_worksheet_tabs: NonWorksheetTabs::default(),
-            defined_names: Vec::new(),
-            diagnostics: Vec::new(),
-            date_system: DateSystem::Excel1900,
-            calculation_hints: CalculationHints::default(),
-            source: WorkbookSource::default(),
-            provenance: Provenance::new(crate::ProviderIdentity::writer(), None),
-        })
+        WorkbookSnapshot::new_with_metadata(
+            sheets,
+            defined_names,
+            Vec::new(),
+            DateSystem::Excel1900,
+            CalculationHints::default(),
+            WorkbookSource::default(),
+            Provenance::new(crate::ProviderIdentity::writer(), None),
+        )
         .expect("workbook"),
     )
 }
@@ -136,7 +132,7 @@ fn columns(draft: &WorkbookDraft) -> (CellRange, Vec<String>) {
 
 fn set(draft: &mut WorkbookDraft, target: &str) -> Result<crate::EditReceipt, ValidationError> {
     draft.apply_changes(EditBatch::new([WorkbookChange::set_table_range(
-        TABLE(),
+        table_id(),
         range(target),
     )]))
 }
@@ -148,7 +144,7 @@ fn removing_a_table_column_turns_references_that_name_it_into_ref_errors() {
     let mut draft = draft();
     let receipt = set(&mut draft, "A1:B4").expect("shrink");
     assert!(receipt.topology_changed());
-    assert_eq!(receipt.changed_table_ids(), [TABLE()]);
+    assert_eq!(receipt.changed_table_ids(), [table_id()]);
     assert_eq!(
         formulas(&draft),
         [
@@ -312,7 +308,7 @@ fn covered_draft(
     }
     first.set_tables(vec![
         Table::new(
-            TABLE(),
+            table_id(),
             TableName::new("T").expect("name"),
             TableName::new("T").expect("display name"),
             range(table),
@@ -338,19 +334,7 @@ fn covered_draft(
             .expect("defined name")
         })
         .collect();
-    WorkbookDraft::from_snapshot_for_test(
-        WorkbookSnapshot::new_with_input(WorkbookSnapshotInput {
-            sheets: vec![first, sheet(2, "S2", 1, on_s2)],
-            non_worksheet_tabs: NonWorksheetTabs::default(),
-            defined_names,
-            diagnostics: Vec::new(),
-            date_system: DateSystem::Excel1900,
-            calculation_hints: CalculationHints::default(),
-            source: WorkbookSource::default(),
-            provenance: Provenance::new(crate::ProviderIdentity::writer(), None),
-        })
-        .expect("workbook"),
-    )
+    draft_from(vec![first, sheet(2, "S2", 1, on_s2)], defined_names)
 }
 
 /// The formulas in column J of `S1` and column A of `S2`, and the defined names.
@@ -577,7 +561,7 @@ fn undoing_a_row_change_brings_back_what_it_changed_and_nothing_else() {
     let last = Row::new(3).expect("row");
     let sheet = original.workbook().sheets()[0].id();
     for change in [
-        WorkbookChange::set_table_range(TABLE(), range("A1:B5")),
+        WorkbookChange::set_table_range(table_id(), range("A1:B5")),
         WorkbookChange::delete_rows(sheet, last, last).expect("deletion"),
     ] {
         let mut draft = original.clone();

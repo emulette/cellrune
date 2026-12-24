@@ -26,8 +26,9 @@ use crate::{
 /// Applied as one batch to the workbook the batch produced, [`Self::changes`] bring back its
 /// cells, formulas, number and cell formats, merged ranges, defined names, sheet names, visibility,
 /// and tab colors, table names and data rows, row heights, column widths, hidden rows and columns,
-/// outlines, hyperlinks, and notes, and the data validation rules of a sheet a data validation edit
-/// or a change of a table's rows changed. [`Self::unrestored`] lists the content they cannot bring back.
+/// outlines, hyperlinks, and notes, and a sheet's data validation rules when the batch edited them
+/// or changed the rows of a table there. [`Self::unrestored`] lists the content they cannot bring
+/// back.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EditInverse {
     changes: Vec<WorkbookChange>,

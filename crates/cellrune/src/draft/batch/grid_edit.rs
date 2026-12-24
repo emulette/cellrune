@@ -646,8 +646,8 @@ fn inserted_table_columns(
     Ok((columns, headers))
 }
 
-/// Rewrites the formulas of a data validation on another sheet, which name the edited sheet only
-/// when qualified. Returns `None` when neither formula changes.
+/// Rewrites the formulas of a data validation as `request` says. Returns `None` when neither
+/// changes.
 pub(super) fn rewritten_validation(
     validation: &DataValidation,
     request: &FormulaRewriteRequest<'_>,

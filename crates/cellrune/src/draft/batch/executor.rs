@@ -43,9 +43,9 @@ use crate::calculation::formula_rewrite::{
 };
 use crate::workbook::{NonWorksheetTabs, WorkbookBuildError, WorkbookSnapshotInput};
 use crate::{
-    CalculationCellId, CellContent, CellRange, CellValue, FormulaCell, FormulaDialect,
-    FormulaMetadata, SavedResult, Sheet, SheetAutoFilter, SheetId, SheetVisibility, Table,
-    TableColumnName, TableId, ValidationError, WorkbookSnapshot,
+    CalculationCellId, CellContent, CellValue, FormulaCell, FormulaDialect, FormulaMetadata,
+    SavedResult, Sheet, SheetAutoFilter, SheetId, SheetVisibility, TableColumnName,
+    ValidationError, WorkbookSnapshot,
 };
 
 impl WorkbookDraft {
@@ -989,7 +989,9 @@ impl WorkbookDraft {
                     semantic_changed = true;
                 }
                 WorkbookChange::SetTableRange { table_id, range } => {
-                    let previous = table_range(&sheets, *table_id);
+                    let previous = table_locations.get(table_id).map(|&(sheet, table)| {
+                        (sheets[sheet].id(), sheets[sheet].tables()[table].range())
+                    });
                     if set_table_range(
                         &mut sheets,
                         &mut defined_names,
@@ -1011,17 +1013,13 @@ impl WorkbookDraft {
                         *table_id,
                         *range,
                     )? {
-                        inverse_seed
-                            .steps
-                            .extend(previous.map(|range| UndoStep::TableRange {
+                        if let Some((sheet_id, range)) = previous {
+                            inverse_seed.steps.push(UndoStep::TableRange {
                                 table_id: *table_id,
                                 range,
-                            }));
-                        inverse_seed.validation_sheets.extend(
-                            table_locations
-                                .get(table_id)
-                                .map(|(sheet, _)| sheets[*sheet].id()),
-                        );
+                            });
+                            inverse_seed.validation_sheets.insert(sheet_id);
+                        }
                         table_formula_locations =
                             super::formula_edit::table_formula_locations(&sheets, rewrite_budget)?;
                         workbook_changed = true;
@@ -1506,15 +1504,6 @@ fn tab_position(
         .iter()
         .position(|tab| tab.id == sheet_id)
         .unwrap_or(0)
-}
-
-/// Returns the range of a table, when a sheet holds it.
-fn table_range(sheets: &[Sheet], table_id: TableId) -> Option<CellRange> {
-    sheets
-        .iter()
-        .flat_map(Sheet::tables)
-        .find(|table| table.id() == table_id)
-        .map(Table::range)
 }
 
 /// Whether `change` deletes, copies, imports, or moves a sheet, which moves the sheets after it.

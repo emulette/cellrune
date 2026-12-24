@@ -229,16 +229,15 @@ pub(super) fn rename_table_column(
     Ok(true)
 }
 
-/// Changes the data rows of a table to `first_data_row..=last_data_row`, filling calculated columns
-/// down and moving the totals row, and reports whether they changed. The caller has checked that the
-/// rows are in order, below the header, and that the table has at most one header and totals row.
+/// Moves the last data row of a table, filling calculated columns down and moving the totals row.
+/// The caller has checked that the row is another one than now and not above the first data row,
+/// and that the table has at most one header and totals row.
 pub(super) fn resize_table_rows(
     sheets: &mut [Sheet],
     edit: TableResizeEdit<'_, '_, '_>,
     table_id: TableId,
-    first_data_row: Row,
     last_data_row: Row,
-) -> Result<bool, BatchExecutionError> {
+) -> Result<(), BatchExecutionError> {
     let TableResizeEdit {
         mut state,
         locations,
@@ -248,18 +247,12 @@ pub(super) fn resize_table_rows(
     rewrite_budget.check_cancelled()?;
     let (sheet_index, table_index) = table_location(locations, table_id)?;
     let old_table = sheets[sheet_index].tables()[table_index].clone();
-    if old_table.data_range().is_some_and(|old_data_range| {
-        old_data_range.start().row() == first_data_row
-            && old_data_range.end().row() == last_data_row
-    }) {
-        return Ok(false);
-    }
     let mut resized = old_table.clone();
-    resized
-        .resize_data_rows(first_data_row, last_data_row)
-        .map_err(|()| ValidationError::UnsupportedTableAuthoringMetadata {
+    resized.resize_data_rows(last_data_row).map_err(|()| {
+        ValidationError::UnsupportedTableAuthoringMetadata {
             table_id: table_id.get(),
-        })?;
+        }
+    })?;
     for other in sheets[sheet_index].tables() {
         if other.id() != table_id && ranges_overlap(resized.range(), other.range()) {
             return Err(ValidationError::OverlappingTables {
@@ -322,8 +315,7 @@ pub(super) fn resize_table_rows(
         },
     )?;
     sheets[sheet_index].tables_mut()[table_index] = resized;
-    state.changed_table_ids.insert(table_id);
-    Ok(true)
+    Ok(())
 }
 
 /// Returns the table column whose header cell is `address`.
@@ -440,22 +432,6 @@ fn visit_resize_materialization_targets(
     mut visit: impl FnMut(CellAddress, ResizeTarget) -> Result<(), BatchExecutionError>,
 ) -> Result<(), BatchExecutionError> {
     budget.check_cancelled()?;
-    if resized.header_row_count() > 0
-        && resized.range().start().row() != old_table.range().start().row()
-    {
-        for (index, column) in resized.columns().iter().enumerate() {
-            budget.check_cancelled()?;
-            if charge_targets {
-                budget.charge_cell()?;
-            }
-            visit(
-                address_for_column(resized, resized.range().start().row(), index),
-                ResizeTarget::Write(CellContent::Literal(CellValue::Text(
-                    column.name().to_owned(),
-                ))),
-            )?;
-        }
-    }
     // When the totals row moves down, its old row becomes a data row: calculated columns below
     // replace its formulas and the other cells are emptied, so no totals formula is left inside
     // the table to reference itself. A totals row that moves up leaves its old row outside the
@@ -517,8 +493,7 @@ fn visit_resize_materialization_targets(
     let first_data_row = data_range.start().row().get();
     for row in data_range.start().row().get()..=data_range.end().row().get() {
         budget.check_cancelled()?;
-        if row >= old_table.range().start().row().get()
-            && row <= old_table.range().end().row().get()
+        if row <= old_table.range().end().row().get()
             && old_totals_row_becomes_data.is_none_or(|old_totals_row| old_totals_row.get() != row)
         {
             continue;

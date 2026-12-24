@@ -1,10 +1,12 @@
 use super::table_edit::ranges_overlap;
-use super::widen_edit::{FILTER_DATABASE_NAME, absolute_a1, align_filter_database_name};
 use crate::calculation::formula_rewrite::sheet_name_needs_quotes;
 use crate::{
-    CellRange, DefinedName, DefinedNameScope, FormulaText, Sheet, SheetAutoFilter, ValidationError,
-    case_insensitive_eq,
+    CellAddress, CellRange, DefinedName, DefinedNameScope, FormulaText, Sheet, SheetAutoFilter,
+    ValidationError, case_insensitive_eq,
 };
+
+/// The hidden sheet-scoped name Excel keeps equal to the sheet-level auto-filter range.
+const FILTER_DATABASE_NAME: &str = "_xlnm._FilterDatabase";
 
 /// What a sheet autoFilter edit changed.
 pub(super) struct AutoFilterEdit {
@@ -66,11 +68,11 @@ pub(super) fn set_sheet_auto_filter(
         |filter| filter.respanned(range),
     );
     sheet.set_auto_filter(Some(filter));
-    if defined_names
-        .iter()
-        .any(|name| filter_database(name, sheet))
+    if let Some(name) = defined_names
+        .iter_mut()
+        .find(|name| filter_database(name, sheet))
     {
-        let names_changed = align_filter_database_name(sheet, defined_names)?;
+        let names_changed = align_filter_database_name(name, range)?;
         return Ok(AutoFilterEdit {
             filter_changed: true,
             names_changed,
@@ -96,6 +98,44 @@ pub(super) fn set_sheet_auto_filter(
         filter_changed: true,
         names_changed: true,
     })
+}
+
+/// Points the `_xlnm._FilterDatabase` name of a sheet at `range` and reports whether it changed.
+///
+/// Only the area after the sheet prefix the name already uses is replaced. A name whose formula is
+/// not a sheet-qualified area is left as it is.
+fn align_filter_database_name(
+    name: &mut DefinedName,
+    range: CellRange,
+) -> Result<bool, ValidationError> {
+    let Some((prefix, area)) = name.formula().as_str().rsplit_once('!') else {
+        return Ok(false);
+    };
+    let is_area = area.split(':').count() <= 2
+        && area
+            .split(':')
+            .all(|corner| CellAddress::from_a1(&corner.replace('$', "")).is_ok());
+    if !is_area {
+        return Ok(false);
+    }
+    let formula = FormulaText::from_xlsx(format!(
+        "{prefix}!{}:{}",
+        absolute_a1(range.start()),
+        absolute_a1(range.end())
+    ))?;
+    if name.formula() == &formula {
+        return Ok(false);
+    }
+    *name = DefinedName::new(name.name().to_owned(), name.scope(), formula, name.hidden())?;
+    Ok(true)
+}
+
+fn absolute_a1(address: CellAddress) -> String {
+    let text = address.to_string();
+    let row_start = text
+        .find(|character: char| character.is_ascii_digit())
+        .expect("A1 text ends with a row number");
+    format!("${}${}", &text[..row_start], &text[row_start..])
 }
 
 #[cfg(test)]
