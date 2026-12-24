@@ -41,7 +41,7 @@ are not part of this binary notice.
 | `indexmap` | `2.14.0` | `Apache-2.0 OR MIT` |
 | `itoa` | `1.0.18` | `MIT OR Apache-2.0` |
 | `js-sys` | `0.3.103` | `MIT OR Apache-2.0` |
-| `libc` | `0.2.189` | `MIT OR Apache-2.0` |
+| `libc` | `0.2.192` | `MIT OR Apache-2.0` |
 | `libloading` | `0.9.0` | `ISC` |
 | `libm` | `0.2.16` | `MIT` |
 | `log` | `0.4.33` | `MIT OR Apache-2.0` |
@@ -56,7 +56,7 @@ are not part of this binary notice.
 | `pcre2-sys` | `0.2.10` | `Unlicense OR MIT` |
 | `pin-project-lite` | `0.2.19` | `Apache-2.0 OR MIT` |
 | `psm` | `0.1.32` | `MIT OR Apache-2.0` |
-| `quick-xml` | `0.42.0` | `MIT` |
+| `quick-xml` | `0.43.0` | `MIT` |
 | `r-efi` | `6.0.0` | `MIT OR Apache-2.0 OR LGPL-2.1-or-later` |
 | `ref-cast` | `1.0.26` | `MIT OR Apache-2.0` |
 | `rustc-hash` | `2.1.3` | `Apache-2.0 OR MIT` |
@@ -1028,7 +1028,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### License text 11
 
-Components: `constant_time_eq 0.6.2`, `dyn-clone 1.0.20`, `itoa 1.0.18`, `libc 0.2.189`, `ref-cast 1.0.26`,
+Components: `constant_time_eq 0.6.2`, `dyn-clone 1.0.20`, `itoa 1.0.18`, `libc 0.2.192`, `ref-cast 1.0.26`,
   `rustc-hash 2.1.3`, `serde 1.0.230`, `serde_core 1.0.230`, `serde_json 1.0.157`, `typed-path
   0.13.0`, `unicode-ident 1.0.24`
 
@@ -2235,7 +2235,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### License text 27
 
-Components: `libc 0.2.189`
+Components: `libc 0.2.192`
 
 Source filenames: `LICENSE-MIT`
 
@@ -3534,7 +3534,7 @@ OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWA
 
 ### License text 45
 
-Components: `quick-xml 0.42.0`
+Components: `quick-xml 0.43.0`
 
 Source filenames: `LICENSE-MIT.md`
 

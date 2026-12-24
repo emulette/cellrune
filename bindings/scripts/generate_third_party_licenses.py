@@ -58,11 +58,11 @@ FALLBACK_LICENSES = {
         "LICENSE-APACHE",
     ),
     "rmcp": (
-        "c0bce99bd8ac5b0f2b7cebe5fb35d4b66bde357a",
+        "e447c074e8391165a9dc4e4c6ce27768cb9f3696",
         "bindings/licenses/rmcp-LICENSE",
     ),
     "rmcp-macros": (
-        "c0bce99bd8ac5b0f2b7cebe5fb35d4b66bde357a",
+        "e447c074e8391165a9dc4e4c6ce27768cb9f3696",
         "bindings/licenses/rmcp-LICENSE",
     ),
 }
