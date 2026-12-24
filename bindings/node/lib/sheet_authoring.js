@@ -2,6 +2,7 @@
 
 const { inputError } = require("./errors.js");
 const {
+  requireKeys,
   requireNonNegativeInteger,
   requireOptionalBoolean,
   requireOptionalString,
@@ -11,14 +12,6 @@ const {
 
 const CLEARED_CONTENT = new Set(["contents", "formats", "all"]);
 const COLOR_KEYS = ["kind", "argb", "index", "tint"];
-
-function requireKeys(value, allowed, path) {
-  for (const key of Object.keys(value)) {
-    if (!allowed.includes(key)) {
-      throw inputError(`${path}.${key} is not supported`);
-    }
-  }
-}
 
 /** Serializes a line span change: `first`, `last`, and the given extra fields. */
 function lines(change, path, kind, extra) {

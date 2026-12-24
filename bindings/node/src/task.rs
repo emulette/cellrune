@@ -2,16 +2,13 @@ use std::sync::Arc;
 
 use cellrune_binding_support::SharedWorkbookSession;
 use cellrune_interop::{
-    CalculationOptionsDto, CancellationToken, EditBatchV2Dto, EditWriteOptionsDto, InteropError,
-    ReadLimitOptionsDto, RecalculationModeDto, WorkbookSession, WriteOptionsDto,
+    CalculationOptionsDto, CancellationToken, EditBatchV2Dto, InteropError, ReadLimitOptionsDto,
+    RecalculationModeDto, WorkbookSession,
 };
-use napi::bindgen_prelude::{Buffer, ToNapiValue, TypeName};
+use napi::bindgen_prelude::{ToNapiValue, TypeName};
 use napi::{Env, Task};
 
-use crate::conversion::{
-    NativeCalculationDelta, NativeCalculationReport, NativeCapabilityPage, NativeEditWriteReport,
-    NativeWriteReport,
-};
+use crate::conversion::{NativeCalculationDelta, NativeCalculationReport};
 use crate::error::{catch_panic, napi_error};
 use crate::workbook::NativeWorkbook;
 
@@ -70,7 +67,7 @@ impl Task for OpenBytesTask {
 type SessionOperation<O> =
     Box<dyn FnOnce(&SharedWorkbookSession) -> Result<O, InteropError> + Send>;
 
-/// One operation on a session that needs no steps of its own between taking and leaving it.
+/// Runs one operation that is not cancellable on a worker thread.
 pub struct SessionTask<O, J> {
     session: Arc<SharedWorkbookSession>,
     /// Taken by `compute`, which napi calls once.
@@ -269,131 +266,5 @@ impl Task for RecalculateTask {
 
     fn resolve(&mut self, _env: Env, output: Self::Output) -> napi::Result<Self::JsValue> {
         Ok(crate::conversion::calculation_delta(output))
-    }
-}
-
-pub struct BytesTask {
-    pub(crate) session: Arc<SharedWorkbookSession>,
-    pub(crate) options: WriteOptionsDto,
-}
-
-impl Task for BytesTask {
-    type Output = Vec<u8>;
-    type JsValue = Buffer;
-
-    fn compute(&mut self) -> napi::Result<Self::Output> {
-        catch_panic(|| {
-            self.session
-                .lock()
-                .map_err(napi_error)?
-                .save_bytes(self.options)
-                .map(|(bytes, _)| bytes)
-                .map_err(napi_error)
-        })
-    }
-
-    fn resolve(&mut self, _env: Env, output: Self::Output) -> napi::Result<Self::JsValue> {
-        Ok(output.into())
-    }
-}
-
-pub struct SavePathTask {
-    pub(crate) session: Arc<SharedWorkbookSession>,
-    pub(crate) path: String,
-    pub(crate) options: WriteOptionsDto,
-}
-
-impl Task for SavePathTask {
-    type Output = cellrune_interop::WriteReportDto;
-    type JsValue = NativeWriteReport;
-
-    fn compute(&mut self) -> napi::Result<Self::Output> {
-        catch_panic(|| {
-            self.session
-                .lock()
-                .map_err(napi_error)?
-                .save_path(&self.path, self.options)
-                .map_err(napi_error)
-        })
-    }
-
-    fn resolve(&mut self, _env: Env, output: Self::Output) -> napi::Result<Self::JsValue> {
-        Ok(crate::conversion::write_report(output))
-    }
-}
-
-pub struct EditsBytesTask {
-    pub(crate) session: Arc<SharedWorkbookSession>,
-    pub(crate) options: EditWriteOptionsDto,
-}
-
-impl Task for EditsBytesTask {
-    type Output = Vec<u8>;
-    type JsValue = Buffer;
-
-    fn compute(&mut self) -> napi::Result<Self::Output> {
-        catch_panic(|| {
-            self.session
-                .lock()
-                .map_err(napi_error)?
-                .save_edits_bytes_with(self.options)
-                .map(|(bytes, _)| bytes)
-                .map_err(napi_error)
-        })
-    }
-
-    fn resolve(&mut self, _env: Env, output: Self::Output) -> napi::Result<Self::JsValue> {
-        Ok(output.into())
-    }
-}
-
-pub struct SaveEditsPathTask {
-    pub(crate) session: Arc<SharedWorkbookSession>,
-    pub(crate) path: String,
-    pub(crate) options: EditWriteOptionsDto,
-}
-
-impl Task for SaveEditsPathTask {
-    type Output = cellrune_interop::EditWriteReportDto;
-    type JsValue = NativeEditWriteReport;
-
-    fn compute(&mut self) -> napi::Result<Self::Output> {
-        catch_panic(|| {
-            self.session
-                .lock()
-                .map_err(napi_error)?
-                .save_edits_path(&self.path, self.options)
-                .map_err(napi_error)
-        })
-    }
-
-    fn resolve(&mut self, _env: Env, output: Self::Output) -> napi::Result<Self::JsValue> {
-        Ok(crate::conversion::edit_write_report(output))
-    }
-}
-
-pub struct CapabilityTask {
-    pub(crate) session: Arc<SharedWorkbookSession>,
-    pub(crate) options: CalculationOptionsDto,
-    pub(crate) offset: u64,
-    pub(crate) limit: u32,
-}
-
-impl Task for CapabilityTask {
-    type Output = cellrune_interop::CapabilityPageDto;
-    type JsValue = NativeCapabilityPage;
-
-    fn compute(&mut self) -> napi::Result<Self::Output> {
-        catch_panic(|| {
-            self.session
-                .lock()
-                .map_err(napi_error)?
-                .capabilities(self.options, self.offset, self.limit)
-                .map_err(napi_error)
-        })
-    }
-
-    fn resolve(&mut self, _env: Env, output: Self::Output) -> napi::Result<Self::JsValue> {
-        Ok(crate::conversion::capability_page(output))
     }
 }

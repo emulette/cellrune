@@ -2,6 +2,7 @@
 
 const { inputError } = require("./errors.js");
 const {
+  requireKeys,
   requireNonNegativeInteger,
   requireObject,
   requireOptions,
@@ -116,14 +117,6 @@ function serializeFormatChange(change, index) {
       };
     default:
       return undefined;
-  }
-}
-
-function requireKeys(value, allowed, path) {
-  for (const key of Object.keys(value)) {
-    if (!allowed.includes(key)) {
-      throw inputError(`${path}.${key} is not supported`);
-    }
   }
 }
 

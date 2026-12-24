@@ -1,7 +1,7 @@
 "use strict";
 
 const { inputError } = require("./errors.js");
-const { requireNonNegativeInteger, requireString } = require("./validation.js");
+const { requireKeys, requireNonNegativeInteger, requireString } = require("./validation.js");
 
 /** Rule fields as `dataValidations` returns them, and their interop names. */
 const RULE_KEYS = {
@@ -29,14 +29,6 @@ const OPTIONAL_TEXT = new Set([
   "promptTitle",
   "promptMessage",
 ]);
-
-function requireKeys(value, allowed, path) {
-  for (const key of Object.keys(value)) {
-    if (!allowed.includes(key)) {
-      throw inputError(`${path}.${key} is not supported`);
-    }
-  }
-}
 
 function serializeRanges(ranges, path) {
   if (!Array.isArray(ranges)) {

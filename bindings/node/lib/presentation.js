@@ -2,6 +2,7 @@
 
 const { inputError } = require("./errors.js");
 const {
+  requireKeys,
   requireNonNegativeInteger,
   requireObject,
   requireOptions,
@@ -13,14 +14,6 @@ const PROPERTY_KEYS = {
   phoneticType: "phonetic_type",
   alignment: "alignment",
 };
-
-function requireKeys(value, allowed, path) {
-  for (const key of Object.keys(value)) {
-    if (!allowed.includes(key)) {
-      throw inputError(`${path}.${key} is not supported`);
-    }
-  }
-}
 
 function serializeRuns(runs, path) {
   if (!Array.isArray(runs)) {

@@ -2,14 +2,14 @@ use std::sync::Arc;
 
 use cellrune_binding_support::{SharedWorkbookSession, WorkbookSessionGuard};
 use cellrune_interop::{
-    ArithmeticSemanticsDto, CalculationLimitOptionsDto, CalculationOptionsDto,
+    ArithmeticSemanticsDto, CalculationLimitOptionsDto, CalculationOptionsDto, CapabilityPageDto,
     CellDependencyRequestDto, DefinedNameInspectionRequestDto, EditBatchDto, EditBatchV2Dto,
-    EditReceiptDto, EditReceiptV2Dto, EditWriteOptionsDto, FinancialSolverSemanticsDto,
-    FormulaCheckRequestDto, FunctionUsageReportDto, InteropError, LocaleDto, LocaleProfileDto,
-    PreviewCursorDto, RangeReadOptionsDto, RangeRequestDto, RangeValuesRequestDto,
-    RangeWriteRequestDto, RecalculationModeDto, SheetPageRequestDto, TransactionDetailSectionDto,
-    WorkbookPageRequestDto, WorkbookSession, WorkbookTransactionReceiptDto, WritableCellValueDto,
-    WriteOptionsDto,
+    EditReceiptDto, EditReceiptV2Dto, EditWriteOptionsDto, EditWriteReportDto,
+    FinancialSolverSemanticsDto, FormulaCheckRequestDto, FunctionUsageReportDto, InteropError,
+    LocaleDto, LocaleProfileDto, PreviewCursorDto, RangeReadOptionsDto, RangeRequestDto,
+    RangeValuesRequestDto, RangeWriteRequestDto, RecalculationModeDto, SheetPageRequestDto,
+    TransactionDetailSectionDto, WorkbookPageRequestDto, WorkbookSession,
+    WorkbookTransactionReceiptDto, WritableCellValueDto, WriteOptionsDto, WriteReportDto,
 };
 use napi::bindgen_prelude::{AsyncTask, Buffer, ToNapiValue, TypeName};
 use napi_derive::napi;
@@ -18,16 +18,14 @@ use crate::cancellation::NativeCancellation;
 use serde::Deserialize;
 
 use crate::conversion::{
-    NativeCalculationDeltaPage, NativeEditReceipt, NativeEditReceiptV2, NativeFunctionUsageReport,
-    NativeRangePage, NativeWorkbookSummary,
+    NativeCalculationDeltaPage, NativeCapabilityPage, NativeEditReceipt, NativeEditReceiptV2,
+    NativeEditWriteReport, NativeFunctionUsageReport, NativeRangePage, NativeWorkbookSummary,
+    NativeWriteReport,
 };
 use crate::defined_name::NativeDefinedNameInspection;
 use crate::error::napi_error;
 use crate::sheet_metadata::{NativeCommentPage, NativeDataValidationPage, NativeHyperlinkPage};
-use crate::task::{
-    BytesTask, CalculateTask, CapabilityTask, EditsBytesTask, PreviewTask, RecalculateTask,
-    SaveEditsPathTask, SavePathTask, SessionTask,
-};
+use crate::task::{CalculateTask, PreviewTask, RecalculateTask, SessionTask};
 
 #[napi]
 pub struct NativeWorkbook {
@@ -330,17 +328,18 @@ impl NativeWorkbook {
         limit: f64,
         today_serial: Option<f64>,
         now_serial: Option<f64>,
-    ) -> napi::Result<AsyncTask<CapabilityTask>> {
-        Ok(AsyncTask::new(CapabilityTask {
-            session: Arc::clone(&self.session),
-            options: CalculationOptionsDto {
-                today_serial,
-                now_serial,
-                ..CalculationOptionsDto::default()
-            },
-            offset: offset_from_number(offset)?,
-            limit: limit_from_number(limit)?,
-        }))
+    ) -> napi::Result<AsyncTask<SessionTask<CapabilityPageDto, NativeCapabilityPage>>> {
+        let options = CalculationOptionsDto {
+            today_serial,
+            now_serial,
+            ..CalculationOptionsDto::default()
+        };
+        let offset = offset_from_number(offset)?;
+        let limit = limit_from_number(limit)?;
+        Ok(self.run(
+            move |session| session.lock()?.capabilities(options, offset, limit),
+            |page| Ok(crate::conversion::capability_page(page)),
+        ))
     }
 
     #[napi(catch_unwind)]
@@ -620,15 +619,16 @@ impl NativeWorkbook {
         &self,
         invalidate_unavailable: bool,
         limits_json: Option<String>,
-    ) -> napi::Result<AsyncTask<BytesTask>> {
-        Ok(AsyncTask::new(BytesTask {
-            session: Arc::clone(&self.session),
-            options: WriteOptionsDto {
-                invalidate_unavailable,
-                replace_existing: false,
-                write_limits: limit_options(limits_json.as_deref())?,
-            },
-        }))
+    ) -> napi::Result<AsyncTask<SessionTask<Vec<u8>, Buffer>>> {
+        let options = WriteOptionsDto {
+            invalidate_unavailable,
+            replace_existing: false,
+            write_limits: limit_options(limits_json.as_deref())?,
+        };
+        Ok(self.run(
+            move |session| session.lock()?.save_bytes(options).map(|(bytes, _)| bytes),
+            |bytes| Ok(bytes.into()),
+        ))
     }
 
     #[napi(ts_return_type = "Promise<NativeWriteReport>", catch_unwind)]
@@ -638,16 +638,16 @@ impl NativeWorkbook {
         invalidate_unavailable: bool,
         replace_existing: bool,
         limits_json: Option<String>,
-    ) -> napi::Result<AsyncTask<SavePathTask>> {
-        Ok(AsyncTask::new(SavePathTask {
-            session: Arc::clone(&self.session),
-            path,
-            options: WriteOptionsDto {
-                invalidate_unavailable,
-                replace_existing,
-                write_limits: limit_options(limits_json.as_deref())?,
-            },
-        }))
+    ) -> napi::Result<AsyncTask<SessionTask<WriteReportDto, NativeWriteReport>>> {
+        let options = WriteOptionsDto {
+            invalidate_unavailable,
+            replace_existing,
+            write_limits: limit_options(limits_json.as_deref())?,
+        };
+        Ok(self.run(
+            move |session| session.lock()?.save_path(&path, options),
+            |report| Ok(crate::conversion::write_report(report)),
+        ))
     }
 
     #[napi(ts_return_type = "Promise<Buffer>", catch_unwind)]
@@ -655,15 +655,21 @@ impl NativeWorkbook {
         &self,
         saved_result_mark: bool,
         limits_json: Option<String>,
-    ) -> napi::Result<AsyncTask<EditsBytesTask>> {
-        Ok(AsyncTask::new(EditsBytesTask {
-            session: Arc::clone(&self.session),
-            options: EditWriteOptionsDto {
-                replace_existing: false,
-                saved_result_mark,
-                write_limits: limit_options(limits_json.as_deref())?,
+    ) -> napi::Result<AsyncTask<SessionTask<Vec<u8>, Buffer>>> {
+        let options = EditWriteOptionsDto {
+            replace_existing: false,
+            saved_result_mark,
+            write_limits: limit_options(limits_json.as_deref())?,
+        };
+        Ok(self.run(
+            move |session| {
+                session
+                    .lock()?
+                    .save_edits_bytes_with(options)
+                    .map(|(bytes, _)| bytes)
             },
-        }))
+            |bytes| Ok(bytes.into()),
+        ))
     }
 
     #[napi(ts_return_type = "Promise<NativeEditWriteReport>", catch_unwind)]
@@ -673,16 +679,16 @@ impl NativeWorkbook {
         replace_existing: bool,
         saved_result_mark: bool,
         limits_json: Option<String>,
-    ) -> napi::Result<AsyncTask<SaveEditsPathTask>> {
-        Ok(AsyncTask::new(SaveEditsPathTask {
-            session: Arc::clone(&self.session),
-            path,
-            options: EditWriteOptionsDto {
-                replace_existing,
-                saved_result_mark,
-                write_limits: limit_options(limits_json.as_deref())?,
-            },
-        }))
+    ) -> napi::Result<AsyncTask<SessionTask<EditWriteReportDto, NativeEditWriteReport>>> {
+        let options = EditWriteOptionsDto {
+            replace_existing,
+            saved_result_mark,
+            write_limits: limit_options(limits_json.as_deref())?,
+        };
+        Ok(self.run(
+            move |session| session.lock()?.save_edits_path(&path, options),
+            |report| Ok(crate::conversion::edit_write_report(report)),
+        ))
     }
 }
 
@@ -842,10 +848,6 @@ fn preview_section(value: &str) -> napi::Result<TransactionDetailSectionDto> {
     }
 }
 
-/// Deterministic inputs and compatibility policies for `calculate` and `recalculate`, passed as
-/// JavaScript values so serials keep every bit; `None` keeps every default. Limits travel as their
-/// own object so their errors keep the limit codes, and the policies stay strings so an unknown
-/// one keeps its own code.
 /// Optional forms of a range page, validated by the JavaScript wrapper.
 #[napi(object)]
 pub struct NativeRangeReadOptions {
@@ -856,6 +858,10 @@ pub struct NativeRangeReadOptions {
     pub display_text: Option<bool>,
 }
 
+/// Deterministic inputs and compatibility policies for `calculate` and `recalculate`, passed as
+/// JavaScript values so serials keep every bit; `None` keeps every default. Limits travel as their
+/// own object so their errors keep the limit codes, and the policies stay strings so an unknown
+/// one keeps its own code.
 #[napi(object)]
 #[derive(Default)]
 pub struct NativeCalculationOptions {

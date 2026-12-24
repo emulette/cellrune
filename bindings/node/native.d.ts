@@ -108,6 +108,12 @@ export interface NativeCalculationDeltaPage {
   deltas: Array<NativeCalculationDelta>
 }
 
+/**
+ * Deterministic inputs and compatibility policies for `calculate` and `recalculate`, passed as
+ * JavaScript values so serials keep every bit; `None` keeps every default. Limits travel as their
+ * own object so their errors keep the limit codes, and the policies stay strings so an unknown
+ * one keeps its own code.
+ */
 export interface NativeCalculationOptions {
   todaySerial?: number
   nowSerial?: number
@@ -432,13 +438,7 @@ export interface NativeRangePage {
   displayRows?: Array<Array<string | undefined | null>>
 }
 
-/**
- * Deterministic inputs and compatibility policies for `calculate` and `recalculate`, passed as
- * JavaScript values so serials keep every bit; `None` keeps every default. Limits travel as their
- * own object so their errors keep the limit codes, and the policies stay strings so an unknown
- * one keeps its own code.
- * Optional forms of a range page, validated by the JavaScript wrapper.
- */
+/** Optional forms of a range page, validated by the JavaScript wrapper. */
 export interface NativeRangeReadOptions {
   omitEmpty?: boolean
   valuesOnly?: boolean

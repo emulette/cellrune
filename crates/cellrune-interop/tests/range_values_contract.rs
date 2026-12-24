@@ -1,6 +1,6 @@
 use cellrune_interop::{
     CalculationOptionsDto, InteropErrorKind, RangeValuesRequestDto, RangeWriteRequestDto,
-    WorkbookSession,
+    WorkbookSession, WritableCellValueDto,
 };
 use serde_json::{Value, json};
 
@@ -60,6 +60,11 @@ fn a_written_rectangle_reads_back_as_rows_in_one_batch() {
         json!([[{"kind": "blank"}, {"kind": "blank"}]])
     );
     assert_eq!(session.summary().sheets[0].cell_count, 2);
+    assert!(
+        serde_json::from_value::<WritableCellValueDto>(json!({"kind": "blank", "value": 1}))
+            .is_err(),
+        "a blank carries no value"
+    );
 }
 
 #[test]

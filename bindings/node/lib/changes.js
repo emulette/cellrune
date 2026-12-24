@@ -7,6 +7,7 @@ const { serializePresentationChange } = require("./presentation.js");
 const { serializeSheetChange } = require("./sheet_authoring.js");
 const {
   requireFinite,
+  requireKeys,
   requireNonNegativeInteger,
   requireOptionalBoolean,
   requireOptions,
@@ -16,6 +17,11 @@ const {
 function serializeWorkbookChange(change, index) {
   requireOptions(change);
   requireString(change.kind, `changes[${index}].kind`);
+  return serializeSharedChange(change, index);
+}
+
+/** Serializes a change of `applyChanges`, whose `kind` the caller checked. */
+function serializeSharedChange(change, index) {
   validateChangeKeys(change, index);
   switch (change.kind) {
     case "setValue":
@@ -323,7 +329,7 @@ function serializeWorkbookChangeV2(change, index) {
         table_id: change.tableId,
       };
     default:
-      return serializeWorkbookChange(change, index);
+      return serializeSharedChange(change, index);
   }
 }
 
@@ -380,13 +386,8 @@ const CHANGE_KEYS = new Map([
 
 function validateChangeKeys(change, index) {
   const allowed = CHANGE_KEYS.get(change.kind);
-  if (allowed === undefined) {
-    return;
-  }
-  for (const key of Object.keys(change)) {
-    if (!allowed.includes(key)) {
-      throw inputError(`changes[${index}].${key} is not supported`);
-    }
+  if (allowed !== undefined) {
+    requireKeys(change, allowed, `changes[${index}]`);
   }
 }
 
@@ -394,12 +395,7 @@ function validateChangeKeys(change, index) {
 function serializeCellValue(value, path) {
   requireOptions(value);
   requireString(value.kind, `${path}.kind`);
-  const allowed = value.kind === "blank" ? ["kind"] : ["kind", "value"];
-  for (const key of Object.keys(value)) {
-    if (!allowed.includes(key)) {
-      throw inputError(`${path}.${key} is not supported`);
-    }
-  }
+  requireKeys(value, value.kind === "blank" ? ["kind"] : ["kind", "value"], path);
   switch (value.kind) {
     case "blank":
       return { kind: "blank" };

@@ -1687,11 +1687,11 @@ export class Workbook {
    * diagnostics before presentation diagnostics.
    */
   diagnostics(options?: SheetPageOptions): DiagnosticPage;
-  /** Reads one bounded page of a sheet's read-only hyperlinks. */
+  /** Reads one bounded page of a sheet's hyperlinks. */
   hyperlinks(sheet: string, options?: SheetPageOptions): HyperlinkPage;
-  /** Reads one bounded page of a sheet's read-only cell comments (notes). */
+  /** Reads one bounded page of a sheet's cell comments (notes). */
   comments(sheet: string, options?: SheetPageOptions): CommentPage;
-  /** Reads one bounded page of a sheet's read-only data validation rules. */
+  /** Reads one bounded page of a sheet's data validation rules. */
   dataValidations(sheet: string, options?: SheetPageOptions): DataValidationPage;
   /** Reads one bounded page of a sheet's phonetic annotations in row-major address order. */
   phonetics(sheet: string, options?: SheetPageOptions): PhoneticPage;
@@ -1754,7 +1754,7 @@ export class Workbook {
     expectedRevision: bigint,
     changes: readonly WorkbookChange[],
   ): Promise<EditReceipt>;
-  /** As {@link Workbook.applyChanges}, with the table and presentation changes too. */
+  /** As {@link Workbook.applyChanges}, and also takes the changes only {@link WorkbookChangeV2} has. */
   applyChangesV2(
     expectedRevision: bigint,
     changes: readonly WorkbookChangeV2[],

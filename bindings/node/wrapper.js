@@ -300,15 +300,16 @@ class Workbook {
     requireNonNegativeInteger(limit, "limit");
     requireOptionalFinite(options.todaySerial, "todaySerial");
     requireOptionalFinite(options.nowSerial, "nowSerial");
-    const task = withSyncErrors(() =>
-      this.#session().scanCapabilities(
-        offset,
-        limit,
-        options.todaySerial ?? null,
-        options.nowSerial ?? null,
+    return normalizeCapabilityPage(
+      await this.#run((session) =>
+        session.scanCapabilities(
+          offset,
+          limit,
+          options.todaySerial ?? null,
+          options.nowSerial ?? null,
+        ),
       ),
     );
-    return normalizeCapabilityPage(await withErrors(task));
   }
 
   inspectDefinedName(name, options = {}) {
@@ -711,10 +712,9 @@ class Workbook {
       "invalidateUnavailable",
     );
     const limits = limitsJson(options.writeLimits, "writeLimits");
-    const task = withSyncErrors(() =>
-      this.#session().toBytes(options.invalidateUnavailable ?? false, limits),
+    return this.#run((session) =>
+      session.toBytes(options.invalidateUnavailable ?? false, limits),
     );
-    return withErrors(task);
   }
 
   async save(path, options = {}) {
@@ -726,15 +726,16 @@ class Workbook {
     );
     requireOptionalBoolean(options.replaceExisting, "replaceExisting");
     const limits = limitsJson(options.writeLimits, "writeLimits");
-    const task = withSyncErrors(() =>
-      this.#session().savePath(
-        path,
-        options.invalidateUnavailable ?? false,
-        options.replaceExisting ?? false,
-        limits,
+    return normalizeWriteReport(
+      await this.#run((session) =>
+        session.savePath(
+          path,
+          options.invalidateUnavailable ?? false,
+          options.replaceExisting ?? false,
+          limits,
+        ),
       ),
     );
-    return normalizeWriteReport(await withErrors(task));
   }
 
   async editsToBytes(options = {}) {
@@ -742,10 +743,9 @@ class Workbook {
     requireOptionKeys(options, ["savedResultMark", "writeLimits"]);
     requireOptionalBoolean(options.savedResultMark, "savedResultMark");
     const limits = limitsJson(options.writeLimits, "writeLimits");
-    const task = withSyncErrors(() =>
-      this.#session().editsToBytes(options.savedResultMark ?? false, limits),
+    return this.#run((session) =>
+      session.editsToBytes(options.savedResultMark ?? false, limits),
     );
-    return withErrors(task);
   }
 
   async saveEdits(path, options = {}) {
@@ -754,15 +754,16 @@ class Workbook {
     requireOptionalBoolean(options.replaceExisting, "replaceExisting");
     requireOptionalBoolean(options.savedResultMark, "savedResultMark");
     const limits = limitsJson(options.writeLimits, "writeLimits");
-    const task = withSyncErrors(() =>
-      this.#session().saveEditsPath(
-        path,
-        options.replaceExisting ?? false,
-        options.savedResultMark ?? false,
-        limits,
+    return normalizeEditWriteReport(
+      await this.#run((session) =>
+        session.saveEditsPath(
+          path,
+          options.replaceExisting ?? false,
+          options.savedResultMark ?? false,
+          limits,
+        ),
       ),
     );
-    return normalizeEditWriteReport(await withErrors(task));
   }
 
   #session() {
@@ -784,10 +785,6 @@ class Workbook {
   }
 }
 
-/**
- * Picks the validated calculation options native code reads for calculate and recalculate. They
- * pass as JavaScript values rather than JSON so date-time serials keep every bit.
- */
 function sheetPage(sheet, options) {
   requireString(sheet, "sheet");
   return workbookPage(options);
@@ -803,6 +800,10 @@ function workbookPage(options) {
   return { offset, limit };
 }
 
+/**
+ * Picks the validated calculation options native code reads for calculate and recalculate. They
+ * pass as JavaScript values rather than JSON so date-time serials keep every bit.
+ */
 function calculationOptions(options) {
   return {
     todaySerial: options.todaySerial,

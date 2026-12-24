@@ -130,8 +130,9 @@ defined-name results, and `definedNames({ offset, limit })` pages through every 
 reported, and a `WriteReport` lists its first 100 write `diagnostics`.
 `checkFormula(sheet, formula)` parses a formula without writing it and reports where it fails or
 what it calls and refers to, and `evaluateFormula(sheet, address, formula)` calculates it as if
-entered in a cell without changing the workbook. `applyChangesV2` retains every v1 edit shape and adds stable-ID table rename,
-table-column rename, and table range operations with `changedTableIds` in its receipt.
+entered in a cell without changing the workbook. `applyChangesV2` takes every `applyChanges` edit
+and also edits tables by stable ID, formats, presentation, and data validations, with
+`changedTableIds` in its receipt.
 `save()` returns a `WriteReport` whose `outputSha256` is the SHA-256 of the exact verified output
 archive bytes. It is an output identity, not the input document hash.
 `saveEdits()` and `editsToBytes()` write only the edits of a workbook opened from a file, without

@@ -108,12 +108,17 @@ function requireOptions(value) {
   }
 }
 
-function requireOptionKeys(value, allowedKeys) {
+/** Refuses a key of `value` that is not in `allowed`, naming `value` by `path`. */
+function requireKeys(value, allowed, path) {
   for (const key of Object.keys(value)) {
-    if (!allowedKeys.includes(key)) {
-      throw inputError(`options.${key} is not supported`);
+    if (!allowed.includes(key)) {
+      throw inputError(`${path}.${key} is not supported`);
     }
   }
+}
+
+function requireOptionKeys(value, allowedKeys) {
+  requireKeys(value, allowedKeys, "options");
 }
 
 /**
@@ -159,6 +164,7 @@ module.exports = {
   limitsJson,
   localeProfileWire,
   requireFinite,
+  requireKeys,
   requireNonNegativeInteger,
   requireObject,
   requireOptionalBoolean,
