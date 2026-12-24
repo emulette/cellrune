@@ -27,39 +27,9 @@ const DAY_SECONDS: f64 = 86_400.0;
 /// Mac Excel 16.114 in the en-KR region reads `€5` as well as `₩5`.
 const CURRENCY_SYMBOLS: [char; 5] = ['$', '₩', '€', '£', '¥'];
 
-/// The words, in lowercase, Excel may read within a number, a date, or a time: an exponent, the
-/// halves of the day, and the English month names and their abbreviations.
-const NUMBER_WORDS: [&str; 29] = [
-    "e",
-    "a",
-    "p",
-    "am",
-    "pm",
-    "jan",
-    "feb",
-    "mar",
-    "apr",
-    "may",
-    "jun",
-    "jul",
-    "aug",
-    "sep",
-    "sept",
-    "oct",
-    "nov",
-    "dec",
-    "january",
-    "february",
-    "march",
-    "april",
-    "june",
-    "july",
-    "august",
-    "september",
-    "october",
-    "november",
-    "december",
-];
+/// The words, in lowercase, besides month names that Excel may read within a number or a time: an
+/// exponent and the halves of the day.
+const NUMBER_WORDS: [&str; 5] = ["e", "a", "p", "am", "pm"];
 
 /// How text reads as a number: the locale's conventions and the workbook's date system.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -99,10 +69,10 @@ impl NumericText {
 
     /// Whether Excel may read `text`, which [`Self::number`] leaves unread, as a number: text that
     /// holds a digit and nothing but the characters of numbers, dates, and times (`1/2`, `12:99`,
-    /// `1,0000`, `2:30 p`), month names (`Jan 2`), or a currency symbol of
-    /// another locale (`€5`). Excel reads those as numbers (`TEXT("1/2","mm-dd")` is `01-02`, Mac
-    /// Excel 16.114) while it keeps `Jan`, `abc`, and `2024년 1월 15일` as text, so a caller that
-    /// would show such text as written reports it as unsupported instead.
+    /// `1,0000`, `2:30 p`), month names (`Jan 2`), or a currency symbol of another locale (`€5`).
+    /// Excel reads those as numbers (`TEXT("1/2","mm-dd")` is `01-02`, Mac Excel 16.114) while it
+    /// keeps `Jan`, `abc`, and `2024년 1월 15일` as text, so a caller that would show such text as
+    /// written reports it as unsupported instead.
     ///
     /// Text beginning with a space is never a date or a time, so what only those hold keeps it
     /// text.
@@ -123,7 +93,8 @@ impl NumericText {
                     .find(|character: char| !character.is_ascii_alphabetic())
                     .unwrap_or(rest.len());
                 let word = rest[..end].to_ascii_lowercase();
-                if !NUMBER_WORDS.contains(&word.as_str()) || (only_numbers && word != "e") {
+                let known = NUMBER_WORDS.contains(&word.as_str()) || month_number(&word).is_some();
+                if !known || (only_numbers && word != "e") {
                     return false;
                 }
                 rest = &rest[end..];
@@ -144,7 +115,8 @@ impl NumericText {
     ///
     /// A date is a four-digit year, month, and day (`2024-01-15`, `2024/1/5`), or where the locale
     /// writes the month first, a month, day, and two- or four-digit year (`1/15/2024`); `-` and
-    /// `/` separate its parts. It may also name its month in English, as [`month_name_date`] reads. A two-digit year below 30 is in the 2000s, otherwise in the 1900s.
+    /// `/` separate its parts. A two-digit year below 30 is in the 2000s, otherwise in the 1900s. A
+    /// date may also name its month in English; see [`month_name_date`].
     /// A time is hours and minutes with optional seconds and fraction (`14:30:15.5`), read to the
     /// millisecond, or hours alone before `AM` or `PM`; `AM` and `PM` follow a space and take
     /// hours up to 12, and hours without them may pass 24 (`25:00`). A time may follow a date
@@ -199,8 +171,8 @@ impl NumericText {
     }
 }
 
-/// The year, month, and day of a date written with an English month name, and the text after it, which
-/// is empty or begins with a space: `22-May-2011`, `22 May 11`, `May 22, 2011`, or `May 2011`, the
+/// The year, month, and day of a date written with an English month name, and the text after it,
+/// which is empty or begins with a space: `22-May-2011`, `22 May 11`, `May 22, 2011`, or `May 2011`, the
 /// first of the month (Windows Excel 16.0.20326). Any three or more first letters name a month, and
 /// spaces with at most one `-` or `/` separate the parts.
 ///

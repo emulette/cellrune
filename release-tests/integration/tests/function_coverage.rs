@@ -1073,6 +1073,7 @@ fn text_excel_reads_as_a_number_in_unread_forms_is_unsupported_in_text() {
     for formula in [
         "TEXT(\"1/2\",\"mm-dd\")",
         "TEXT(\"Jan 2\",\"yyyy-mm-dd\")",
+        "TEXT(\"Janua 2\",\"yyyy-mm-dd\")",
         "TEXT(\"15-Jan\",\"yyyy-mm-dd\")",
         "TEXT(\"12:99\",\"h:mm\")",
         "TEXT(\"1,0000\",\"0\")",
