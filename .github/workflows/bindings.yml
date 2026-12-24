@@ -618,6 +618,7 @@ jobs:
           --dts native.d.ts
         env:
           CFLAGS_aarch64_unknown_linux_gnu: -std=gnu99
+          CFLAGS_x86_64_unknown_linux_gnu: -std=gnu99
           MACOSX_DEPLOYMENT_TARGET: ${{ matrix.macos_deployment_target }}
           XWIN_CACHE_DIR: ${{ github.workspace }}/.xwin
           # The newest SDK in Microsoft's manifest, 10.0.26100, no longer ships the x86_64 headers
