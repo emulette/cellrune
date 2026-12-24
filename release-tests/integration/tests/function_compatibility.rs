@@ -81,6 +81,7 @@ fn error_type_classifies_spill_without_hiding_engine_issues() {
         ("ERROR.TYPE(A1)", 9.0),
         ("ERROR.TYPE(#DIV/0!)", 2.0),
         ("ERROR.TYPE(#N/A)", 7.0),
+        ("ERROR.TYPE(FILTER({1,2},{0,0}))", 14.0),
     ] {
         assert_eq!(
             result(formula, Some(CellValue::Error(ExcelError::Spill))),

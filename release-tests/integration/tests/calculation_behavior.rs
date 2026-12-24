@@ -4823,6 +4823,7 @@ fn real_workbook_regressions_follow_excel_argument_and_lookup_semantics() {
         (2, 17, "\"\""),
         (1, 18, "AND(P2:P3,Q2)"),
         (1, 19, "CEILING(1,T2)"),
+        (1, 20, "CEILING(1,0)"),
         (1, 21, "MODE(2,2,U2)"),
         // A blank significance is 0: Excel 16.115.2 gives FLOOR #DIV/0! and CEILING 0 for it.
         (1, 22, "FLOOR(1,V2)"),
@@ -4861,6 +4862,7 @@ fn real_workbook_regressions_follow_excel_argument_and_lookup_semantics() {
         Some(&CalculationCellResult::Value(CellValue::Logical(false)))
     );
     assert_number(&calculation, 19, 0.0, 0.0);
+    assert_number(&calculation, 20, 0.0, 0.0);
     assert_number(&calculation, 23, 0.0, 0.0);
 }
 

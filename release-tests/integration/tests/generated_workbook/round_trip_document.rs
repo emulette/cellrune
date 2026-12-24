@@ -1469,15 +1469,12 @@ fn annotated_text_in_a_table_header_cell_renames_its_column() {
 
 #[test]
 fn growing_a_totals_table_twice_clears_the_totals_row_the_draft_wrote() {
-    let resize = |last_row| {
-        WorkbookChange::set_table_range(
-            TableId::new(1).expect("table"),
-            table_range(&format!("A1:D{}", last_row + 1)),
-        )
+    let resize = |range: &str| {
+        WorkbookChange::set_table_range(TableId::new(1).expect("table"), table_range(range))
     };
     // The first resize writes a totals row at row 6, which the source never had. The second
     // turns row 6 into a data row and clears those cells again.
-    let (workbook, _) = resize_totals_table(vec![resize(5), resize(6)]);
+    let (workbook, _) = resize_totals_table(vec![resize("A1:D6"), resize("A1:D7")]);
     let address = |a1: &str| CellAddress::from_a1(a1).expect("valid address");
     assert_eq!(totals_table_cell(&workbook, "A6"), None);
     assert_eq!(
