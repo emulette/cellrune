@@ -2,9 +2,9 @@
 //! of `XLOOKUP`, for the nearest smaller or larger value.
 //!
 //! Such a search reads the whole range, keeping the first cell of the greatest value below the
-//! lookup value (or the least above it), unless it meets an equal cell first. The found cell and the
-//! work the search charges follow from counts of cells below a rank in the part of the range the
-//! search reads.
+//! lookup value (or the least above it), unless it meets an equal cell first. The found cell and
+//! the work the search charges follow from counts of cells below a rank in the part of the range
+//! the search reads.
 
 use super::{OrderKey, Span};
 

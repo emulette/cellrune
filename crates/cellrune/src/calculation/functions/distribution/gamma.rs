@@ -184,10 +184,7 @@ pub(super) fn chi_square_inverse(
             DomainPolicy::PositiveHalfLine {
                 initial_guess: shape,
             },
-            || {
-                poll_cancellation(context)?;
-                engine.charge_function_iterations(context, 1)
-            },
+            charge,
         )
         .map(|half| 2.0 * half)
         .map_err(quantile_solver_error)
@@ -227,10 +224,7 @@ pub(super) fn chi_square_inverse_rt(
             DomainPolicy::PositiveHalfLine {
                 initial_guess: shape.recip(),
             },
-            || {
-                poll_cancellation(context)?;
-                engine.charge_function_iterations(context, 1)
-            },
+            charge,
         )
         .map(|reciprocal| 2.0 / reciprocal)
         .map_err(quantile_solver_error)

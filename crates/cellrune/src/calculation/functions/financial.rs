@@ -86,8 +86,8 @@ fn fv(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr]) -> Value {
     financial_value(result)
 }
 
-/// The error of dividing by zero growth, at a rate of -1, over `periods`: Excel does not define 0 to
-/// the power of 0.
+/// The error of dividing by zero growth, at a rate of -1, over `periods`: Excel does not define 0
+/// to the power of 0.
 fn zero_growth_error(periods: f64) -> ErrorKind {
     if periods == 0.0 {
         ErrorKind::Num
@@ -672,6 +672,8 @@ const EXCEL_XIRR_POLICY: SolverPolicy = SolverPolicy {
 };
 /// Where a guess at or below the pole at -1 starts instead.
 const LOWEST_SOLVER_RATE: f64 = -0.999_999;
+/// Enough for long loans whose `RATE` search outlasts Excel's budget, such as
+/// `RATE(360,-6,1000,0,0,0.5)`.
 const EXTENDED_SOLVER_ITERATIONS: u64 = 1_000;
 const EXTENDED_SOLVER_TOLERANCE: f64 = 1e-10;
 

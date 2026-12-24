@@ -6,10 +6,10 @@
 //! charged exactly the cell reads and work units the linear search would have charged, so results
 //! and limit failures do not change. An index is dropped when a result inside its range changes.
 //!
-//! `MATCH` with match type -1 reads until an equal value or the first smaller one, which the running
-//! minimum of the range's values answers. The other approximate searches of `MATCH`, `LOOKUP`,
-//! `VLOOKUP`, and `HLOOKUP`, and the binary searches of `XMATCH` and `XLOOKUP`, read few cells and
-//! need no index.
+//! `MATCH` with match type -1 reads until an equal value or the first smaller one, which the
+//! running minimum of the range's values answers. The other approximate searches of `MATCH`,
+//! `LOOKUP`, `VLOOKUP`, and `HLOOKUP`, and the binary searches of `XMATCH` and `XLOOKUP`, read few
+//! cells and need no index.
 
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};

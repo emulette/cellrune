@@ -51,9 +51,7 @@ pub(super) fn regularized_gamma_large_shape(
     x: f64,
     mut on_iteration: impl FnMut() -> Result<(), ErrorKind>,
 ) -> Result<(f64, f64), ErrorKind> {
-    if !a.is_finite() || a < LARGE_SHAPE || !x.is_finite() || x < 0.0 {
-        return Err(ErrorKind::Num);
-    }
+    debug_assert!(a >= LARGE_SHAPE && x >= 0.0 && a.is_finite() && x.is_finite());
     let bell = Bell::new(a - 1.0);
     let edge = (x - bell.m) / bell.root;
     // t = 0 is s = −√m; the lower tail ends there.

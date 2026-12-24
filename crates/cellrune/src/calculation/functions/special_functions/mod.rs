@@ -1,9 +1,8 @@
 //! Pure numeric kernels shared by the probability-distribution evaluators.
 //!
 //! Every branch-selection, termination, underflow and solver-tolerance rule
-//! for this module lives in the constants below so the kernels cannot drift
-//! apart. Each unbounded loop charges work through a caller-supplied callback
-//! before it runs another step.
+//! for this module lives in the constants below. Each unbounded loop charges
+//! work through a caller-supplied callback before it runs another step.
 
 pub(in crate::calculation::functions) mod bessel;
 #[cfg(test)]
@@ -39,8 +38,7 @@ pub(super) use normal::{
 use super::super::value::ErrorKind;
 
 /// Log-space rounding can leave a probability a few ULP outside [0, 1];
-/// clamping keeps every reported value a probability. Shared by all
-/// distribution kernels so the policy cannot drift apart.
+/// clamping keeps every reported value a probability.
 pub(super) fn bounded_probability(value: f64) -> Result<f64, ErrorKind> {
     if value.is_finite() {
         Ok(value.clamp(0.0, 1.0))
@@ -87,11 +85,8 @@ const SOLVER_P_RELATIVE_TOLERANCE: f64 = 1e-9;
 
 /// A quantile bracket locked on the f64 grid (adjacent floats) accepts the
 /// closer endpoint only while its probability residual, relative to the target,
-/// stays under this ceiling. Legitimate grid locks carry residuals bounded by the CDF
-/// quantization span f·2⁻⁵³, which grows ~1e-16·df with the shape: the
-/// verified t grid reaches 5.2e-7 at df = 1e10. A residual of ~0.5 instead
-/// means the CDF steps across the whole probability range within one ULP,
-/// where the target is not resolved by the grid at all and the solve must
-/// fail like Excel's #N/A. The ceiling sits a wide margin above the largest
-/// verified lock and far below the step-residual scale.
+/// stays under this ceiling. The rounding of the CDF leaves a residual that
+/// grows with the shape, about 1e-16·df, or 1e-6 at 1e10 degrees of freedom. A
+/// CDF that steps across the target within one ULP leaves one of about 0.5, and
+/// the solve must fail.
 const SOLVER_P_GRID_CEILING: f64 = 1e-4;

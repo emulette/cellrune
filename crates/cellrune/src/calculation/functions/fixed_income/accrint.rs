@@ -104,13 +104,14 @@ pub(super) fn call(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr])
 }
 
 /// Returns the accrued interest in coupon payments, by the rules measured in Windows Excel
-/// 16.0.20326 over 1,344 random bonds.
+/// 16.0.20326. Excel differs for some first interest dates on the 28th to the 30th whose coupon
+/// dates reach the end of February.
 ///
-/// Coupon dates are counted from the first interest date. The part before the first coupon after the
-/// issue date is measured against its own coupon period, and the part up to settlement against the
-/// one ending on the first interest date. Between them `calc_method` `TRUE` counts the whole periods
-/// and `FALSE` none, so interest runs from the coupon date before the first interest date and is
-/// negative where settlement comes first.
+/// Coupon dates are counted from the first interest date. The part before the first coupon after
+/// the issue date is measured against its own coupon period, and the part up to settlement against
+/// the one ending on the first interest date. Between them `calc_method` `TRUE` counts the whole
+/// periods and `FALSE` none, so interest runs from the coupon date before the first interest date
+/// and is negative where settlement comes first.
 fn accrued_fraction(
     issue: Date,
     first_interest: Date,

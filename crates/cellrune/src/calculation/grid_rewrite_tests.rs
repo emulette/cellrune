@@ -225,7 +225,7 @@ fn a_range_move_carries_references_wholly_inside_it() {
 
 #[test]
 fn a_range_move_rewrites_references_to_the_cells_it_pastes_over_as_excel_does() {
-    // Excel 16.114 (excel-measure I3): each cut of E-column cells pasted at the destination, and
+    // Excel 16.114: each cut of E-column cells pasted at the destination, and
     // what it does to nine formulas reading around A4:A6.
     const FORMULAS: [&str; 9] = [
         "SUM(A4:A6)",

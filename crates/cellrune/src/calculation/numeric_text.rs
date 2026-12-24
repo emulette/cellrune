@@ -172,9 +172,9 @@ impl NumericText {
 }
 
 /// The year, month, and day of a date written with an English month name, and the text after it,
-/// which is empty or begins with a space: `22-May-2011`, `22 May 11`, `May 22, 2011`, or `May 2011`, the
-/// first of the month (Windows Excel 16.0.20326). Any three or more first letters name a month, and
-/// spaces with at most one `-` or `/` separate the parts.
+/// which is empty or begins with a space: `22-May-2011`, `22 May 11`, `May 22, 2011`, or `May
+/// 2011`, the first of the month (Windows Excel 16.0.20326). Any three or more first letters name a
+/// month, and spaces with at most one `-` or `/` separate the parts.
 ///
 /// A date without a year (`22 May`, `May 22`) depends on the current date and is `None`.
 fn month_name_date(text: &str) -> Option<(u32, u32, u32, &str)> {

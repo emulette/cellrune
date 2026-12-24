@@ -171,8 +171,8 @@ pub(in crate::calculation::functions) fn beta_pair(
 }
 
 /// ln of the beta density (a−1)·ln x + (b−1)·ln(1−x) − lnB(a, b), evaluated
-/// cancellation-resistantly when any shape is large; the returned value is the log density. `log_x`/`log_w` are
-/// the caller's exact log coordinates (ln x, ln(1−x)).
+/// cancellation-resistantly when any shape is large. `log_x`/`log_w` are the
+/// caller's exact log coordinates (ln x, ln(1−x)).
 pub(in crate::calculation::functions) fn beta_density_exponent(
     a: f64,
     b: f64,

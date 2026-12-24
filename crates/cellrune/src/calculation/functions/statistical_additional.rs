@@ -10,8 +10,10 @@ use super::special_functions::{
     LARGE_SHAPE, gamma_density_large_shape, ln_gamma, regularized_gamma_q, standard_normal_density,
     standard_normal_lower,
 };
-use super::statistical::{numeric_arguments, variance_value};
-use super::util::{ExcelSum, collect_argument_values_with_policy, required_number};
+use super::statistical::variance_value;
+use super::util::{
+    ExcelSum, collect_argument_values_with_policy, excel_numeric_arguments, required_number,
+};
 
 pub(super) fn call(
     engine: &Engine<'_>,
@@ -85,7 +87,7 @@ enum Shape {
 /// Collects numbers as the sample statistics do, then standardizes each one around the stable
 /// mean. Fewer than three values (four for KURT) or a zero standard deviation is `#DIV/0!`.
 fn shape(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr], shape: Shape) -> Value {
-    let numbers = match numeric_arguments(engine, context, args) {
+    let numbers = match excel_numeric_arguments(engine, context, args) {
         Ok(numbers) => numbers,
         Err(kind) => return Value::Error(kind),
     };
@@ -156,7 +158,7 @@ fn deviation_aggregate(
     if args.is_empty() {
         return Value::Error(ErrorKind::Value);
     }
-    let numbers = match numeric_arguments(engine, context, args) {
+    let numbers = match excel_numeric_arguments(engine, context, args) {
         Ok(numbers) if !numbers.is_empty() => numbers,
         Ok(_) => return Value::Error(ErrorKind::Num),
         Err(kind) => return Value::Error(kind),
@@ -282,7 +284,7 @@ fn mean(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr], mean: Mean
     if args.is_empty() {
         return Value::Error(ErrorKind::Value);
     }
-    let numbers = match numeric_arguments(engine, context, args) {
+    let numbers = match excel_numeric_arguments(engine, context, args) {
         Ok(numbers) if !numbers.is_empty() => numbers,
         Ok(_) if matches!(mean, Mean::Harmonic) => return Value::Error(ErrorKind::NA),
         Ok(_) => return Value::Error(ErrorKind::Num),
@@ -308,7 +310,7 @@ fn population_variance(
     args: &[Expr],
     square_root: bool,
 ) -> Value {
-    match numeric_arguments(engine, context, args) {
+    match excel_numeric_arguments(engine, context, args) {
         Ok(numbers) => variance_value(
             engine,
             context,

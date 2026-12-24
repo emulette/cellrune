@@ -21,12 +21,12 @@ use crate::{DateSystem, Locale};
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct FormatContext {
     pub(crate) date_system: DateSystem,
-    /// The regional format whose month, weekday, and `AM`/`PM` names date sections show.
+    /// The regional format, which names the weekdays of `aaa`.
     pub(crate) locale: Locale,
     /// Whether the code formats a `TEXT`, `DOLLAR`, or `FIXED` result rather than a cell's
-    /// display text. `TEXT` shows a `*` fill as nothing (`TEXT(1.5,"*x0")` is `2`; excel-measure
-    /// RESULTS.md, section B), where a cell repeats the character across its column, whose width
-    /// is not an input, so the display text of a code with a fill is unsupported. `TEXT` also
+    /// display text. `TEXT` shows a `*` fill as nothing (`TEXT(1.5,"*x0")` is `2`,
+    /// Mac Excel 16.114), where a cell repeats the character across its column, whose width is
+    /// not an input, so the display text of a code with a fill is unsupported. `TEXT` also
     /// rejects `General` for text (`TEXT("abc","General")` is `#VALUE!`, Mac Excel 16.114), which
     /// a cell shows as written.
     pub(crate) formula: bool,
@@ -214,7 +214,6 @@ struct ChosenSection<'a> {
     /// Whether a negative value shows its own minus sign: true only when one section formats
     /// every number.
     signed: bool,
-    locale_id: Option<u32>,
 }
 
 fn holds_text(section: &RawSection) -> bool {
@@ -233,9 +232,10 @@ fn number_sections(sections: &[RawSection]) -> &[RawSection] {
     &sections[..sections.len() - usize::from(text_section(sections).is_some())]
 }
 
-/// Whether Excel rejects the code for its text section, whatever value it formats: the section has a
-/// condition, or a code beside `@` and literal characters (`TEXT(5,"@0")`, `TEXT(5,"0;0;0;yyyy")`;
-/// Windows Excel 16.0.20326). A cell's display text may have `General` there.
+/// Whether Excel rejects the code for its text section, whatever value it formats: the section has
+/// a condition, or a code beside `@` and literal characters (`TEXT(5,"@0")`,
+/// `TEXT(5,"0;0;0;yyyy")`; Windows Excel 16.0.20326). A cell's display text may have `General`
+/// there.
 fn rejected_as_text(section: &RawSection, context: FormatContext) -> bool {
     section.condition.is_some()
         || section.tokens.iter().any(|token| match token {
@@ -263,7 +263,6 @@ fn choose_number_section(
         value,
         negative,
         signed,
-        locale_id: numeric[index].locale_id,
     };
     if numeric.iter().all(|section| section.condition.is_none()) {
         return Ok(match numeric.len() {
@@ -411,9 +410,9 @@ fn general_number(
     Ok(text)
 }
 
-/// Returns the text a token shows in a section without digit placeholders. The era and Buddhist-year
-/// codes `g` and `b` depend on the regional format and are unsupported, and so are accented Latin
-/// letters, some of which Excel rejects.
+/// Returns the text a token shows in a section without digit placeholders. The era and
+/// Buddhist-year codes `g` and `b` depend on the regional format and are unsupported, and so are
+/// accented Latin letters, some of which Excel rejects.
 fn literal_text(token: &Token) -> Result<String, ErrorKind> {
     match token {
         Token::Literal(text) => Ok(text.clone()),

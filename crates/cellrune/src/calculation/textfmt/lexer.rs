@@ -1,8 +1,8 @@
 //! Splits an Excel number-format code into sections of tokens.
 //!
 //! The lexer only recognizes the syntax; whether a token is a date code, a literal, or an
-//! unsupported construct depends on the section it ends up in and is decided by
-//! [`super::section`].
+//! unsupported construct depends on the section it ends up in and is decided by the
+//! parent module and its layouts.
 
 use super::super::value::ErrorKind;
 
@@ -206,8 +206,7 @@ pub(super) fn lex(format: &str) -> Result<Vec<RawSection>, ErrorKind> {
             }
             // Excel 16.114 for Mac shows these unquoted letters, each alone, as written beside
             // digits, dates, or nothing else, and rejects a lone `n`, `N`, `B`, or `E` with
-            // `#VALUE!` there (excel-measure RESULTS.md, section N2). Runs such as the weekday
-            // code `aaa` are unmeasured.
+            // `#VALUE!` there.
             _ if !characters
                 .get(index)
                 .is_some_and(|next| same_letter(*next, character))
@@ -293,7 +292,7 @@ fn lex_bracket(content: &str, section: &mut RawSection) -> Result<(), ErrorKind>
 }
 
 /// Whether `content` is `Color1` through `Color56`, a color of the workbook palette that Microsoft
-/// documents; Excel 16.114 ignores `[Color5]` in `TEXT` (excel-measure RESULTS.md, section B).
+/// documents; Excel 16.114 ignores `[Color5]` in `TEXT`.
 fn is_palette_color(content: &str) -> bool {
     content
         .get(..5)

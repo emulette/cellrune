@@ -112,7 +112,7 @@ pub(super) fn collect_argument_values_with_counter(
     )
 }
 
-pub(super) fn collect_argument_values_with_counter_and_policy(
+fn collect_argument_values_with_counter_and_policy(
     engine: &Engine<'_>,
     context: EvalContext<'_>,
     args: &[Expr],

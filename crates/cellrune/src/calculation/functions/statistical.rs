@@ -356,7 +356,7 @@ fn percent_rank(
     if args.len() < 2 || args.len() > 3 {
         return Value::Error(ErrorKind::Value);
     }
-    let numbers = match numeric_arguments(engine, context, &args[..1]) {
+    let numbers = match excel_numeric_arguments(engine, context, &args[..1]) {
         Ok(numbers) if !numbers.is_empty() => numbers,
         Ok(_) => return Value::Error(ErrorKind::Num),
         Err(kind) => return Value::Error(kind),
@@ -457,14 +457,6 @@ fn standard_normal_distribution(
     }
 }
 
-pub(super) fn numeric_arguments(
-    engine: &Engine<'_>,
-    context: EvalContext<'_>,
-    args: &[Expr],
-) -> Result<Vec<f64>, ErrorKind> {
-    excel_numeric_arguments(engine, context, args)
-}
-
 pub(super) fn numeric_pairs(
     engine: &Engine<'_>,
     context: EvalContext<'_>,
@@ -503,7 +495,7 @@ fn order_statistic(
     if args.len() != 2 {
         return Value::Error(ErrorKind::Value);
     }
-    let numbers = match numeric_arguments(engine, context, &args[..1]) {
+    let numbers = match excel_numeric_arguments(engine, context, &args[..1]) {
         Ok(numbers) => numbers,
         Err(kind) => return Value::Error(kind),
     };
@@ -571,7 +563,7 @@ fn sorted_order_statistics(
     let cells = ks.data.len() as u64;
     engine.ensure_array_cells(cells)?;
     engine.charge_function_iterations(context, cells)?;
-    let sorted = match numeric_arguments(engine, context, std::slice::from_ref(data)) {
+    let sorted = match excel_numeric_arguments(engine, context, std::slice::from_ref(data)) {
         Ok(mut numbers) => {
             numbers.sort_unstable_by(f64::total_cmp);
             Ok(numbers)
@@ -636,7 +628,7 @@ fn minimum(numbers: &[f64]) -> f64 {
 }
 
 fn median(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr]) -> Value {
-    match numeric_arguments(engine, context, args) {
+    match excel_numeric_arguments(engine, context, args) {
         Ok(numbers) => median_of(numbers),
         Err(kind) => Value::Error(kind),
     }
@@ -667,7 +659,7 @@ fn trim_mean(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr]) -> Va
     let [values, percent] = args else {
         return Value::Error(ErrorKind::Value);
     };
-    let mut numbers = match numeric_arguments(engine, context, std::slice::from_ref(values)) {
+    let mut numbers = match excel_numeric_arguments(engine, context, std::slice::from_ref(values)) {
         Ok(numbers) if !numbers.is_empty() => numbers,
         Ok(_) => return Value::Error(ErrorKind::Num),
         Err(kind) => return Value::Error(kind),
@@ -763,7 +755,7 @@ fn percentile(
     if args.len() != 2 {
         return Value::Error(ErrorKind::Value);
     }
-    let numbers = match numeric_arguments(engine, context, &args[..1]) {
+    let numbers = match excel_numeric_arguments(engine, context, &args[..1]) {
         Ok(numbers) => numbers,
         Err(kind) => return Value::Error(kind),
     };
@@ -873,7 +865,7 @@ fn rank(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr], average: b
         Ok(number) => number,
         Err(kind) => return Value::Error(kind),
     };
-    let numbers = match numeric_arguments(engine, context, &args[1..2]) {
+    let numbers = match excel_numeric_arguments(engine, context, &args[1..2]) {
         Ok(numbers) => numbers,
         Err(kind) => return Value::Error(kind),
     };
@@ -919,7 +911,7 @@ fn sample_variance(
     args: &[Expr],
     square_root: bool,
 ) -> Value {
-    match numeric_arguments(engine, context, args) {
+    match excel_numeric_arguments(engine, context, args) {
         Ok(numbers) => variance_value(engine, context, numbers, VarianceKind::Sample, square_root),
         Err(kind) => Value::Error(kind),
     }

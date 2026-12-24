@@ -77,8 +77,9 @@ const KO_KR_NAMES: DateNames = DateNames {
 };
 
 /// The names a section shows, where they are known. A locale code names the language of them all.
-/// Without one, the month, `ddd`, and the half-day markers are English in the Korean regional format
-/// too, while `aaa` is Korean there (Windows Excel 16.0.20326) and unmeasured in the English one.
+/// Without one, the month, `ddd`, and the half-day markers are English in the Korean regional
+/// format too, while `aaa` is Korean there (Windows Excel 16.0.20326) and unmeasured in the English
+/// one.
 struct SectionNames {
     /// The names of months and of `ddd`.
     dates: Option<&'static DateNames>,
@@ -167,7 +168,7 @@ pub(super) fn render(
     context: FormatContext,
 ) -> Result<String, ErrorKind> {
     let parts = resolve_minutes(parts(tokens)?);
-    let names = SectionNames::new(chosen.locale_id, context.locale);
+    let names = SectionNames::new(chosen.section.locale_id, context.locale);
     let decimals = parts
         .iter()
         .filter_map(|part| match part {
@@ -220,7 +221,12 @@ pub(super) fn render(
         match part {
             Part::Literal(text) => output.push_str(text),
             Part::Year(2) => output.push_str(&format!("{:02}", date.year.rem_euclid(100))),
-            Part::EraYear if chosen.locale_id.is_some_and(|id| id & 0x3FF == JAPANESE) => {
+            Part::EraYear
+                if chosen
+                    .section
+                    .locale_id
+                    .is_some_and(|id| id & 0x3FF == JAPANESE) =>
+            {
                 return Err(ErrorKind::Unsupported);
             }
             Part::Year(_) | Part::EraYear => output.push_str(&format!("{:04}", date.year)),
@@ -292,7 +298,7 @@ pub(super) fn render(
 
 /// Rounds `value` days to whole ticks by the exact value of the double. Excel 16.114 shows
 /// `TIME(16,36,3)+0.5/86400`, whose double lies just below 16:36:03.5, as `16:36:03`, and the same
-/// time plus 0.75 s, just above, as `16:36:04` (excel-measure RESULTS.md, section B), while the
+/// time plus 0.75 s, just above, as `16:36:04`, while the
 /// product in floating point is the half exactly in the first case.
 fn rounded_ticks(value: f64, ticks_per_day: f64) -> f64 {
     let product = value * ticks_per_day;
@@ -332,7 +338,7 @@ fn parts(tokens: &[Token]) -> Result<Vec<Part>, ErrorKind> {
             Token::Literal(text) => Part::Literal(text.clone()),
             Token::Letters { letter, count, .. } => match (letter, count) {
                 // Excel 16.114 shows `y yyy ee` as `24 2024 2024` and `yyyyy` as the four-digit
-                // year (excel-measure RESULTS.md, sections B and N2).
+                // year.
                 ('y', 1 | 2) => Part::Year(2),
                 ('y', 3..) => Part::Year(4),
                 ('e', _) => Part::EraYear,

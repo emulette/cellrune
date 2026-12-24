@@ -1,15 +1,15 @@
 //! The searches of the lookup functions over one row or column of cells or array values.
 //!
-//! `MATCH`, `LOOKUP`, `VLOOKUP`, and `HLOOKUP` share three searches. A lookup value matches values of
-//! its own type only, and a blank one is 0:
+//! `MATCH`, `LOOKUP`, `VLOOKUP`, and `HLOOKUP` share three searches. A lookup value matches values
+//! of its own type only, and a blank one is 0:
 //!
 //! - [`Line::exact`] finds the first equal value;
 //! - [`Line::ascending`] is the binary search of an approximate match;
 //! - [`Line::descending`] is the scan of `MATCH` with match type -1.
 //!
 //! [`Line::xmatch`] holds the searches of `XMATCH` and `XLOOKUP`, which order values of every type:
-//! numbers, text, logical values, errors, and then blank cells. A blank lookup value matches a blank
-//! cell.
+//! numbers, text, logical values, errors, and then blank cells. A blank lookup value matches a
+//! blank cell.
 //!
 //! The order in which the binary searches read follows Windows Excel 16.0.20326, so that unsorted
 //! cells give the results they give there.

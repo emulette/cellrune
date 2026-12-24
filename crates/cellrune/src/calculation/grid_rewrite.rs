@@ -137,7 +137,7 @@ enum Outcome {
 /// are first shifted to the cell that now comes first, as if copied there, so each cell keeps
 /// reading the cells it read. A part a range move cuts away reads as the rule did there: its
 /// formulas are shifted to its first cell before the move, then follow the move, as Excel 16.114
-/// splits the rule (excel-measure I4: cutting A2:A3 of `A1>B1` on A1:A6 to D2 leaves the rule on A1
+/// splits the rule (cutting A2:A3 of `A1>B1` on A1:A6 to D2 leaves the rule on A1
 /// and A4:A6 and adds `D2>B2` on D2:D3).
 pub(crate) fn move_anchored_formulas(
     ranges: &[CellRange],
@@ -578,8 +578,8 @@ fn mapped_ordered(edit: GridEdit, first: u32, last: u32) -> Option<(u32, u32)> {
 }
 
 /// Moves a reference through a range move. A reference wholly inside the moved cells follows them.
-/// A cell or area the paste overwrites outside the moved cells, as Excel 16.114 measures
-/// (excel-measure I3): becomes `#REF!` when the overwritten cells cover it, shrinks to its part
+/// A cell or area the paste overwrites outside the moved cells, as Excel 16.114 does:
+/// becomes `#REF!` when the overwritten cells cover it, shrinks to its part
 /// left when they cover its whole width (or height) and run past one of its ends, and otherwise
 /// keeps its text, as it does when they only reach its end or lie inside it.
 fn moved_range_outcome(body: RefBody, edit: GridEdit) -> Outcome {

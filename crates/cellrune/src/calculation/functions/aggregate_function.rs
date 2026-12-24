@@ -5,7 +5,7 @@
 //! Functions 1 to 13 take references, and 14 to 19 take one array and `k`; hidden rows and nested
 //! totals are skipped only inside references, never inside a calculated array. Excel 16.114 draws
 //! no line between rows a filter hides and rows hidden by hand: the even options keep both and the
-//! odd options skip both (excel-measure RESULTS.md, section C), unlike `SUBTOTAL` 1 to 11.
+//! odd options skip both, unlike `SUBTOTAL` 1 to 11.
 
 use super::super::ast::Expr;
 use super::super::eval::{Engine, EvalContext};

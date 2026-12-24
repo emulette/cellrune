@@ -5,8 +5,7 @@ use super::{
 };
 
 /// Bracketing policy for [`invert_monotone_cdf`]. Each distribution support
-/// keeps its own transform: the variants stay separate by design instead of
-/// merging into one generalized domain.
+/// keeps its own transform.
 #[derive(Debug, Clone, Copy)]
 pub(in crate::calculation::functions) enum DomainPolicy {
     /// Support (0, ∞): grow or shrink a bracket geometrically from a positive
@@ -24,8 +23,8 @@ pub(in crate::calculation::functions) enum DomainPolicy {
 ///
 /// Safeguarded refinement: secant steps accelerate but the candidate never
 /// leaves the bracket, and every other step bisects so the bracket provably
-/// halves. Convergence requires BOTH the bracket-width and the
-/// probability-residual tolerances (absolute + relative each). Bracket
+/// halves. Convergence requires BOTH the bracket width, relative to the
+/// quantile, and the probability residual to be within their tolerances. Bracket
 /// failure, a non-finite CDF value, and refinement that cannot converge all
 /// surface as typed errors; `on_iteration` is charged before every bracket
 /// step and every refinement step, and its error (the engine budget) passes
@@ -198,13 +197,11 @@ fn refine(
         // midpoint (and any secant step) rounds onto an endpoint and the
         // interval can no longer shrink. The CDF value is quantized on that
         // same grid — it changes by f·2⁻⁵³ per unit ULP, which can sit above
-        // the residual budget for steep densities (e.g. the t solve near its
-        // endpoints) — so the target may lie between the endpoint values with
-        // neither residual within tolerance. Return the closer endpoint
-        // instead of exhausting the iteration cap — but only while that
-        // residual stays within the grid ceiling: a CDF that steps across the
-        // target within one ULP does not resolve it. (An exact root is caught
-        // here too: the zero-residual endpoint wins the closer comparison.)
+        // the residual budget for steep densities — so the target may lie between the endpoint
+        // values with neither residual within tolerance. Return the closer endpoint instead of
+        // exhausting the iteration cap — but only while that residual stays within the grid
+        // ceiling: a CDF that steps across the target within one ULP does not resolve it. (An exact
+        // root is caught here too: the zero-residual endpoint wins the closer comparison.)
         if candidate == low || candidate == high {
             // The quantile is below the smallest positive f64 and underflows,
             // as that of GAMMA.INV(0.5, 1e-8, 1) does in Excel.

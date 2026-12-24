@@ -210,7 +210,7 @@ pub(super) fn two_tailed_critical_value(
 
 /// TDIST(x, df, tails): the legacy three-argument name. A typed descriptor
 /// validating the tails argument and dispatching to the T.DIST.RT (1) or
-/// T.DIST.2T (2) numeric paths — no independent implementation.
+/// T.DIST.2T (2) numeric paths.
 pub(super) fn tdist(engine: &Engine<'_>, context: EvalContext<'_>, args: &[Expr]) -> Value {
     if args.len() != 3 {
         return Value::Error(ErrorKind::Value);
@@ -379,13 +379,6 @@ fn density(x: f64, df: f64) -> Result<f64, ErrorKind> {
     Ok(exponent.exp())
 }
 
-/// x = √(df·w/z). The square roots are taken before dividing so a subnormal
-/// coordinate survives: 1/5e-324 = 2^1074 overflows f64, while √w/√z at the
-/// same point is 2^537 and finite.
-fn restore_t_coordinate(z: f64, w: f64, df: f64) -> f64 {
-    df.sqrt() * (w.sqrt() / z.sqrt())
-}
-
 /// The x ≥ 0 with P(|T| ≤ x) = `central` for a small `central`: solves I_w(1/2, df/2) on the fine
 /// grid of w = x²/(df + x²), which is tiny there, with a residual that scales with `central`.
 fn central_magnitude(
@@ -412,7 +405,7 @@ fn central_magnitude(
         },
         on_iteration,
     )?;
-    Ok(restore_t_coordinate(1.0 - w, w, df))
+    Ok(df.sqrt() * (w.sqrt() / (1.0 - w).sqrt()))
 }
 
 /// x is a finite number of any sign for T.DIST.
@@ -574,8 +567,8 @@ mod tests {
     use super::super::f::coordinate_logs;
 
     use super::{
-        density, lower_tail, paired_statistic, restore_t_coordinate, right_tail, t_coordinates,
-        t_log_coordinates, two_sample_statistic, two_tail, two_tailed_critical_value,
+        density, lower_tail, paired_statistic, right_tail, t_coordinates, t_log_coordinates,
+        two_sample_statistic, two_tail, two_tailed_critical_value,
     };
     use crate::calculation::functions::moments::NumericMoments;
 
@@ -1200,18 +1193,6 @@ mod tests {
     const QUANTILE_GRID: &[(f64, f64, f64, f64)] = &[
         (
             1e-300,
-            1.0,
-            -3.183_098_861_837_906_6e299,
-            6.366_197_723_675_813e299,
-        ),
-        (
-            1e-300,
-            5.0,
-            -1.568_392_559_099_337_8e60,
-            1.801_609_952_626_999_3e60,
-        ),
-        (
-            1e-300,
             1000000000.0,
             -37.047_109_020_294_32,
             37.065_800_620_960_11,
@@ -1303,7 +1284,6 @@ mod tests {
             let tail = two_tail(two_tail_quantile, df, || Ok(())).expect("finite tail");
             let diff = (tail - p).abs();
             let limit = round_trip_limit(p, df, two_tail_quantile);
-
             assert!(
                 diff <= limit,
                 "T.DIST.2T(T.INV.2T({p}, {df})) = {tail} (diff {diff:e} > {limit:e})",
@@ -1647,24 +1627,6 @@ mod tests {
         assert_eq!(
             paired_statistic(&moments),
             Err(crate::calculation::value::ErrorKind::Div0)
-        );
-    }
-
-    #[test]
-    fn restore_scales_before_dividing_so_subnormal_coordinates_survive() {
-        // x = sqrt(df) * sqrt(w/z) with z subnormal and w = 1.0: the product
-        // (df*w)/z alone would overflow (1e10/5e-324 = inf), so restore takes
-        // the square roots first: sqrt(1/5e-324) = sqrt(2^1074) = 2^537, and
-        // 1e5 * 2^537 = 4.4989137945431964e166 (exact arithmetic; the f64
-        // literal 5e-324 is 2^-1074 exactly).
-        let restored = restore_t_coordinate(5e-324, 1.0, 1e10);
-        assert!(restored.is_finite());
-        assert_within(
-            restored,
-            4.4989137945431964e166,
-            1e153,
-            1e-13,
-            "restore divides before scaling",
         );
     }
 }

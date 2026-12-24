@@ -1,13 +1,13 @@
 //! Digit layouts: decimal, scientific, and fraction.
 //!
-//! Decimal and scientific layouts round half away from zero and pad with zeros counted by `0`
-//! placeholders. Under Excel's rules they round the number's fifteen-significant-digit decimal,
-//! so `TEXT(1.005,"0.00")` is `1.01`, `TEXT(0.285,"0%")` is `29%`, and `TEXT(2^60,"0")` is
-//! `1152921504606850000` (Mac Excel 16.114); otherwise they round the exact decimal of the binary
-//! value. As in
-//! Excel, a zero integer part without a `0` placeholder shows nothing (`TEXT(0,"#")` is empty),
-//! the decimal point always shows (`TEXT(1,"0.#")` is `1.`), and a negative number shows its
-//! minus sign only when a nonzero digit shows (`TEXT(-0.001,"0.00")` is `0.00`).
+//! Decimal and scientific layouts round half away from zero, and a placeholder without a digit
+//! shows `0` for `0`, a space for `?`, and nothing for `#`. Under Excel's rules they round the
+//! number's fifteen-significant-digit decimal, so `TEXT(1.005,"0.00")` is `1.01`,
+//! `TEXT(0.285,"0%")` is `29%`, and `TEXT(2^60,"0")` is `1152921504606850000` (Mac Excel 16.114);
+//! otherwise they round the exact decimal of the binary value. As in Excel, a zero integer part
+//! without a `0` placeholder shows nothing (`TEXT(0,"#")` is empty), the decimal point always shows
+//! (`TEXT(1,"0.#")` is `1.`), and a negative number shows its minus sign only when a nonzero digit
+//! shows (`TEXT(-0.001,"0.00")` is `0.00`).
 
 use super::super::excel_digits::fifteen_significant_decimal;
 use super::super::value::ErrorKind;
@@ -33,8 +33,8 @@ enum Item {
     Slash,
 }
 
-/// Renders a section whose tokens contain digit placeholders or a decimal point; `decimal` rounds by Excel's
-/// fifteen-digit rules.
+/// Renders a section whose tokens contain digit placeholders or a decimal point; `decimal` rounds
+/// by Excel's fifteen-digit rules.
 pub(super) fn render(
     tokens: &[Token],
     value: f64,
@@ -694,7 +694,7 @@ fn render_fraction(
     }
     // Excel 16.114 shows a fraction that rounds to zero as spaces as wide as the fraction after
     // the whole part (`TEXT(1.999,"# ?/?")` is `2    `) and signs a negative number before an
-    // empty whole part (`TEXT(-0.25,"# ?/?")` is `- 1/4`; excel-measure RESULTS.md, section B).
+    // empty whole part (`TEXT(-0.25,"# ?/?")` is `- 1/4`).
     // A zero fraction without a nonzero whole part or beside `#` or `0` placeholders, and a
     // negative number without a whole part, are unmeasured.
     //

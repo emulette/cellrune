@@ -109,7 +109,7 @@ pub(super) fn fit(
         .collect::<Vec<_>>();
     let solution = solve_least_squares(design, response.clone(), &mut charge_work)?;
     materialize_model(
-        &Centered {
+        Centered {
             predictors: centered,
             predictor_centers,
             response,
@@ -160,7 +160,7 @@ pub(super) fn predict(
 }
 
 fn materialize_model(
-    known: &Centered,
+    known: Centered,
     solution: LeastSquaresSolution,
     include_intercept: bool,
     charge_work: &mut impl FnMut(u64) -> Result<(), ErrorKind>,
@@ -266,7 +266,7 @@ fn materialize_model(
         slopes,
         intercept,
         active_slopes: solution.active,
-        predictor_centers: known.predictor_centers.clone(),
+        predictor_centers: known.predictor_centers,
         response_center: known.response_center,
         slope_standard_errors,
         intercept_standard_error,
