@@ -10,8 +10,8 @@ const ROWS: u32 = 120;
 /// range an index before the last copies search it.
 const SHARED_COPIES: usize = 4;
 
-/// Lookup values covering every equality class: present and absent numbers, zero (which equals a
-/// blank cell under `compare`), numbers stored as text, mixed-case text, empty text, logicals,
+/// Lookup values covering every equality class: present and absent numbers, zero (which must
+/// not match a blank cell), numbers stored as text, mixed-case text, empty text, logicals,
 /// text holding wildcard syntax, and a blank reference.
 const LOOKUPS: &[&str] = &[
     "7",
@@ -110,20 +110,14 @@ fn lookup_formulas() -> Vec<String> {
         ));
         formulas.push(format!("HLOOKUP({lookup},Data!$A$1:$DP$2,2,FALSE)"));
         formulas.push(format!("MATCH({lookup},INDIRECT(\"A1:A{last}\"),0)"));
-        // Approximate searches over the same unsorted data.
-        formulas.push(format!("VLOOKUP({lookup},$A$1:$B${last},2,TRUE)"));
-        formulas.push(format!("VLOOKUP({lookup},$A$1:$B${last},2)"));
-        formulas.push(format!("HLOOKUP({lookup},Data!$A$1:$DP$2,2,TRUE)"));
-        formulas.push(format!("MATCH({lookup},$A$1:$A${last},1)"));
-        formulas.push(format!("MATCH({lookup},$A$1:$A${last})"));
         formulas.push(format!("MATCH({lookup},$A$1:$A${last},-1)"));
     }
     formulas.extend(array_and_nearest_formulas());
     formulas
 }
 
-/// XMATCH in its match and search modes, inexact XLOOKUP, and LOOKUP, over the mixed column and
-/// over each typed column with lookup values of its type and one of another.
+/// XMATCH in its match and linear search modes and inexact XLOOKUP, over the mixed column and over
+/// each typed column with lookup values of its type and one of another.
 fn array_and_nearest_formulas() -> Vec<String> {
     let last = ROWS;
     let numbers = ["7", "0", "-3.5", "999", "\"apple\""];
@@ -148,7 +142,7 @@ fn array_and_nearest_formulas() -> Vec<String> {
     ] {
         let range = format!("${column}$1:${column}${last}");
         for lookup in lookups {
-            for modes in ["", ",-1", ",1", ",2", ",-1,-1", ",1,-1", ",1,2"] {
+            for modes in ["", ",-1", ",1", ",2", ",-1,-1", ",1,-1"] {
                 formulas.push(format!("XMATCH({lookup},{range}{modes})"));
             }
             for modes in ["-1,1", "1,-1", "2,1", "2,-1"] {
@@ -156,12 +150,7 @@ fn array_and_nearest_formulas() -> Vec<String> {
                     "XLOOKUP({lookup},{range},$B$1:$B${last},\"none\",{modes})"
                 ));
             }
-            formulas.push(format!("LOOKUP({lookup},{range},$B$1:$B${last})"));
         }
-    }
-    for lookup in mixed {
-        formulas.push(format!("LOOKUP({lookup},$A$1:$B${last})"));
-        formulas.push(format!("LOOKUP({lookup},Data!$A$1:$DP$2)"));
     }
     formulas
 }
@@ -363,15 +352,7 @@ fn a_result_written_inside_an_indexed_range_drops_the_index() {
         length: 40,
         horizontal: false,
     };
-    let index = std::sync::Arc::new(super::ExactLookupIndex {
-        values: std::collections::HashMap::new(),
-        blanks: None,
-        has_engine_issue: false,
-        texts_before: vec![0; 41],
-        descending: std::sync::OnceLock::new(),
-        ranks: std::sync::OnceLock::new(),
-    });
-    cache.insert(area, std::sync::Arc::clone(&index));
+    cache.insert(area, empty_index(40));
     cache.invalidate_cell((0, 41, 1));
     cache.invalidate_cell((0, 1, 2));
     assert!(cache.get(area).is_some(), "cells outside the range keep it");

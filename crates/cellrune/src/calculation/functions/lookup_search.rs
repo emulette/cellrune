@@ -102,19 +102,6 @@ impl CellLine {
             )
         }
     }
-
-    fn area(self, length: u32) -> LookupArea {
-        LookupArea::new(self.rect, length, self.horizontal)
-    }
-
-    fn read(
-        self,
-        engine: &Engine<'_>,
-        context: EvalContext<'_>,
-        offset: u32,
-    ) -> Result<Value, ErrorKind> {
-        engine.read_reference_cell(context, self.cell(offset))
-    }
 }
 
 /// Where a lookup function searches.
@@ -139,6 +126,14 @@ impl<'array> Line<'array> {
         }
     }
 
+    /// The first `length` cells as an area an index may answer for; `None` for array values.
+    fn area(self, length: u32) -> Option<LookupArea> {
+        match self {
+            Self::Cells(line) => Some(LookupArea::new(line.rect, length, line.horizontal)),
+            Self::Values(_) => None,
+        }
+    }
+
     /// Reads one value; reading in ascending order is cheaper through [`Self::scan`].
     fn at(
         self,
@@ -147,9 +142,9 @@ impl<'array> Line<'array> {
         offset: u32,
     ) -> Result<Cow<'array, Value>, ErrorKind> {
         match self {
-            Self::Cells(line) if offset < line.populated => {
-                line.read(engine, context, offset).map(Cow::Owned)
-            }
+            Self::Cells(line) if offset < line.populated => engine
+                .read_reference_cell(context, line.cell(offset))
+                .map(Cow::Owned),
             Self::Cells(_) => Ok(Cow::Owned(Value::Blank)),
             Self::Values(values) => Ok(Cow::Borrowed(values.at(offset))),
         }
@@ -199,10 +194,7 @@ impl<'array> Line<'array> {
     ) -> Result<u32, ErrorKind> {
         let mut runtime = CriteriaRuntime::new(engine, context);
         let criterion = runtime.compile_exact_equality(lookup)?;
-        let area = match self {
-            Self::Cells(line) => Some(line.area(line.populated)),
-            Self::Values(_) => None,
-        };
+        let area = self.area(self.populated());
         if let Some(area) = area
             && let Some(found) = indexed_exact_offset(engine, context, area, &criterion)
         {
@@ -282,10 +274,7 @@ impl<'array> Line<'array> {
         lookup: &Value,
     ) -> Result<u32, ErrorKind> {
         let lookup = blank_as_zero(lookup);
-        let area = match self {
-            Self::Cells(line) => Some(line.area(line.populated)),
-            Self::Values(_) => None,
-        };
+        let area = self.area(self.populated());
         if let Some(area) = area
             && let Some(found) = indexed_descending_offset(engine, context, area, &lookup)
         {
@@ -351,10 +340,7 @@ impl<'array> Line<'array> {
         };
         // The first blank cell below the populated ones stands for all of them.
         let length = self.populated().saturating_add(1).min(self.length());
-        let area = match self {
-            Self::Cells(line) => Some(line.area(length)),
-            Self::Values(_) => None,
-        };
+        let area = self.area(length);
         let nearest = matches!(match_mode, MatchMode::NextSmaller | MatchMode::NextLarger);
         let needs_every_value = needs_every_value || nearest;
         let indexed = area.and_then(|area| {

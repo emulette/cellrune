@@ -88,7 +88,6 @@ pub(super) fn call(
     )
 }
 
-/// The positions among `positions` whose argument may hold an array.
 /// The results of several calls that each read a 3-D reference, which Excel 16.0 gives as
 /// `#VALUE!`: `LARGE(Sheet1:Sheet3!A1,{1,2})`. One call reads it (`LARGE(Sheet1:Sheet3!A1,1)`).
 pub(super) fn without_sheet_span(mut array: Array) -> Array {
@@ -98,6 +97,7 @@ pub(super) fn without_sheet_span(mut array: Array) -> Array {
     array
 }
 
+/// The positions among `positions` whose argument may hold an array.
 pub(super) fn lifted_positions(
     engine: &Engine<'_>,
     context: EvalContext<'_>,
