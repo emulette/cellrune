@@ -1,9 +1,9 @@
 //! Formulas with the results Windows Excel 16.0 build 20326 (Korean regional settings) shows for
 //! them. Each table holds the cases of one rule; none of them depends on the region.
 //!
-//! Cells and results are written as Excel shows them: `5`, `TRUE`, `#N/A`, a formula as `=A1+1`, and
-//! text after an apostrophe, `'abc`. The values of an array follow each other separated by ` | `.
-//! A cell of another sheet than the first is written with its name, `Sheet2!A1`.
+//! Cells and results are written as Excel shows them: `5`, `TRUE`, `#N/A`, a formula as `=A1+1`,
+//! and text after an apostrophe, `'abc`. The values of an array follow each other separated by
+//! ` | `. A cell of another sheet than the first is written with its name, `Sheet2!A1`.
 
 use cellrune::{
     CalculationCellId, CalculationCellResult, CalculationOptions, CancellationToken, CellAddress,
@@ -271,8 +271,8 @@ fn text_beginning_with_a_space_is_no_date_or_time() {
     );
 }
 
-/// A column of a number, a blank cell, a number, a text, and a number; its neighbors; and a column of
-/// a blank cell, empty text, a text, and `FALSE`.
+/// A column of a number, a blank cell, a number, a text, and a number; its neighbors; and a column
+/// of a blank cell, empty text, a text, and `FALSE`.
 const LOOKUP_CELLS: [(&str, &str); 22] = [
     ("A1", "1"),
     ("A3", "2"),

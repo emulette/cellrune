@@ -570,7 +570,7 @@ fn data_validations_keep_their_cells_and_read_from_their_first_cell() {
     );
 
     // Cutting part of a validation away makes it a validation of its own that reads as the rule
-    // did there, as Excel 16.114 splits it (excel-measure I4); the cells left keep the rule.
+    // did there, as Excel 16.114 splits it; the cells left keep the rule.
     let mut split = build();
     apply(
         &mut split,
@@ -1138,7 +1138,7 @@ fn table_probe() -> WorkbookDraft {
 
 #[test]
 fn column_deletions_remove_table_columns_and_tables_as_excel_does() {
-    // Excel 16.114 (excel-measure K): each deletion, the table range and columns left, and the
+    // Excel 16.114: each deletion, the table range and columns left, and the
     // formulas that read the table, moved left with their cells.
     for (first, last, table_range, columns, formulas) in [
         (
@@ -1226,7 +1226,7 @@ fn column_deletions_remove_table_columns_and_tables_as_excel_does() {
 
 #[test]
 fn rows_move_within_a_table_s_data_and_keep_its_range() {
-    // Excel 16.114 (excel-measure K): row 3 cut and inserted before row 6 lands on row 5.
+    // Excel 16.114: row 3 cut and inserted before row 6 lands on row 5.
     let mut draft = table_probe();
     apply(
         &mut draft,

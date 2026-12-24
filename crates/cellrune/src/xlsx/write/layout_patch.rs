@@ -409,7 +409,7 @@ impl StandardWidth {
     }
 
     /// Returns the `width` of a `<col>` that keeps the standard width. Excel reads a `<col>`
-    /// without `width` as zero wide, hiding the column (Excel 16.114, excel-measure I), so a span
+    /// without `width` as zero wide, hiding the column (Excel 16.114), so a span
     /// kept for its style or other attributes needs one; the reader reads it back as no width.
     fn text(&self) -> String {
         standard_column_width(self.declared, self.base).to_string()

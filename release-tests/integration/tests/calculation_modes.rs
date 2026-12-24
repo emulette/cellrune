@@ -289,7 +289,7 @@ const EXCEL_MEASUREMENTS: &[(&str, f64)] = &[
     ("NPV(0, 0.1, 0.2, -0.3) * 1E+17", 5.551_115_123_125_783),
 ];
 
-/// TIER 1 — every measured formula returns Excel's double bit for bit.
+/// Every measured formula returns Excel's double bit for bit.
 #[test]
 fn excel_mode_matches_excel_measurements() {
     let formulas = EXCEL_MEASUREMENTS
@@ -307,7 +307,7 @@ fn excel_mode_matches_excel_measurements() {
     }
 }
 
-/// TIER 1 — the opt-in mode keeps the residue of every cancellation.
+/// The opt-in mode keeps the residue of every cancellation.
 #[test]
 fn ieee_mode_keeps_the_residue_for_chains_that_cancel() {
     let residue = 0.1_f64 + 0.2 - 0.3;
@@ -324,7 +324,7 @@ fn ieee_mode_keeps_the_residue_for_chains_that_cancel() {
     }
 }
 
-/// TIER 1 — the root of a dependent formula is corrected with the operands it reads.
+/// The root of a dependent formula is corrected with the operands it reads.
 #[test]
 fn cancellation_boundary_is_preserved_across_formula_cells() {
     let preserved = ["100.1 - 100.0", "A1 - 0.1"];
@@ -342,7 +342,7 @@ fn cancellation_boundary_is_preserved_across_formula_cells() {
     );
 }
 
-/// TIER 1 — every committed arithmetic case matches an Excel saved-cache observation.
+/// Every committed arithmetic case matches an Excel saved-cache observation.
 #[test]
 fn generated_arithmetic_manifest_matches_the_excel_observations() {
     let manifest = calculation_modes_manifest();
@@ -365,7 +365,7 @@ fn generated_arithmetic_manifest_matches_the_excel_observations() {
     }
 }
 
-/// TIER 2 — metamorphic. The corrected result is either the IEEE result or exactly zero.
+/// The corrected result is either the IEEE result or exactly zero.
 ///
 /// A third value would mean the correction altered a number rather than discarding a residue,
 /// which is the failure mode that silently corrupts arithmetic.
@@ -390,7 +390,7 @@ fn the_excel_mode_only_ever_replaces_a_result_with_zero() {
     }
 }
 
-/// TIER 2 — metamorphic. Results far from cancellation are bit-identical across the two modes.
+/// Results far from cancellation are bit-identical across the two modes.
 #[test]
 fn results_away_from_cancellation_are_bit_identical_across_modes() {
     const AWAY: &[&str] = &[
@@ -413,7 +413,7 @@ fn results_away_from_cancellation_are_bit_identical_across_modes() {
     }
 }
 
-/// TIER 1 — `SUM` and `AVERAGE` correct their totals over cells; `SUMIF` and `AVERAGEIF` do not
+/// `SUM` and `AVERAGE` correct their totals over cells; `SUMIF` and `AVERAGEIF` do not
 /// (Excel 16.0 build 20326).
 #[test]
 fn ordinary_aggregates_correct_their_totals_and_conditional_ones_do_not() {
@@ -438,7 +438,7 @@ fn ordinary_aggregates_correct_their_totals_and_conditional_ones_do_not() {
     }
 }
 
-/// TIER 1 — the solvers, judged by residual rather than by a recorded root.
+/// The solvers, judged by residual rather than by a recorded root.
 ///
 /// A rate `r` solves `IRR` exactly when the discounted cash flows sum to zero at `r`. That check
 /// is closed form even though the root is not, so correctness here needs no oracle: whatever the
@@ -466,7 +466,7 @@ fn whatever_the_solvers_return_actually_solves_the_equation() {
     }
 }
 
-/// TIER 1 — committed financial cases agree with an independent derivative-free search.
+/// Committed financial cases agree with an independent derivative-free search.
 #[test]
 fn generated_solver_manifest_matches_residual_and_bisection_oracles() {
     let manifest = calculation_modes_manifest();
@@ -502,7 +502,7 @@ fn generated_solver_manifest_matches_residual_and_bisection_oracles() {
     }
 }
 
-/// TIER 2 — the extended search finds a rate that Excel 16.0.20326 gives up on.
+/// The extended search finds a rate that Excel 16.0.20326 gives up on.
 #[test]
 fn the_extended_search_outlasts_the_excel_budget() {
     let rate_from = |solver| {
@@ -520,7 +520,7 @@ fn the_extended_search_outlasts_the_excel_budget() {
     assert!((rate - 0.005_005_825).abs() < 1e-9, "{rate}");
 }
 
-/// TIER 2 — metamorphic. The two solver policies differ in budget, not in which root they find.
+/// The two solver policies differ in budget, not in which root they find.
 #[test]
 fn both_solver_policies_find_the_same_root_when_both_converge() {
     const FORMULAS: &[&str] = &[

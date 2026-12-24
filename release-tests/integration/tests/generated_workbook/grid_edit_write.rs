@@ -786,7 +786,7 @@ fn a_drawing_anchor_outside_the_grid_is_refused_with_its_part() {
 fn a_range_move_splits_relative_rules_as_excel_does() {
     use super::style_record_write::{address, edit_and_save, one_sheet_package, sheet1};
 
-    // Excel 16.114 (excel-measure I4): cutting A2:A3 of a rule on A1:A6 to D2 leaves the rule on
+    // Excel 16.114: cutting A2:A3 of a rule on A1:A6 to D2 leaves the rule on
     // A1 and A4:A6 and adds one on D2:D3 that reads as the rule did at A2, following the move.
     const SHEET: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1"><v>1</v></c><c r="B1"><v>3</v></c></row><row r="2"><c r="A2"><v>2</v></c></row></sheetData><conditionalFormatting sqref="A1:A6"><cfRule type="expression" dxfId="0" priority="3"><formula>A1&gt;B1</formula></cfRule></conditionalFormatting><dataValidations count="1"><dataValidation type="custom" sqref="A1:A6"><formula1>A1&lt;B1+10</formula1></dataValidation></dataValidations></worksheet>"#;

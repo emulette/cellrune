@@ -36,7 +36,7 @@ fn aggregate_skips_hidden_rows_errors_and_nested_totals_by_option() {
         ("_xlfn.AGGREGATE(14,3,A1:A6*1,1)", Expected::Number(60.0)),
         ("_xlfn.AGGREGATE(12,1,A1:A3)", Expected::Number(20.0)),
         // Excel 16.114 keeps the rows a filter hides under options 0, 2, 4, and 6 and skips them
-        // under the odd options (excel-measure RESULTS.md, section C).
+        // under the odd options.
         ("_xlfn.AGGREGATE(4,1,C11:C14)", Expected::Number(7.0)),
         ("_xlfn.AGGREGATE(4,4,C11:C14)", Expected::Number(50.0)),
         ("_xlfn.AGGREGATE(9,0,C11:C14)", Expected::Number(65.0)),

@@ -301,9 +301,9 @@ pub enum WorkbookChange {
     /// and its data rows grow or shrink above its totals row.
     ///
     /// A new column is named by the text in its header cell and has no calculated column formula;
-    /// new data rows get the formulas of the calculated columns. A removed column's cells keep their
-    /// content, and a structured reference that names it, alone or as an end of a column range,
-    /// becomes `#REF!`, as Excel does.
+    /// new data rows get the formulas of the calculated columns. A removed column's cells keep
+    /// their content, and a structured reference that names it, alone or as an end of a column
+    /// range, becomes `#REF!`, as Excel does.
     ///
     /// When the number of data rows changes, a reference in a formula or a defined name, and a data
     /// validation of the table's sheet, that covers all of them, with or without the header row,

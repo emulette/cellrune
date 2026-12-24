@@ -183,7 +183,7 @@ fn an_imported_sheet_keeps_free_names_and_brings_the_names_that_read_it() {
     assert_eq!(imported.name().as_str(), "Data");
     assert_eq!(imported.tables()[0].display_name().as_str(), "Things");
     assert_eq!(formula(&target, "Data", "D5"), "Data!A2");
-    // Excel 16.114 (excel-measure RESULTS.md, section O): Local stays scoped to the sheet, Rate
+    // Excel 16.114: Local stays scoped to the sheet, Rate
     // becomes a workbook name, and Far, which reads another sheet, stays behind.
     assert_eq!(
         names(&target),

@@ -81,7 +81,7 @@ fn byte_functions_count_characters_without_a_double_byte_locale() {
             Expected::Error(ExcelError::Value),
         ),
         // Excel 16.114 without a double-byte language counts UTF-16 code units and leaves ASC
-        // and DBCS text unchanged (excel-measure RESULTS.md, section D).
+        // and DBCS text unchanged.
         ("=LENB(\"😀\")", Expected::Number(2.0)),
         ("=FINDB(\"b\",\"😀b\")", Expected::Number(3.0)),
         ("=MIDB(\"a😀b\",2,2)", Expected::Text("😀")),

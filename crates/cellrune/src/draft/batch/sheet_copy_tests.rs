@@ -217,7 +217,7 @@ fn copy_names_count_up_and_fit_the_length_limit() {
 
 #[test]
 fn copy_names_count_on_from_a_number_in_parentheses_as_excel_does() {
-    // Excel 16.114 (excel-measure G and G2): the copy of each source name, then of the same
+    // Excel 16.114: the copy of each source name, then of the same
     // source once the first copy exists.
     for (source, first, second) in [
         ("Data (2)", "Data (3)", "Data (4)"),

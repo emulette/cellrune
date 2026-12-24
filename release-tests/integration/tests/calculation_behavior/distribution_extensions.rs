@@ -55,7 +55,7 @@ fn chi_square_quantiles_invert_both_tails() {
 
 #[test]
 fn chi_square_quantiles_reach_excels_largest_degrees_of_freedom() {
-    // Excel 16.114 for Mac (excel-measure H and H2), up to its 10^10 limit.
+    // Excel 16.114 for Mac, up to its 10^10 limit.
     for (formula, expected) in [
         ("CHISQ.INV(0.5,1E6)", 999_999.333_333_412_3),
         ("CHISQ.INV(0.5,1E8)", 99_999_999.333_333_33),

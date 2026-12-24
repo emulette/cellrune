@@ -416,7 +416,7 @@ fn validate_table(table: &Table, edit: GridEdit) -> Result<(), ValidationError> 
             last,
         } => {
             // Excel 16.114 deletes the table columns the deletion reaches, and the table with its
-            // last column (excel-measure K). Filter criteria and sort state name columns, which a
+            // last column. Filter criteria and sort state name columns, which a
             // removed column would leave stale.
             let (left, right) = lines(GridAxis::Columns);
             let filtered = table.auto_filter().is_some_and(|filter| {
@@ -445,8 +445,8 @@ fn validate_table(table: &Table, edit: GridEdit) -> Result<(), ValidationError> 
 
 /// Rewrites the structured references to the table columns a column deletion of sheet `sheet_id`
 /// removes: a reference naming one, alone or as an end of a column range, becomes `#REF!`, and
-/// every reference to a table the deletion removes whole does, as Excel 16.114 saves them
-/// (excel-measure K). Runs before the grid edit moves the cells.
+/// every reference to a table the deletion removes whole does, as Excel 16.114 saves them.
+/// Runs before the grid edit moves the cells.
 pub(super) fn remove_deleted_table_columns(
     sheets: &mut [Sheet],
     defined_names: &mut [DefinedName],

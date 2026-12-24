@@ -112,7 +112,7 @@ fn the_korean_profile_shows_won_and_korean_total_labels() {
         CalculationOptions::default().with_locale_profile(LocaleProfile::new(Locale::KoKr));
     let calculation = calculate_workbook(&workbook, options);
 
-    // Excel 16.114 with Korean regional settings (excel-measure I2) writes a negative amount in
+    // Excel 16.114 with Korean regional settings writes a negative amount in
     // parentheses with the default two decimals.
     for (address, expected) in [
         ("A1", "₩1,234.57"),
