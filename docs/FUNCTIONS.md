@@ -230,7 +230,7 @@ accepted; others are `#NUM!`. A left tail of 0 or a right tail of 1 is 0. The in
 ### GAMMA.INV, BETA.INV
 
 A search that does not converge is `#N/A` in `GAMMA.INV`, the error Microsoft documents, and `#NUM!`
-in `BETA.INV`, as is a quantile below the smallest double.
+in `BETA.INV`. A quantile below the smallest double is 0 in `GAMMA.INV` and `#NUM!` in `BETA.INV`.
 
 ### BINOM.INV, CRITBINOM, BINOM.DIST.RANGE
 
@@ -554,14 +554,7 @@ A placeholder without a digit shows a zero for `0`, nothing for `#`, and a space
 (`TEXT(5,"0##")` is `05`). `%` multiplies by 100. Literals may stand between placeholders:
 `000-00-0000` fills digits from the right.
 
-A `,` depends on where it stands:
-
-- Between two integer placeholders, it groups thousands, also across literals:
-  `TEXT(1234567890,"0,## ##, ##")` is `1,234,56 7,8 90`.
-- Right before the decimal point, or after a placeholder or the decimal point with no more of them
-  behind it, each one divides by 1,000.
-- Elsewhere after a placeholder or the decimal point, it has no effect (`TEXT(12,"0, 0")` is `1 2`).
-- At the start or after a literal, a run of them shows one comma (`TEXT(5,"x,,0")` is `x,5`).
+Other rules of digit sections:
 
 - The decimal point is always shown (`TEXT(1,"0.#")` is `1.`), a zero integer part without a `0`
   placeholder shows nothing (`TEXT(0,"#")` is empty), and a negative number shows its minus sign
@@ -570,6 +563,15 @@ A `,` depends on where it stands:
   Unavailable: a zero mantissa without a `0` placeholder, and a decimal point without a shown
   decimal digit.
 - `A/P` beside digits and commas or literals within a scientific mantissa are unavailable.
+
+A `,` depends on where it stands:
+
+- Between two integer placeholders, it groups thousands, also across literals:
+  `TEXT(1234567890,"0,## ##, ##")` is `1,234,56 7,8 90`.
+- Right before the decimal point, or after a placeholder or the decimal point with no more of them
+  behind it, each one divides by 1,000.
+- Elsewhere after a placeholder or the decimal point, it has no effect (`TEXT(12,"0, 0")` is `1 2`).
+- At the start or after a literal, a run of them shows one comma (`TEXT(5,"x,,0")` is `x,5`).
 
 `General` fits a number into 11 characters besides its minus sign: it rounds decimals
 (`TEXT(PI(),"General")` is `3.141592654`) and writes a longer number in scientific notation

@@ -35,6 +35,9 @@ A calculation runs without holding the session, so other calls can go ahead mean
 be called twice. It cancels an active calculation and discards the retained preview and unsaved
 edits; later calls fail with `interop.session.closed`.
 
+In Node.js, a call that returns a Promise reaches the workbook when its worker runs, and calls made
+at the same time can run in any order. Wait for each Promise before the next edit or save.
+
 The MCP server's paths, session eviction and response limits are in its
 [README](../crates/cellrune-mcp/README.md).
 
@@ -426,11 +429,10 @@ oldest one kept; any other cursor from before it fails with `session.delta_curso
 reread what you need. Deltas name a deleted sheet's cells by
 the name it had.
 
-MCP's `workbook_recalculate` returns a delta with the numbers of cells, `changed_cell_count` and
-`removed_materialized_cell_count`, instead of the cells. `workbook_changes_since(cursor, offset,
-limit)` returns those of the first delta after the cursor in pages, that delta without its cells as
-`delta`, and `next_cursor` with `next_offset` for the next page, which goes on into the later
-deltas.
+In MCP, `workbook_recalculate` returns `changed_cell_count` and `removed_materialized_cell_count`
+instead of the cells. `workbook_changes_since(cursor, offset, limit)` returns the cells in pages,
+one delta at a time, with that delta's counts in `delta`. Pass `next_cursor` and `next_offset` back
+to continue through it and into later deltas.
 
 ### Selected cells
 
@@ -510,10 +512,6 @@ Saves to a file return a report; saves to bytes return only the bytes.
 | --- | --- |
 | Complete | `complete`, `policy`, `materialized_count`, `invalidated_cells`, `changed_parts`, `removed_parts`, `diagnostic_count`, `diagnostics` (the first 100), `diagnostics_truncated`, `output_sha256` |
 | Edits-only | `affected_formulas`, `requests_host_recalculation`, `changed_parts`, `removed_parts`, `input_sha256`, `output_sha256` |
-
-In Node.js a save reads the workbook when its worker runs, not when you call it. Edits that return a
-Promise also run on a worker, and calls made at the same time can run in any order. Wait for each
-Promise before the next edit or save.
 
 ## Errors
 

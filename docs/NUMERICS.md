@@ -143,9 +143,9 @@ For `IRR` and `XIRR` the default is the budget and step tolerance Microsoft docu
 function. Excel tries `RATE` more often than the 20 times it documents, so its budget is the one
 that separates the loans Excel solves from those it gives `#NUM!`. `IRR` runs Newton's method on the
 logarithm of the present value of the receipts over that of the payments, which finds the rate of a
-long loan within its budget. A Newton step that would land at or below -1 moves halfway from the current rate
-toward -1 instead, so a search that overshoots the pole can still converge. A search that exhausts
-its budget returns `#NUM!`.
+long loan within its budget. A Newton step that would land at or below -1 moves halfway from the
+current rate toward -1 instead, so a search that overshoots the pole can still converge. A search
+that exhausts its budget returns `#NUM!`.
 
 `YIELD` and `ODDFYIELD` use a safeguarded Newton search with a bracket. The tolerance applies both
 to the step and to the absolute price residual; a small step is accepted only after a separate
@@ -251,8 +251,7 @@ here inherits that accuracy floor.
 
 The gamma, beta, chi-squared, F, and t inverses bracket the root and refine it against the same
 tails as the cumulative form. A probability as small as `1e-300` is bracketed by binary orders, so
-its quantile keeps its digits. A quantile below the smallest double is zero, except that `BETA.INV`
-returns `#NUM!` for it, as Excel does.
+its quantile keeps its digits.
 
 ### Gamma and beta
 
@@ -271,11 +270,10 @@ width, and inverse interpolation uses a finite convex combination.
 At extreme equal shapes, `a = b` on the order of `5e6` and above (a bound derived from the ULP
 error of the kernel's `lnΓ` terms), the two branches of the incomplete-beta symmetry can disagree
 by the ULP of those terms. A quantile refinement that cannot meet both the bracket-width and the
-probability-residual tolerance returns `#N/A` from `GAMMA.INV`, the error Microsoft documents for a
-failed search, and `#NUM!` from `BETA.INV`.
+probability-residual tolerance [fails](FUNCTIONS.md#gammainv-betainv).
 
-Below shape `1e4`, the incomplete-gamma kernel resolves a tail below `ln(f64::MIN_POSITIVE)`, about `-708.396`, to
-zero. The incomplete-beta kernel keeps the direct tail in log space through its final
+Below shape `1e4`, the incomplete-gamma kernel resolves a tail below `ln(f64::MIN_POSITIVE)`, about
+`-708.396`, to zero. The incomplete-beta kernel keeps the direct tail in log space through its final
 exponentiation, preserving subnormal F, t, beta, binomial, and negative-binomial probabilities when
 `f64` can represent them. Values below the smallest `f64` subnormal resolve to zero and their
 complements to one.

@@ -22,59 +22,45 @@ inventories, and measurements belong in the linked documentation rather than in 
 
 ### Changed
 
-- A `LOOKUP` that finds its value past the end of a result reference shorter than its lookup vector
-  is unavailable instead of `#N/A`, as Excel reads the cells beyond the reference.
 - An approximate `MATCH`, `VLOOKUP`, or `HLOOKUP`, a `LOOKUP`, and a binary `XMATCH` read only the
   cells their search visits, so fewer cells count toward `max_array_cells`.
-- `SEQUENCE` returns `#CALC!` for a size of 0 and `#VALUE!` for a negative one or one above
-  1,048,576, as Excel does, instead of `#NUM!`.
-- `RANDARRAY` returns `#VALUE!` for a size above 1,048,576 and finds an empty size before an invalid
-  range of numbers.
+- `SEQUENCE` and `RANDARRAY` return `#CALC!` for a size of 0 and `#VALUE!` for a negative one or one
+  above 1,048,576, as Excel does.
 - `COMBIN`, `COMBINA`, `PERMUT`, `PERMUTATIONA`, and `MULTINOMIAL` return `#NUM!` from the same
   arguments as Excel, so `COMBIN(1E9,5E8)` no longer exceeds a calculation limit, and
   `PERMUTATIONA(0,5)` is 0.
 - `CEILING` with a significance of 0 is 0, as in Excel, instead of `#DIV/0!`.
 - `PERCENTRANK`, `PERCENTRANK.INC`, and `PERCENTRANK.EXC` return `#DIV/0!` for more than 308 digits.
-- `TEXT` shows more codes as Excel does where it gave no result: `@` and long numbers in `General`,
-  `aaa`, Korean names under `[$-412]` or the Korean locale, any case of `AM/PM`, letters of
-  non-Latin scripts, and commas and literals anywhere between digit placeholders.
-- A 3-D reference is `#REF!`, as in Excel, instead of `#VALUE!` where one value is needed: for an
-  operator, as such an argument, or alone.
+- `TEXT` calculates more codes, as Excel does: `@` and long numbers in `General`, Korean names under
+  `[$-412]`, `aaa` there and in the Korean locale, any case of `AM/PM`, letters of non-Latin
+  scripts, and commas and literals anywhere between digit placeholders.
+- A 3-D reference used where one value is needed, as an operand, as a single-value argument, or as
+  the whole formula, is `#REF!`, as in Excel, instead of `#VALUE!`.
 - Setting a cell formula or a defined name to a formula that does not parse fails with
   `validation.formula_syntax_invalid` (`ValidationError::FormulaSyntaxInvalid`), as Excel refuses
   it, instead of storing it; formulas read from a file are kept, and `check_formula` tells
   beforehand whether a formula parses.
 - `NumberFormatKind` has a `Text` kind (`text` in the bindings) for formats such as `@` and built-in
   format 49, which were `Number`; add it where you match every kind.
-- Changing the number of data rows of a table with `WorkbookChange::SetTableRange`
-  (`set_table_range`) changes the references, defined names, and data validations that cover all of
-  them, and references to its totals row, as Excel does.
-- `WorkbookChange::SetTableRange` also changes the data rows of a table without a header row and of
-  a query or XML table; changing the columns of either still fails.
+- `WorkbookChange::SetTableRange` (`set_table_range`) changes the references, defined names, and
+  data validations that cover all data rows of the table with them, as Excel does, and can change
+  the rows of a table without a header row and of a query or XML table.
 - In Node.js, `applyChanges`, `applyChangesV2`, `writeValues`, `commitPreview`, `importSheet`,
   `functionUsage`, and `toCsv` return a Promise and no longer hold up the event loop: add `await`,
   or `.then`, and expect their errors as rejections.
-- In Node.js, `applyChanges`, `writeValues`, and the `deleteSheet` change reject unknown fields with
-  `interop.input.invalid`, as `applyChangesV2` does for other changes: remove fields that are not
-  part of the change.
-- A `value` given with the kind `blank` is refused as an unknown field in Python, MCP, and edits
-  read from JSON by `cellrune-interop`, where it was ignored: leave it out, or give the kind the
-  value has.
-- `workbook_recalculate` of the MCP server returns the counts, revisions, and cursor of the
-  calculation, and `workbook_changes_since` returns the changed cells in pages that fit a response,
-  where a change larger than a response could not be read: read the cells with
-  `workbook_changes_since` and pass both `next_cursor` and `next_offset` back.
-- `--max-response-bytes` of the MCP server counts the whole result of a tool, its text copy
-  included, where a response could be over twice the limit, and it takes at least 8192: raise the
-  limit if a response that used to fit now fails with `mcp.response.byte_limit_exceeded`.
-- The edits of the MCP server, `workbook_apply_changes`, `workbook_apply_changes_v2`,
-  `workbook_import_sheet`, `workbook_preview_changes`, and `workbook_commit_preview`, return counts
-  and an `edit_id` instead of the changed cells and the inverse: read those with
-  `workbook_edit_details` before the next edit.
-- The summary that `workbook_summary`, `workbook_open`, `workbook_open_csv`, `workbook_create`, and
-  the session resource of the MCP server return counts merged ranges, table columns, hidden rows and
-  columns, and outlines instead of listing them, so that a workbook with many of them opens: read
-  the lists with `workbook_sheet_details`.
+- Edits refuse unknown fields everywhere: a `value` given with the kind `blank` in Python, MCP, and
+  Node.js, and any unknown field in Node.js `applyChanges`, `writeValues`, and `deleteSheet`
+  changes, which were ignored; remove the field, or give the kind the value has.
+- `workbook_recalculate` of the MCP server returns counts, revisions, and a cursor instead of the
+  changed cells: read them in pages with `workbook_changes_since`, passing both `next_cursor` and
+  `next_offset` back.
+- MCP edits, imports, previews, and commits return counts and an `edit_id` instead of the changed
+  cells and the inverse: read those with `workbook_edit_details` before the next edit.
+- The MCP workbook summary counts merged ranges, table columns, hidden rows and columns, and
+  outlines instead of listing them, so that a workbook with many of them opens: read the lists with
+  `workbook_sheet_details`.
+- `--max-response-bytes` of the MCP server counts the text copy of a result too and takes at least
+  8192: raise it if a response that used to fit fails with `mcp.response.byte_limit_exceeded`.
 
 ### Removed
 
@@ -85,17 +71,14 @@ inventories, and measurements belong in the linked documentation rather than in 
 - `WorkbookChange::WidenSheetAutoFilter` with its constructor, `widen_sheet_auto_filter` in edit
   schema v2 and MCP, and its Node.js and Python types are removed: use `SetSheetAutoFilter`
   (`set_sheet_auto_filter`, `setSheetAutoFilter`) with the new range.
-- The error codes only those changes gave are removed: `validation.table_data_rows_reversed`,
+- The error codes only those changes gave, and their `ValidationError` and `ValidationErrorCode`
+  variants, are removed: `validation.table_data_rows_reversed`,
   `validation.table_resize_header_underflow`, `validation.sheet_auto_filter_not_found`,
   `validation.column_widening_range_invalid`, and `validation.column_widening_overlap`, which
   `SetTableRange` now reports as `validation.table_range_overlap`.
-- `preview_recalculation` of the Rust interop session is removed; `install_recalculation` returns
-  the same delta.
-- The MCP error code `mcp.recalculation.response_byte_limit_exceeded` and the `result_revision` and
-  `delta_cursor` error details are removed, because a recalculation response no longer grows with
-  the workbook.
-- The error code `interop.preview.response_limit_exceeded` is removed:
-  `workbook_preview_changes_page` reports `mcp.response.byte_limit_exceeded` like the other tools.
+- The error codes `mcp.recalculation.response_byte_limit_exceeded`, with its `result_revision` and
+  `delta_cursor` details, and `interop.preview.response_limit_exceeded` are removed: an oversized
+  response fails with `mcp.response.byte_limit_exceeded`.
 
 ### Fixed
 
@@ -118,26 +101,23 @@ inventories, and measurements belong in the linked documentation rather than in 
 - Text beginning with a space, such as `" 2024-01-10"`, is no longer read as a date or a time,
   except by `VALUE`, `DATEVALUE`, and `TIMEVALUE`.
 - `VALUE` of a blank cell is 0, and `COMPLEX` takes an empty suffix as an omitted one.
-- `VLOOKUP`, `HLOOKUP`, `XLOOKUP`, and `XMATCH` no longer find a blank cell when looking up 0, empty
-  text, or `FALSE`; a blank lookup value still finds one in `XLOOKUP` and `XMATCH`.
-- Approximate `MATCH`, `VLOOKUP`, and `HLOOKUP` find the last of several equal values, as `LOOKUP`
-  does, and pass over blank cells and values of another type.
-- Approximate `MATCH`, `VLOOKUP`, `HLOOKUP`, and `LOOKUP`, and `XLOOKUP` and `XMATCH` with a binary
-  search, read values in the order Excel does, so they find what Excel finds in unsorted values too
-  and pass over errors.
-- `XLOOKUP` and `XMATCH` for the next smaller value no longer find a blank cell, and for the next
-  larger one order text, logical values, errors, and blank cells after numbers.
+- `MATCH`, `VLOOKUP`, `HLOOKUP`, `XLOOKUP`, and `XMATCH` no longer take a blank cell for 0, empty
+  text, or `FALSE`; a blank lookup value still finds one in `XLOOKUP` and `XMATCH`, and is 0 in
+  `MATCH`, which also finds empty text.
+- Approximate and binary searches of the lookup functions find what Excel finds among equal values,
+  unsorted values, errors, and values of other types, as
+  [Search rules](docs/FUNCTIONS.md#search-rules) describes.
 - `XMATCH` and `XLOOKUP` in wildcard mode look up a value that is not text exactly instead of
   finding nothing.
-- `MATCH` finds empty text, and takes a blank lookup value as 0, instead of returning `#N/A`.
-- `LOOKUP` takes a result vector of another length or direction than its lookup vector, or a lookup
-  array of several rows and columns with it, instead of returning `#N/A`.
+- `LOOKUP` takes a result vector of another length or direction than its lookup vector instead of
+  returning `#N/A`; a match past the end of a result reference is unavailable, because Excel reads
+  the cells beyond it.
 - The criterion `"="` counts blank cells only and `"<>"` counts empty text, `"*"` matches empty
   text, and a criterion that is a blank cell is 0, in `COUNTIF(S)`, `SUMIF(S)`, `AVERAGEIF(S)`,
   `MAXIFS`, and `MINIFS`; the database functions follow the first three.
-- `PMT`, `PV`, `FV`, `NPER`, `RATE`, `IPMT`, and `PPMT` take any `type` other than 0 as 1.
-- `PMT`, `IPMT`, `PPMT`, and `NPER` give `#NUM!` for a rate of -1 or below, `PV` gives `#DIV/0!` at
-  -1, and `IPMT` and `PPMT` accept a fraction of a period past the last one.
+- `PMT`, `PV`, `FV`, `NPER`, `RATE`, `IPMT`, and `PPMT` follow Excel for a `type` other than 0 and 1
+  and for a rate of -1 or below, and `IPMT` and `PPMT` accept a fraction of a period past the last
+  one.
 - `DB` gives `#NUM!` for a period past the life or a `month` above 12, and `SYD` for a period of 0
   or below or past the life; `DB` accepts a cost of 0 and a period between 0 and 1, and `SLN` a
   negative life.
@@ -158,16 +138,14 @@ inventories, and measurements belong in the linked documentation rather than in 
   their digits for large shapes, where they were off in the seventh digit or returned `#NUM!` or
   `#N/A`, as `CHISQ.DIST(1E9,1E9,TRUE)` did.
 - `BETA.INV`, `F.INV`, `F.INV.RT`, `T.INV`, and `T.INV.2T` find the quantiles of probabilities as
-  small as `1E-300`, which returned `#N/A` or a wrong number.
-- `GAMMA.INV` returns 0 for a quantile too small for a number and `BETA.INV` returns `#NUM!`, as
-  Excel does, instead of `#N/A`.
+  small as `1E-300`, and a quantile too small for a number is 0 in `GAMMA.INV` and `#NUM!` in
+  `BETA.INV`, as in Excel, instead of `#N/A`.
 - `GAMMA.DIST(0,1,scale,FALSE)` is `#NUM!` as in Excel.
 - `PMT`, `IPMT`, and `PPMT` keep their digits at a rate near 0, such as `PMT(1E-12,10,1000)`, and
   `NPER` and `PDURATION` return `#DIV/0!` as in Excel for a rate that vanishes beside 1.
 - `LINEST`, `LOGEST`, `TREND`, and `GROWTH` keep their digits when the predictors are large beside
-  their spread, as dates are.
-- `LINEST`, `LOGEST`, `TREND`, and `GROWTH` leave out the same
-  predictors as Excel when some are constant or depend on others.
+  their spread, as dates are, and leave out the same predictors as Excel when some are constant or
+  depend on others.
 - `UPPER`, `LOWER`, and `PROPER` change one character into one character as Excel does, so
   `UPPER("straße")` is `STRAßE`.
 - `REPLACE` and `REPLACEB` past the end of the text add the new text there instead of returning
@@ -176,8 +154,8 @@ inventories, and measurements belong in the linked documentation rather than in 
 - `TEXTBEFORE` and `TEXTAFTER` with a negative instance count matches that do not overlap from the
   end of the text.
 - `ERROR.TYPE` of `#CALC!` is 14.
-- `ENCODEURL` encodes every character, where text with `-`, `_`, `~`, or a character outside ASCII
-  was unavailable.
+- `ENCODEURL` calculates text with `-`, `_`, `~`, or characters outside ASCII, which was
+  unavailable.
 - `FREQUENCY` accepts equal bins out of ascending order.
 - `TEXT` shows a zero for each empty `0` placeholder left of a `#` or `?` (`TEXT(5,"0##")` is `05`),
   and a comma followed by a literal and a digit placeholder no longer divides by 1,000.
