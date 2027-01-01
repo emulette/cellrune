@@ -49,9 +49,9 @@
     "typecheck": "tsc --noEmit --strict --types node --module nodenext --moduleResolution nodenext --target es2022 tests/types.ts"
   },
   "devDependencies": {
-    "@napi-rs/cli": "3.11.1",
-    "@types/node": "26.6.11",
-    "typescript": "7.0.2"
+    "@napi-rs/cli": "3.13.0",
+    "@types/node": "26.6.12",
+    "typescript": "7.1.2"
   },
   "optionalDependencies": {
     "@cellrune/node-darwin-arm64": "0.3.0",
